@@ -379,10 +379,16 @@
     '.ny2027-jubilee{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:2147483650;pointer-events:none;',
     'font:900 clamp(26px,6vw,54px)/1.15 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;color:#fff;',
     'text-shadow:0 2px 18px rgba(255,140,20,.95),0 0 40px rgba(255,200,80,.8);white-space:nowrap}',
-    // счётчик-мешок
-    '.ny2027-counter{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483640;display:flex;align-items:center;gap:10px;min-width:118px;padding:10px 16px 10px 10px;border-radius:18px;',
+    // док внизу справа: ряд [Отправить результат] + [счётчик-мешок], форма раскрывается сверху
+    '.ny2027-dock{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483640;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}',
+    '.ny2027-row{display:flex;align-items:center;gap:8px;pointer-events:auto}',
+    '.ny2027-toggle{flex:0 0 auto;white-space:nowrap;padding:12px 14px;border:0;border-radius:14px;cursor:pointer;',
+    'background:linear-gradient(145deg,#ffd54f,#ff9800);color:#5d2c00;box-shadow:0 8px 22px rgba(120,60,0,.35);',
+    'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1;',
+    'appearance:none;-webkit-appearance:none}',
+    '.ny2027-counter{display:flex;align-items:center;gap:10px;min-width:104px;padding:10px 16px 10px 10px;border-radius:18px;',
     'background:linear-gradient(145deg,rgba(196,30,30,.95),rgba(140,16,16,.95));box-shadow:0 10px 28px rgba(120,10,10,.45),inset 0 1px 0 rgba(255,255,255,.22);',
-    'color:#fff;font:700 15px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;cursor:pointer;pointer-events:auto;user-select:none;',
+    'color:#fff;font:700 15px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;cursor:pointer;user-select:none;',
     'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .18s ease}',
     '.ny2027-counter:hover{transform:translateY(-2px)}',
     '.ny2027-bump{animation:ny2027-bump .38s ease}',
@@ -393,11 +399,16 @@
     '@keyframes ny2027-bagglow{0%,100%{filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}45%{filter:drop-shadow(0 0 14px rgba(255,200,80,.95))}}',
     '.ny2027-roll{overflow:hidden;display:inline-block;vertical-align:middle;height:24px}',
     '.ny2027-count{display:inline-block;font-size:21px;line-height:24px;font-variant-numeric:tabular-nums}',
-    // форма результата (Имя + Телефон) рядом с мешком
-    '.ny2027-form{position:fixed;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:2147483642;width:min(262px,calc(100vw - 32px));',
+    // форма результата — раскрывается над рядом
+    '.ny2027-form{display:none;flex-direction:column;gap:8px;width:min(262px,calc(100vw - 32px));',
     'padding:12px 14px 13px;border-radius:16px;background:rgba(28,12,12,.96);color:#fff;',
-    'font:500 13px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
-    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto;display:flex;flex-direction:column;gap:8px}',
+    'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13px;line-height:1.4;',
+    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto}',
+    '.ny2027-dock.open .ny2027-form{display:flex;animation:ny2027-formopen .22s ease both}',
+    '@keyframes ny2027-formopen{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:translateY(0)}}',
+    '.ny2027-form-head{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+    '.ny2027-form-close{flex:0 0 auto;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-size:13px;line-height:1;',
+    'appearance:none;-webkit-appearance:none}',
     '.ny2027-form-title{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13.5px;font-weight:700;line-height:1.3;opacity:.95}',
     '.ny2027-form-title b{color:#ffd97a}',
     '.ny2027-input{width:100%;padding:9px 11px;border:1px solid rgba(255,255,255,.16);border-radius:10px;',
@@ -406,21 +417,17 @@
     'appearance:none;-webkit-appearance:none;box-shadow:none}',
     '.ny2027-input::placeholder{color:rgba(255,255,255,.45)}',
     '.ny2027-input:focus{border-color:rgba(255,213,79,.7);background:rgba(255,255,255,.12)}',
-    '.ny2027-form button{width:100%;padding:10px 12px;border:0;border-radius:10px;cursor:pointer;',
+    '.ny2027-form .ny2027-submit{width:100%;padding:10px 12px;border:0;border-radius:10px;cursor:pointer;',
     'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1;',
     'appearance:none;-webkit-appearance:none}',
-    '.ny2027-form button:disabled{opacity:.55;cursor:default}',
+    '.ny2027-form .ny2027-submit:disabled{opacity:.55;cursor:default}',
     '.ny2027-form-msg{min-height:14px;font-size:11.5px;font-weight:600;color:#ffd97a}',
     '.ny2027-form-msg.err{color:#ff8a80}',
-    '.ny2027-form-done{text-align:center;padding:6px 0 2px;color:#9ee493;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13.5px;font-weight:700;line-height:1.4}',
-    // сворачиваемая форма: кнопка → разворот инпутов
-    '.ny2027-form-body{display:none;flex-direction:column;gap:8px}',
-    '.ny2027-form.open .ny2027-form-body{display:flex;animation:ny2027-formopen .22s ease both}',
-    '@keyframes ny2027-formopen{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:translateY(0)}}',
+    '.ny2027-form-done{text-align:center;padding:2px 0;color:#9ee493;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1.4;white-space:nowrap}',
     // панель
-    '.ny2027-panel{position:fixed;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:2147483641;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
+    '.ny2027-panel{display:none;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
     'background:rgba(28,12,12,.96);color:#fff;font:500 13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
-    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto;display:none}',
+    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto}',
     '.ny2027-panel.open{display:block;animation:ny2027-pop .35s ease both}',
     '.ny2027-panel h3{margin:0 0 8px;font-size:15px}',
     '.ny2027-panel code{display:block;margin:8px 0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.08);font:11px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}',
@@ -430,7 +437,7 @@
     '.ny2027-btn-gold{background:linear-gradient(145deg,#ffd54f,#ff9800);color:#5d2c00}',
     '.ny2027-btn-ghost{background:rgba(255,255,255,.12);color:#fff}',
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
-    '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form button{min-height:44px}.ny2027-counter{padding:12px 18px 12px 12px}}',
+    '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form .ny2027-submit{min-height:44px}.ny2027-toggle{min-height:44px;font-size:12.5px;padding:12px}.ny2027-counter{padding:12px 18px 12px 12px}}',
     '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}}'
   ].join('');
 
@@ -446,10 +453,21 @@
 
   var layer = null;        // абсолютный слой в документе (статичные/скролловые)
   var fixedLayer = null;   // fixed-слой (падающие, частицы, +1)
+  var dockEl = null;       // док внизу справа: панель, форма, ряд [кнопка+счётчик]
+  var rowEl = null;
   var counterEl = null;
   var panelEl = null;
   var formEl = null;
   var scrollable = 1;
+
+  function buildDock() {
+    dockEl = document.createElement('div');
+    dockEl.className = 'ny2027-dock';
+    rowEl = document.createElement('div');
+    rowEl.className = 'ny2027-row';
+    dockEl.appendChild(rowEl);
+    document.body.appendChild(dockEl);
+  }
 
   function measure() {
     var doc = document.documentElement;
@@ -861,13 +879,9 @@
     counterEl.innerHTML =
       '<div class="ny2027-bag">' + bagSVG() + '</div>' +
       '<div class="ny2027-roll"><span class="ny2027-count">' + caughtCount + '</span></div>';
-    document.body.appendChild(counterEl);
+    rowEl.appendChild(counterEl);
     counterEl.addEventListener('click', function () {
-      if (!panelEl) return;
-      var open = panelEl.classList.toggle('open');
-      if (open && formEl) {
-        panelEl.style.bottom = 'calc(' + (96 + formEl.offsetHeight + 10) + 'px + env(safe-area-inset-bottom,0px))';
-      }
+      if (panelEl) panelEl.classList.toggle('open');
     });
 
     panelEl = document.createElement('div');
@@ -881,7 +895,7 @@
       (cfg.allowReset
         ? '<button type="button" class="ny2027-btn-gold ny2027-reset">Сбросить мой счёт</button>'
         : '');
-    document.body.appendChild(panelEl);
+    dockEl.insertBefore(panelEl, rowEl);
 
     if (cfg.allowReset) {
       panelEl.querySelector('.ny2027-reset').addEventListener('click', function () {
@@ -952,31 +966,49 @@
 
   function buildForm() {
     if (!cfg.showForm) return;
-    formEl = document.createElement('div');
-    formEl.className = 'ny2027-form';
     if (loadSubmitted()) {
       // одна попытка: результат уже записан с этого устройства
-      formEl.innerHTML = '<div class="ny2027-form-done">✓ Результат записан</div>';
-    } else {
-      formEl.innerHTML =
-        '<button type="button" class="ny2027-btn-gold ny2027-toggle">Отправить результат 🏆</button>' +
-        '<div class="ny2027-form-body">' +
-        '<div class="ny2027-form-title">Ваш результат: <b class="ny2027-form-score">' + caughtCount + ' 🍊</b></div>' +
-        '<input class="ny2027-input ny2027-name" type="text" placeholder="Имя" maxlength="60" autocomplete="name">' +
-        '<input class="ny2027-input ny2027-phone" type="tel" placeholder="Телефон" maxlength="20" autocomplete="tel">' +
-        '<button type="button" class="ny2027-btn-gold ny2027-submit">Записать</button>' +
-        '<div class="ny2027-form-msg"></div>' +
-        '</div>';
-      formEl.querySelector('.ny2027-toggle').addEventListener('click', function () {
-        var open = formEl.classList.toggle('open');
-        if (open) {
-          var nameEl = formEl.querySelector('.ny2027-name');
-          if (nameEl) nameEl.focus();
-        }
-      });
-      formEl.querySelector('.ny2027-submit').addEventListener('click', submitResult);
+      var done = document.createElement('div');
+      done.className = 'ny2027-form-done';
+      done.textContent = '✓ Результат записан';
+      rowEl.insertBefore(done, counterEl);
+      return;
     }
-    document.body.appendChild(formEl);
+    formEl = document.createElement('div');
+    formEl.className = 'ny2027-form';
+    formEl.innerHTML =
+      '<div class="ny2027-form-head">' +
+      '<div class="ny2027-form-title">Ваш результат: <b class="ny2027-form-score">' + caughtCount + ' 🍊</b></div>' +
+      '<button type="button" class="ny2027-form-close" aria-label="Свернуть">✕</button>' +
+      '</div>' +
+      '<input class="ny2027-input ny2027-name" type="text" placeholder="Имя" maxlength="60" autocomplete="name">' +
+      '<input class="ny2027-input ny2027-phone" type="tel" placeholder="Телефон" maxlength="20" autocomplete="tel">' +
+      '<button type="button" class="ny2027-btn-gold ny2027-submit">Записать</button>' +
+      '<div class="ny2027-form-msg"></div>';
+    dockEl.insertBefore(formEl, rowEl);
+
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'ny2027-toggle';
+    toggle.textContent = 'Отправить результат 🏆';
+    rowEl.insertBefore(toggle, counterEl);
+
+    function setOpen(open) {
+      if (open) {
+        dockEl.classList.add('open');
+        var nameEl = formEl && formEl.querySelector('.ny2027-name');
+        if (nameEl) nameEl.focus();
+      } else {
+        dockEl.classList.remove('open');
+      }
+    }
+    toggle.addEventListener('click', function () {
+      setOpen(!dockEl.classList.contains('open'));
+    });
+    formEl.querySelector('.ny2027-form-close').addEventListener('click', function () {
+      setOpen(false);
+    });
+    formEl.querySelector('.ny2027-submit').addEventListener('click', submitResult);
   }
 
   function submitResult() {
@@ -1019,7 +1051,20 @@
               name: name, phone: digits, score: caughtCount, at: new Date().toISOString()
             }));
           } catch (e) {}
-          formEl.innerHTML = '<div class="ny2027-form-done">✓ Результат записан</div>';
+          if (dockEl) dockEl.classList.remove('open');
+          if (formEl) {
+            formEl.remove();
+            formEl = null;
+          }
+          if (rowEl) {
+            var t = rowEl.querySelector('.ny2027-toggle');
+            if (t) {
+              var done = document.createElement('div');
+              done.className = 'ny2027-form-done';
+              done.textContent = '✓ Результат записан';
+              rowEl.replaceChild(done, t);
+            }
+          }
           return;
         }
         var code = res.j && (res.j.code || res.j.errorCode);
@@ -1049,6 +1094,7 @@
       collectPageItems();
       injectStyles();
       createLayers();
+      buildDock();
       buildCounter();
       buildForm();
       initFalls();
