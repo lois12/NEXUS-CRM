@@ -88,3 +88,146 @@ export const deleteNy2027Result = (req: AuthRequest, res: Response) => {
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
   }
 };
+
+/* ───────── настройки игры: включение по расписанию, раунды ───────── */
+
+interface Ny2027SettingsRow {
+  id: string;
+  enabled: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  round: number;
+  updatedAt: string;
+}
+
+function getSettingsRow(): Ny2027SettingsRow {
+  const row = get<Ny2027SettingsRow>(`SELECT * FROM ny2027_settings WHERE id = 'default'`);
+  if (row) return row;
+  run(`INSERT OR IGNORE INTO ny2027_settings (id, enabled, startsAt, endsAt, round)
+       VALUES ('default', 1, NULL, NULL, 1)`, [], true);
+  return get<Ny2027SettingsRow>(`SELECT * FROM ny2027_settings WHERE id = 'default'`)!;
+}
+
+function isActiveRow(row: Ny2027SettingsRow): boolean {
+  if (!row.enabled) return false;
+  const now = Date.now();
+  if (row.startsAt) {
+    const t = Date.parse(row.startsAt);
+    if (Number.isFinite(t) && now < t) return false;
+  }
+  if (row.endsAt) {
+    const t = Date.parse(row.endsAt);
+    if (Number.isFinite(t) && now > t) return false;
+  }
+  return true;
+}
+
+/** Публичное состояние игры: мандарины активны сейчас или нет + номер раунда */
+export const getNy2027State = (req: Request, res: Response) => {
+  try {
+    const row = getSettingsRow();
+    res.json({
+      success: true,
+      data: {
+        enabled: !!row.enabled,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        round: row.round,
+        active: isActiveRow(row),
+      },
+    });
+  } catch (error) {
+    console.error('getNy2027State error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+/** Публичная проверка: существует ли результат с таким телефоном (для перепрохождения) */
+export const checkNy2027Result = (req: Request, res: Response) => {
+  try {
+    const phone = String(req.query?.phone || '').replace(/\D/g, '');
+    if (phone.length < 10 || phone.length > 15) {
+      return res.status(400).json({ success: false, error: 'Укажите телефон' });
+    }
+    const existing = get('SELECT id FROM ny2027_results WHERE phone = ?', [phone]);
+    res.json({ success: true, data: { exists: !!existing } });
+  } catch (error) {
+    console.error('checkNy2027Result error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+/** Админ: текущие настройки */
+export const getNy2027Settings = (req: AuthRequest, res: Response) => {
+  try {
+    const row = getSettingsRow();
+    res.json({
+      success: true,
+      data: {
+        enabled: !!row.enabled,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        round: row.round,
+        active: isActiveRow(row),
+        updatedAt: row.updatedAt,
+      },
+    });
+  } catch (error) {
+    console.error('getNy2027Settings error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+/** Админ: включить/выключить и задать окно включения (часы/минуты/даты) */
+export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
+  try {
+    const row = getSettingsRow();
+    const body = req.body || {};
+
+    const nextEnabled = body.enabled === undefined ? row.enabled : (body.enabled ? 1 : 0);
+    const normTime = (val: unknown, prev: string | null): string | null => {
+      if (val === undefined) return prev;
+      if (val === null || val === '') return null;
+      const s = String(val);
+      return Number.isFinite(Date.parse(s)) ? s : null;
+    };
+    const nextStart = normTime(body.startsAt, row.startsAt);
+    const nextEnd = normTime(body.endsAt, row.endsAt);
+
+    if (nextStart && nextEnd && Date.parse(nextStart) > Date.parse(nextEnd)) {
+      return res.status(400).json({ success: false, error: 'Время старта позже времени финиша' });
+    }
+
+    run(
+      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, updatedAt = datetime('now') WHERE id = 'default'`,
+      [nextEnabled, nextStart, nextEnd]
+    );
+    res.json({ success: true, data: getSettingsRow() });
+  } catch (error) {
+    console.error('updateNy2027Settings error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+/** Админ: перезапуск — новый раунд, прогресс игроков обнуляется */
+export const restartNy2027 = (req: AuthRequest, res: Response) => {
+  try {
+    getSettingsRow();
+    run(`UPDATE ny2027_settings SET round = round + 1, updatedAt = datetime('now') WHERE id = 'default'`);
+    res.json({ success: true, data: { round: getSettingsRow().round } });
+  } catch (error) {
+    console.error('restartNy2027 error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+/** Админ: очистить таблицу результатов */
+export const clearNy2027Results = (req: AuthRequest, res: Response) => {
+  try {
+    run('DELETE FROM ny2027_results');
+    res.json({ success: true });
+  } catch (error) {
+    console.error('clearNy2027Results error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};

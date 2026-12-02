@@ -5,17 +5,29 @@ import {
   submitNy2027Result,
   listNy2027Results,
   deleteNy2027Result,
+  clearNy2027Results,
+  getNy2027State,
+  checkNy2027Result,
+  getNy2027Settings,
+  updateNy2027Settings,
+  restartNy2027,
 } from '../controllers/ny2027Controller';
 
 // Админская часть — только для авторизованных.
 // auth вешаем на конкретные роуты, а не router.use(): иначе он перехватывает
-// и публичный POST /ny2027/results, уходя в 401.
+// и публичные маршруты, уходя в 401.
 const router = Router();
 router.get('/ny2027/results', authenticateToken, listNy2027Results);
+router.delete('/ny2027/results', authenticateToken, clearNy2027Results);
 router.delete('/ny2027/results/:id', authenticateToken, deleteNy2027Result);
+router.get('/ny2027/settings', authenticateToken, getNy2027Settings);
+router.put('/ny2027/settings', authenticateToken, updateNy2027Settings);
+router.post('/ny2027/restart', authenticateToken, restartNy2027);
 
-// Публичная часть — форма на сайтах с игрой (Тильда) шлёт результат без логина
+// Публичная часть — игра на сайтах (Тильда) без логина
 const publicRouter = Router();
+publicRouter.get('/ny2027/state', getNy2027State);
+publicRouter.get('/ny2027/results/check', checkNy2027Result);
 publicRouter.post('/ny2027/results', rateLimitRegistration, submitNy2027Result);
 
 export { publicRouter };

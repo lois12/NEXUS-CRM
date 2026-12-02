@@ -45,6 +45,7 @@
   var KEY_CONFIG = 'ny2027.config';
   var KEY_CAUGHT = 'ny2027.caught';
   var KEY_SUBMITTED = 'ny2027.submitted';   // одна попытка: блокировка после отправки
+  var KEY_ROUND = 'ny2027.round';           // номер раунда (перезапуск из CRM)
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // вечером и ночью мандарины светятся, как гирлянда
@@ -367,6 +368,8 @@
     '@keyframes ny2027-spin{to{transform:rotate(360deg)}}',
     '.ny2027-ghost{opacity:.42;transition:opacity .18s ease}',
     '.ny2027-ghost:hover{opacity:.85}',
+    // после записи результата мандарины остаются на виду, но не ловятся
+    '.ny2027-frozen .ny2027-item{pointer-events:none;cursor:default}',
     // снежная пыль за курсором и снежинки при поимке
     '.ny2027-trail{position:fixed;border-radius:50%;background:#eef7ff;pointer-events:none;z-index:2147483602;box-shadow:0 0 6px rgba(200,230,255,.9)}',
     '.ny2027-flake{position:fixed;font:400 14px/1 sans-serif;color:#eaf6ff;pointer-events:none;z-index:2147483612;text-shadow:0 0 6px rgba(160,210,255,.9)}',
@@ -447,6 +450,9 @@
   var counterEl = null;
   var formEl = null;
   var scrollable = 1;
+  var gameActive = true;   // игра включена (окно расписания из CRM)
+  var gameFrozen = false;  // после записи результата ловить больше нельзя
+  var gameStarted = false;
 
   function buildDock() {
     dockEl = document.createElement('div');
@@ -560,7 +566,7 @@
   }
 
   function spawnFall() {
-    if (!fixedLayer || document.hidden) return;
+    if (!fixedLayer || document.hidden || gameFrozen || !gameActive) return;
     if (activeFalls >= cfg.fallingConcurrent) return;
     while (fallQueue.length) {
       var item = fallQueue.shift();
@@ -744,6 +750,7 @@
   }
 
   function catchItem(item, el) {
+    if (!gameActive || gameFrozen) return; // после записи результата ловить нельзя
     if (item.done || caught[item.id]) return;
     item.done = true;
     item.cancelled = true;
@@ -1067,6 +1074,8 @@
               rowEl.replaceChild(done, t);
             }
           }
+          // результат записан — ловля больше недоступна
+          freezeGame();
           return;
         }
         var code = res.j && (res.j.code || res.j.errorCode);
@@ -1083,6 +1092,102 @@
       });
   }
 
+  /* ---------------- синхронизация с CRM: расписание, раунды, перепрохождение ---------------- */
+
+  function apiGet(path, cb) {
+    var base = String(cfg.apiBase || '').replace(/\/+$/, '');
+    if (!base || typeof fetch !== 'function') { cb(null); return; }
+    fetch(base + path, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { cb(j && j.success ? j.data : null); })
+      .catch(function () { cb(null); });
+  }
+
+  function syncWithServer(cb) {
+    apiGet('/api/ny2027/state', function (state) {
+      var savedRound = null;
+      try { savedRound = localStorage.getItem(KEY_ROUND); } catch (e) {}
+      if (state) {
+        // новый раунд (перезапуск из CRM) — прогресс обнуляется
+        if (state.round != null && savedRound !== null && String(state.round) !== savedRound) {
+          try {
+            localStorage.removeItem(KEY_CAUGHT);
+            localStorage.removeItem(KEY_SUBMITTED);
+          } catch (e) {}
+          caught = {};
+          caughtCount = 0;
+        }
+        if (state.round != null) {
+          try { localStorage.setItem(KEY_ROUND, String(state.round)); } catch (e) {}
+        }
+        gameActive = state.active !== false;
+      }
+      // если админ удалил результат — даём пройти заново (видно после обновления страницы)
+      var submitted = loadSubmitted();
+      if (submitted && submitted.phone) {
+        apiGet('/api/ny2027/results/check?phone=' + encodeURIComponent(submitted.phone), function (data) {
+          if (data && data.exists === false) {
+            try {
+              localStorage.removeItem(KEY_SUBMITTED);
+              localStorage.removeItem(KEY_CAUGHT);
+            } catch (e) {}
+            caught = {};
+            caughtCount = 0;
+          } else if (data) {
+            gameFrozen = true; // результат на месте — ловить больше нельзя
+          }
+          cb();
+        });
+        return;
+      }
+      cb();
+    });
+  }
+
+  function startStatePoll() {
+    setInterval(function () {
+      apiGet('/api/ny2027/state', function (state) {
+        if (!state) return;
+        var savedRound = null;
+        try { savedRound = localStorage.getItem(KEY_ROUND); } catch (e) {}
+        if (state.round != null && savedRound !== null && String(state.round) !== savedRound) {
+          location.reload(); // новый раунд — начнём с чистого листа
+          return;
+        }
+        var active = state.active !== false;
+        if (active === gameActive) return;
+        gameActive = active;
+        if (gameActive) {
+          if (!gameStarted) startGame();
+          else showGame();
+        } else {
+          hideGame();
+        }
+      });
+    }, 60000);
+  }
+
+  function hideGame() {
+    if (layer) layer.style.display = 'none';
+    if (fixedLayer) fixedLayer.style.display = 'none';
+    if (dockEl) dockEl.style.display = 'none';
+    if (fallTimer) { clearInterval(fallTimer); fallTimer = 0; }
+  }
+
+  function showGame() {
+    if (layer) layer.style.display = '';
+    if (fixedLayer) fixedLayer.style.display = '';
+    if (dockEl) dockEl.style.display = '';
+    if (!gameFrozen && !reduced && !fallTimer) startFalling();
+  }
+
+  function freezeGame() {
+    gameFrozen = true;
+    if (fallTimer) { clearInterval(fallTimer); fallTimer = 0; }
+    if (layer) layer.classList.add('ny2027-frozen');
+    if (fixedLayer) fixedLayer.classList.add('ny2027-frozen');
+  }
+
   /* ---------------- init ---------------- */
 
   function init() {
@@ -1090,34 +1195,48 @@
       setTimeout(init, 40);
       return;
     }
-    resolvePageNumber(function (page) {
-      currentPage = page;
-      buildItems();
-      collectPageItems();
-      injectStyles();
-      createLayers();
-      buildDock();
-      buildCounter();
-      buildForm();
-      initFalls();
-      syncPlaced();
-      startFalling();
-      startSnowTrail();
-
-      if (isNight && layer && fixedLayer) {
-        layer.classList.add('ny2027-night');
-        fixedLayer.classList.add('ny2027-night');
-      }
-
-      window.addEventListener('scroll', queueSync, { passive: true });
-      window.addEventListener('resize', queueSync);
-      window.addEventListener('load', queueSync);
-      document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) queueSync();
+    injectStyles();
+    syncWithServer(function () {
+      resolvePageNumber(function (page) {
+        currentPage = page;
+        if (gameActive) startGame();
+        startStatePoll();
       });
-
-      setTimeout(queueSync, 300);
     });
+  }
+
+  function startGame() {
+    if (gameStarted) return;
+    gameStarted = true;
+    buildItems();
+    collectPageItems();
+    createLayers();
+    buildDock();
+    buildCounter();
+    buildForm();
+    initFalls();
+    syncPlaced();
+
+    if (gameFrozen) {
+      freezeGame();
+    } else {
+      startFalling();
+    }
+    startSnowTrail();
+
+    if (isNight && layer && fixedLayer) {
+      layer.classList.add('ny2027-night');
+      fixedLayer.classList.add('ny2027-night');
+    }
+
+    window.addEventListener('scroll', queueSync, { passive: true });
+    window.addEventListener('resize', queueSync);
+    window.addEventListener('load', queueSync);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) queueSync();
+    });
+
+    setTimeout(queueSync, 300);
   }
 
   window.NY2027 = {

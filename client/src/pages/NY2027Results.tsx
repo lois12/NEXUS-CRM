@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Trophy, Download, Search, Trash2, Users, RefreshCw, Medal, Clock } from 'lucide-react';
+import { Trophy, Download, Search, Trash2, Users, RefreshCw, Medal, Clock, Power, RotateCcw, CalendarClock } from 'lucide-react';
 import { ny2027Api } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
 
@@ -12,7 +12,23 @@ interface Ny2027Result {
   submittedAt: string;
 }
 
+interface Ny2027Settings {
+  enabled: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  round: number;
+  active: boolean;
+}
+
 const MEDAL_COLORS = ['#ffd54f', '#cfd8dc', '#d7a86e'];
+
+function toLocalInput(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function formatTime(iso: string): string {
   if (!iso) return '—';
@@ -30,6 +46,11 @@ export default function NY2027Results() {
   const [results, setResults] = useState<Ny2027Result[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [settings, setSettings] = useState<Ny2027Settings | null>(null);
+  const [startInput, setStartInput] = useState('');
+  const [endInput, setEndInput] = useState('');
+  const [enabledFlag, setEnabledFlag] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -42,7 +63,68 @@ export default function NY2027Results() {
     }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  const refreshSettings = useCallback(async () => {
+    try {
+      const res = await ny2027Api.getSettings();
+      if (res?.success && res.data) {
+        setSettings(res.data);
+        setEnabledFlag(!!res.data.enabled);
+        setStartInput(toLocalInput(res.data.startsAt));
+        setEndInput(toLocalInput(res.data.endsAt));
+      }
+    } catch {
+      showToast('Ошибка загрузки настроек', 'error');
+    }
+  }, []);
+
+  useEffect(() => { refresh(); refreshSettings(); }, [refresh, refreshSettings]);
+
+  const handleSaveSettings = async () => {
+    setSaving(true);
+    try {
+      const res = await ny2027Api.saveSettings({
+        enabled: enabledFlag,
+        startsAt: startInput ? new Date(startInput).toISOString() : null,
+        endsAt: endInput ? new Date(endInput).toISOString() : null,
+      });
+      if (res?.success) {
+        setSettings(res.data);
+        showToast('Настройки сохранены', 'success');
+      } else {
+        showToast(res?.error || 'Ошибка сохранения', 'error');
+      }
+    } catch (e: any) {
+      showToast(e?.response?.data?.error || 'Ошибка сохранения', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestart = async () => {
+    if (!window.confirm('Перезапустить игру? У всех игроков сбросится прогресс и начнётся новый раунд.')) return;
+    try {
+      const res = await ny2027Api.restart();
+      if (res?.success) {
+        showToast(`Новый раунд ${res.data?.round} — прогресс игроков сброшен`, 'success');
+        refreshSettings();
+      }
+    } catch {
+      showToast('Ошибка перезапуска', 'error');
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!window.confirm('Удалить ВСЕ результаты из таблицы? Игроки смогут записаться заново.')) return;
+    try {
+      const res = await ny2027Api.clearResults();
+      if (res?.success) {
+        showToast('Таблица результатов очищена', 'success');
+        refresh();
+      }
+    } catch {
+      showToast('Ошибка очистки', 'error');
+    }
+  };
 
   const filtered = useMemo(() => {
     if (!search) return results;
@@ -123,6 +205,79 @@ export default function NY2027Results() {
           >
             <Download className="w-3.5 h-3.5" /> ЭКСПОРТ CSV
           </button>
+        </div>
+      </div>
+
+      {/* Управление игрой */}
+      <div className="glass rounded-xl px-5 py-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Power className="w-6 h-6" style={{ color: settings?.active ? 'var(--color-primary)' : '#6b7280' }} />
+            <div>
+              <div className="font-mono text-xs text-gray-400">УПРАВЛЕНИЕ ИГРОЙ</div>
+              <div className="font-mono text-sm font-bold" style={{ color: settings?.active ? 'var(--color-primary)' : '#9ca3af' }}>
+                {settings ? (settings.active ? 'Активно — мандарины на сайте' : 'Выключено — мандаринов нет') : 'Загрузка…'}
+                {settings ? ` · раунд ${settings.round}` : ''}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleSaveSettings}
+              disabled={saving}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs transition-colors disabled:opacity-50"
+              style={{ background: 'linear-gradient(145deg, var(--color-primary), var(--color-accent))', color: '#1a1a1a' }}
+            >
+              <CalendarClock className="w-3.5 h-3.5" /> СОХРАНИТЬ
+            </button>
+            <button
+              onClick={handleRestart}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> ПЕРЕЗАПУСТИТЬ
+            </button>
+            <button
+              onClick={handleClearAll}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> ОЧИСТИТЬ РЕЗУЛЬТАТЫ
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enabledFlag}
+              onChange={(e) => setEnabledFlag(e.target.checked)}
+              className="w-4 h-4 accent-current"
+            />
+            <span className="font-mono text-xs text-gray-300">МАНДАРИНЫ ВКЛЮЧЕНЫ</span>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-xs text-gray-400">ВКЛЮЧИТЬ С</span>
+            <input
+              type="datetime-local"
+              value={startInput}
+              onChange={(e) => setStartInput(e.target.value)}
+              className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-xs text-gray-400">ВЫКЛЮЧИТЬ (ДО)</span>
+            <input
+              type="datetime-local"
+              value={endInput}
+              onChange={(e) => setEndInput(e.target.value)}
+              className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
+            />
+          </label>
+        </div>
+        <div className="font-mono text-xs text-gray-500">
+          // мандарины появятся на сайте в указанное окно и пропадут после финиша ·
+          «перезапустить» сбрасывает прогресс всех игроков (новый раунд) ·
+          «очистить» удаляет таблицу, чтобы игроки записались заново
         </div>
       </div>
 

@@ -196,6 +196,14 @@ export const ny2027Api = {
   getResults: (): Promise<ApiResponse<any[]>> => api.get('/ny2027/results').then((res) => res.data),
   deleteResult: (id: string): Promise<ApiResponse<void>> =>
     api.delete(`/ny2027/results/${id}`).then((res) => res.data),
+  clearResults: (): Promise<ApiResponse<void>> =>
+    api.delete('/ny2027/results').then((res) => res.data),
+  getSettings: (): Promise<ApiResponse<any>> =>
+    api.get('/ny2027/settings').then((res) => res.data),
+  saveSettings: (data: { enabled?: boolean; startsAt?: string | null; endsAt?: string | null }): Promise<ApiResponse<any>> =>
+    api.put('/ny2027/settings', data).then((res) => res.data),
+  restart: (): Promise<ApiResponse<{ round: number }>> =>
+    api.post('/ny2027/restart').then((res) => res.data),
 };
 
 // Materials API
