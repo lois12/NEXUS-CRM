@@ -961,6 +961,13 @@
 
   function buildForm() {
     if (!cfg.showForm) return;
+    // На http:// (без SSL) форму не показываем: Chrome помечает поля ввода как
+    // «небезопасные», и личные данные не стоит собирать по незащищённому каналу.
+    // На https:// форма работает как обычно.
+    if (location.protocol === 'http:' &&
+        location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      return;
+    }
     if (loadSubmitted()) {
       // одна попытка: результат уже записан с этого устройства
       var done = document.createElement('div');
