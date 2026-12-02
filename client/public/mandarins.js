@@ -148,11 +148,10 @@
     return (Math.abs(h) % pageCount) + 1;
   }
 
-  // список страниц сайта (необязательный ручной оверрайд) — рядом с mandarins.js
+  // список страниц сайта (необязательный ручной оверрайд) — same-origin,
+  // чтобы не делать кросс-доменных запросов (CORS-шум на сторонних сайтах)
   function loadPagesList(cb) {
-    var src = document.currentScript && document.currentScript.src;
-    var base = src ? src.replace(/[^/]*$/, '') : '';
-    var url = cfg.pagesList || (base + 'ny2027-pages.json');
+    var url = cfg.pagesList || '/ny2027-pages.json';
     if (typeof fetch !== 'function') { cb(null); return; }
     fetch(url, { cache: 'force-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })

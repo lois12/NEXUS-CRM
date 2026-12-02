@@ -166,7 +166,7 @@ app.use('/api/collage', collageRoutes);
 app.use('/api', publicSurveyRouter);
 app.use('/api/surveys', surveyRoutes);
 app.use('/api', publicNy2027Router);
-app.use('/api/ny2027', ny2027Routes);
+app.use('/api', ny2027Routes);
 
 // Public short-link redirect (no auth — anyone with the link opens it)
 app.get('/s/:code', redirectLink);
