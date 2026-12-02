@@ -44,6 +44,11 @@
   var KEY_CAUGHT = 'ny2027.caught';
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // вечером и ночью мандарины светятся, как гирлянда
+  var isNight = (function () {
+    var h = new Date().getHours();
+    return h >= 19 || h < 7;
+  })();
 
   /* ---------------- utils ---------------- */
 
@@ -233,7 +238,9 @@
         x: rng(),                       // 0..1 по ширине
         y: rng(),                       // 0..1 по высоте документа
         size: (26 + rng() * 26) * cfg.scale,
-        variant: Math.floor(rng() * 4),
+        variant: Math.floor(rng() * 6),
+        ghost: id % 2 === 0,           // половина мандаринов полупрозрачные
+        huge: false,                   // 4 огромных на страницу (см. collectPageItems)
         sway: 0.5 + rng() * 1.3,
         spin: rng() * 2 - 1,
         dur: 7 + rng() * 7,
@@ -252,28 +259,44 @@
     for (var i = 0; i < items.length; i++) {
       if (items[i].page === currentPage && !items[i].done) pageItems.push(items[i]);
     }
+    // 4 огромных мандарина на страницу — через равные интервалы
+    var n = pageItems.length;
+    if (n >= 4) {
+      var picks = [0.08, 0.36, 0.62, 0.88];
+      for (var j = 0; j < picks.length; j++) {
+        var it = pageItems[Math.floor(n * picks[j])];
+        if (it && !it.huge) {
+          it.huge = true;
+          it.size = Math.min(it.size * 3.2, 150 * cfg.scale);
+        }
+      }
+    }
   }
 
   /* ---------------- новогодний мандарин (SVG) ---------------- */
 
   function mandarinSVG(variant) {
-    var v = variant % 4;
+    var v = variant % 6;
+    var ice = v === 5;
     var s = '<svg viewBox="0 0 64 64" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">';
     s += '<ellipse cx="32" cy="58" rx="15" ry="3.6" fill="rgba(20,10,0,.18)"/>';
     // тело
-    s += '<circle cx="32" cy="36" r="21" fill="#ff8a1f"/>';
-    s += '<circle cx="32" cy="36" r="21" fill="none" stroke="#df6d00" stroke-width="1.6" opacity=".5"/>';
+    s += '<circle cx="32" cy="36" r="21" fill="' + (ice ? '#a9dcf4' : '#ff8a1f') + '"/>';
+    s += '<circle cx="32" cy="36" r="21" fill="none" stroke="' + (ice ? '#5db4e0' : '#df6d00') + '" stroke-width="1.6" opacity=".5"/>';
     // дольки
-    s += '<path d="M32 15 C28.5 24 28.5 48 32 57" fill="none" stroke="#f07c10" stroke-width="1.3" opacity=".8"/>';
-    s += '<path d="M32 15 C35.5 24 35.5 48 32 57" fill="none" stroke="#f07c10" stroke-width="1.3" opacity=".8"/>';
-    s += '<path d="M32 15 C23 21 19 43 25 55" fill="none" stroke="#f07c10" stroke-width="1.1" opacity=".55"/>';
-    s += '<path d="M32 15 C41 21 45 43 39 55" fill="none" stroke="#f07c10" stroke-width="1.1" opacity=".55"/>';
+    var seg = ice ? '#7fc6e8' : '#f07c10';
+    s += '<path d="M32 15 C28.5 24 28.5 48 32 57" fill="none" stroke="' + seg + '" stroke-width="1.3" opacity=".8"/>';
+    s += '<path d="M32 15 C35.5 24 35.5 48 32 57" fill="none" stroke="' + seg + '" stroke-width="1.3" opacity=".8"/>';
+    s += '<path d="M32 15 C23 21 19 43 25 55" fill="none" stroke="' + seg + '" stroke-width="1.1" opacity=".55"/>';
+    s += '<path d="M32 15 C41 21 45 43 39 55" fill="none" stroke="' + seg + '" stroke-width="1.1" opacity=".55"/>';
     // блик
-    s += '<ellipse cx="23.5" cy="27" rx="7" ry="5" fill="#ffdfb0" opacity=".5" transform="rotate(-28 23.5 27)"/>';
-    // веточка и лист
-    s += '<path d="M32 16.5 L32 10.5" stroke="#7a4a1c" stroke-width="3.2" stroke-linecap="round"/>';
-    s += '<path d="M33 11.5 C40 4.5 50.5 6 50.5 12 C46 16.5 38 16.5 33 11.5 Z" fill="#3fa34d"/>';
-    s += '<path d="M34.5 11.5 C40 8.5 46 9 48.5 12" fill="none" stroke="#2c7c38" stroke-width="1.1"/>';
+    s += '<ellipse cx="23.5" cy="27" rx="7" ry="5" fill="' + (ice ? '#ffffff' : '#ffdfb0') + '" opacity=".5" transform="rotate(-28 23.5 27)"/>';
+    if (!ice) {
+      // веточка и лист
+      s += '<path d="M32 16.5 L32 10.5" stroke="#7a4a1c" stroke-width="3.2" stroke-linecap="round"/>';
+      s += '<path d="M33 11.5 C40 4.5 50.5 6 50.5 12 C46 16.5 38 16.5 33 11.5 Z" fill="#3fa34d"/>';
+      s += '<path d="M34.5 11.5 C40 8.5 46 9 48.5 12" fill="none" stroke="#2c7c38" stroke-width="1.1"/>';
+    }
     // снежная шапка
     s += '<path d="M17.5 22.5 C21.5 12.5 29 9 32 10 C36 8 43.5 12 47 20.5 C40 17.5 25.5 17.5 17.5 22.5 Z" fill="#ffffff" opacity=".94"/>';
     s += '<circle cx="23.5" cy="19" r="2.3" fill="#fff"/><circle cx="31" cy="15.8" r="2.7" fill="#fff"/><circle cx="39" cy="17.6" r="2.3" fill="#fff"/>';
@@ -292,6 +315,17 @@
       s += '<path d="M13.5 30.5 h4 M15.5 28.5 v4" stroke="#e8f4ff" stroke-width="1.6" stroke-linecap="round"/>';
       s += '<path d="M50 26 h3.6 M51.8 24.2 v3.6" stroke="#e8f4ff" stroke-width="1.5" stroke-linecap="round"/>';
       s += '<path d="M15 45 h3 M16.5 43.5 v3" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>';
+    } else if (v === 4) {
+      // мишура (вращается — см. класс ny2027-rot)
+      s += '<path d="M10 36 C18 28 26 42 34 34 C42 26 50 40 58 32" fill="none" stroke="#ffd54f" stroke-width="2.6" stroke-linecap="round"/>';
+      s += '<path d="M10 36 C18 28 26 42 34 34 C42 26 50 40 58 32" fill="none" stroke="#e53935" stroke-width="1" stroke-dasharray="3 4"/>';
+      s += '<circle cx="18" cy="33" r="1.8" fill="#e53935"/><circle cx="34" cy="34" r="1.8" fill="#c62828"/><circle cx="50" cy="34" r="1.8" fill="#e53935"/>';
+    } else if (v === 5) {
+      // ледяной кристалл
+      s += '<path d="M32 20 L34 30 L44 26 L36 34 L46 40 L35 39 L36 50 L31 40 L22 46 L28 36 L18 33 L29 31 Z" fill="#ffffff" opacity=".35"/>';
+      s += '<path d="M20 28 l3 0 m-1.5 -1.5 l0 3" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>';
+      s += '<path d="M48 44 l3 0 m-1.5 -1.5 l0 3" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>';
+      s += '<circle cx="46" cy="22" r="1.6" fill="#fff"/><circle cx="18" cy="44" r="1.4" fill="#fff"/>';
     }
     s += '</svg>';
     return s;
@@ -299,13 +333,17 @@
 
   function markupFor(item) {
     var img = safeImageUrl(cfg.image);
+    var inner;
     if (img) {
-      return '<img src="' + img + '" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))">';
+      inner = '<img src="' + img + '" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))">';
+    } else if (cfg.emoji) {
+      inner = '<span style="display:block;font-size:' + Math.round(item.size * 0.84) + 'px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))">' + cfg.emoji + '</span>';
+    } else {
+      inner = mandarinSVG(item.variant);
     }
-    if (cfg.emoji) {
-      return '<span style="display:block;font-size:' + Math.round(item.size * 0.84) + 'px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))">' + cfg.emoji + '</span>';
-    }
-    return mandarinSVG(item.variant);
+    // мишура (variant 4) медленно вращается
+    var rot = (!img && !cfg.emoji && item.variant % 6 === 4) ? ' ny2027-rot' : '';
+    return '<div class="ny2027-inner' + rot + '">' + inner + '</div>';
   }
 
   /* ---------------- стили ---------------- */
@@ -321,18 +359,37 @@
     '.ny2027-plus{position:fixed;font:800 22px/1 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;color:#fff;text-shadow:0 2px 10px rgba(226,90,0,.9),0 0 18px rgba(255,170,40,.9);pointer-events:none;z-index:2147483620}',
     '.ny2027-spark{position:fixed;border-radius:50%;pointer-events:none;z-index:2147483610}',
     '.ny2027-ring{position:fixed;border-radius:50%;border:3px solid rgba(255,170,50,.85);pointer-events:none;z-index:2147483605}',
-    // счётчик
-    '.ny2027-counter{position:fixed;right:16px;bottom:16px;z-index:2147483640;display:flex;flex-direction:column;gap:6px;min-width:148px;padding:10px 14px 12px;border-radius:16px;',
+    // варианты мандаринов
+    '.ny2027-inner{width:100%;height:100%;line-height:0}',
+    '.ny2027-rot{animation:ny2027-spin 18s linear infinite}',
+    '@keyframes ny2027-spin{to{transform:rotate(360deg)}}',
+    '.ny2027-ghost{opacity:.42;transition:opacity .18s ease}',
+    '.ny2027-ghost:hover{opacity:.85}',
+    // снежная пыль за курсором и снежинки при поимке
+    '.ny2027-trail{position:fixed;border-radius:50%;background:#eef7ff;pointer-events:none;z-index:2147483602;box-shadow:0 0 6px rgba(200,230,255,.9)}',
+    '.ny2027-flake{position:fixed;font:400 14px/1 sans-serif;color:#eaf6ff;pointer-events:none;z-index:2147483612;text-shadow:0 0 6px rgba(160,210,255,.9)}',
+    // ночью мандарины светятся, как гирлянда
+    '.ny2027-night .ny2027-item{filter:drop-shadow(0 0 9px rgba(255,196,86,.7))}',
+    '.ny2027-night .ny2027-ghost{filter:drop-shadow(0 0 12px rgba(150,210,255,.75))}',
+    '.ny2027-night .ny2027-counter{box-shadow:0 0 26px rgba(255,170,60,.5),0 10px 28px rgba(120,10,10,.45),inset 0 1px 0 rgba(255,255,255,.22)}',
+    // юбилейный салют
+    '.ny2027-jubilee{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:2147483650;pointer-events:none;',
+    'font:900 clamp(26px,6vw,54px)/1.15 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;color:#fff;',
+    'text-shadow:0 2px 18px rgba(255,140,20,.95),0 0 40px rgba(255,200,80,.8);white-space:nowrap}',
+    // счётчик-мешок
+    '.ny2027-counter{position:fixed;right:16px;bottom:16px;z-index:2147483640;display:flex;align-items:center;gap:10px;min-width:118px;padding:10px 16px 10px 10px;border-radius:18px;',
     'background:linear-gradient(145deg,rgba(196,30,30,.95),rgba(140,16,16,.95));box-shadow:0 10px 28px rgba(120,10,10,.45),inset 0 1px 0 rgba(255,255,255,.22);',
     'color:#fff;font:700 15px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;cursor:pointer;pointer-events:auto;user-select:none;',
     'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .18s ease}',
     '.ny2027-counter:hover{transform:translateY(-2px)}',
     '.ny2027-bump{animation:ny2027-bump .38s ease}',
     '@keyframes ny2027-bump{0%{transform:scale(1)}40%{transform:scale(1.1)}100%{transform:scale(1)}}',
-    '.ny2027-counter-top{display:flex;align-items:center;gap:8px}',
-    '.ny2027-counter-emoji{font-size:20px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}',
-    '.ny2027-count{font-size:19px;font-variant-numeric:tabular-nums}',
-    '.ny2027-hint{font-size:10.5px;font-weight:600;opacity:.75;letter-spacing:.02em}',
+    '.ny2027-bag{width:42px;height:48px;flex:0 0 auto;filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}',
+    '.ny2027-bag svg{width:100%;height:100%;display:block}',
+    '.ny2027-bag-full{animation:ny2027-bagglow .9s ease}',
+    '@keyframes ny2027-bagglow{0%,100%{filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}45%{filter:drop-shadow(0 0 14px rgba(255,200,80,.95))}}',
+    '.ny2027-roll{overflow:hidden;display:inline-block;vertical-align:middle;height:24px}',
+    '.ny2027-count{display:inline-block;font-size:21px;line-height:24px;font-variant-numeric:tabular-nums}',
     // панель
     '.ny2027-panel{position:fixed;right:16px;bottom:96px;z-index:2147483641;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
     'background:rgba(28,12,12,.96);color:#fff;font:500 13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
@@ -343,7 +400,7 @@
     '.ny2027-panel button{margin-top:10px;padding:8px 12px;border:0;border-radius:10px;font:700 12.5px/1 inherit;cursor:pointer}',
     '.ny2027-btn-gold{background:linear-gradient(145deg,#ffd54f,#ff9800);color:#5d2c00}',
     '.ny2027-btn-ghost{background:rgba(255,255,255,.12);color:#fff}',
-    '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}}'
+    '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}}'
   ].join('');
 
   function injectStyles() {
@@ -388,7 +445,9 @@
 
   function spawnPlaced(item, pop) {
     var el = document.createElement('div');
-    el.className = 'ny2027-item ny2027-item--placed' + (pop && !reduced ? ' ny2027-pop' : '');
+    el.className = 'ny2027-item ny2027-item--placed'
+      + (item.ghost ? ' ny2027-ghost' : '')
+      + (pop && !reduced ? ' ny2027-pop' : '');
     el.style.width = item.size + 'px';
     el.style.height = item.size + 'px';
     el.style.left = (3 + item.x * 94) + '%';
@@ -470,7 +529,7 @@
       if (item.done || item.el) continue;
 
       var el = document.createElement('div');
-      el.className = 'ny2027-item';
+      el.className = 'ny2027-item' + (item.ghost ? ' ny2027-ghost' : '');
       el.style.position = 'absolute';
       el.style.left = '0';
       el.style.top = '0';
@@ -605,6 +664,30 @@
       })(sp, i);
     }
 
+    // снежинки при поимке
+    for (var f = 0; f < 7; f++) {
+      var fl = document.createElement('div');
+      fl.className = 'ny2027-flake';
+      fl.textContent = '❄';
+      fl.style.left = cx + 'px';
+      fl.style.top = cy + 'px';
+      fixedLayer.appendChild(fl);
+      (function (fl, f) {
+        var ang = (Math.PI * 2 * f) / 7 + Math.random();
+        var dist = 40 + Math.random() * 70;
+        fl.animate(
+          [
+            { transform: 'translate(-50%,-50%) scale(.6) rotate(0deg)', opacity: 1 },
+            {
+              transform: 'translate(calc(-50% + ' + (Math.cos(ang) * dist) + 'px), calc(-50% + ' + (Math.sin(ang) * dist + 26) + 'px)) scale(1.15) rotate(' + (Math.random() * 180 - 90) + 'deg)',
+              opacity: 0
+            }
+          ],
+          { duration: 800 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' }
+        ).onfinish = function () { fl.remove(); };
+      })(fl, f);
+    }
+
     // всплывающее «+1»
     var plus = document.createElement('div');
     plus.className = 'ny2027-plus';
@@ -631,19 +714,121 @@
     saveCaught();
     catchFx(el, item);
     updateCounter(true);
+    // юбилейные мандарины — салют на весь экран
+    if (caughtCount === 100 || caughtCount === 500 || caughtCount === 1000 || caughtCount === 2027) {
+      jubileeFx(caughtCount);
+    }
+  }
+
+  /* ---------------- юбилейный салют ---------------- */
+
+  function jubileeFx(n) {
+    if (!fixedLayer || reduced) return;
+    var colors = ['#ffd54f', '#ff8a1f', '#e53935', '#7ee8fa', '#ffffff', '#8bc34a', '#ff5f6d'];
+    for (var b = 0; b < 6; b++) {
+      (function (b) {
+        setTimeout(function () {
+          var ox = window.innerWidth * (0.12 + Math.random() * 0.76);
+          var oy = window.innerHeight * (0.12 + Math.random() * 0.5);
+          for (var i = 0; i < 20; i++) {
+            var p = document.createElement('div');
+            p.className = 'ny2027-spark';
+            var sz = 4 + Math.random() * 7;
+            p.style.width = p.style.height = sz + 'px';
+            p.style.left = ox + 'px';
+            p.style.top = oy + 'px';
+            p.style.marginLeft = p.style.marginTop = (-sz / 2) + 'px';
+            p.style.background = colors[(i + b) % colors.length];
+            fixedLayer.appendChild(p);
+            (function (p, i) {
+              var ang = (Math.PI * 2 * i) / 20 + Math.random() * 0.4;
+              var dist = 80 + Math.random() * 130;
+              p.animate(
+                [
+                  { transform: 'translate(0,0) scale(1)', opacity: 1 },
+                  { transform: 'translate(' + (Math.cos(ang) * dist) + 'px,' + (Math.sin(ang) * dist + 40) + 'px) scale(.15)', opacity: 0 }
+                ],
+                { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.12,.75,.3,1)' }
+              ).onfinish = function () { p.remove(); };
+            })(p, i);
+          }
+        }, b * 190);
+      })(b);
+    }
+    var t = document.createElement('div');
+    t.className = 'ny2027-jubilee';
+    t.textContent = n + ' мандаринов!';
+    fixedLayer.appendChild(t);
+    t.animate(
+      [
+        { transform: 'translate(-50%,-50%) scale(.5)', opacity: 0 },
+        { transform: 'translate(-50%,-50%) scale(1.08)', opacity: 1, offset: 0.18 },
+        { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: 0.72 },
+        { transform: 'translate(-50%,-56%) scale(.96)', opacity: 0 }
+      ],
+      { duration: 2600, easing: 'cubic-bezier(.2,.8,.3,1)' }
+    ).onfinish = function () { t.remove(); };
+  }
+
+  /* ---------------- снежная пыль за курсором ---------------- */
+
+  function startSnowTrail() {
+    if (reduced) return;
+    var last = 0;
+    window.addEventListener('mousemove', function (e) {
+      var now = performance.now();
+      if (now - last < 55) return;
+      last = now;
+      if (!fixedLayer) return;
+      var f = document.createElement('div');
+      f.className = 'ny2027-trail';
+      var sz = 2 + Math.random() * 4;
+      f.style.width = f.style.height = sz + 'px';
+      f.style.left = (e.clientX + (Math.random() * 16 - 8)) + 'px';
+      f.style.top = (e.clientY + (Math.random() * 16 - 8)) + 'px';
+      fixedLayer.appendChild(f);
+      f.animate(
+        [
+          { transform: 'translate(0,0) scale(1)', opacity: 0.9 },
+          {
+            transform: 'translate(' + (Math.random() * 30 - 15) + 'px,' + (22 + Math.random() * 36) + 'px) scale(.3)',
+            opacity: 0
+          }
+        ],
+        { duration: 700 + Math.random() * 500, easing: 'ease-out' }
+      ).onfinish = function () { f.remove(); };
+    }, { passive: true });
   }
 
   /* ---------------- счётчик и панель ---------------- */
+
+  // мешок: внутри виднеются мандарины, уровень наполнения растёт со счётом
+  function bagSVG() {
+    return '<svg viewBox="0 0 64 72" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<defs><clipPath id="ny2027-bagclip"><path d="M12 22 Q7 48 17 62 Q32 72 47 62 Q57 48 52 22 Z"/></clipPath></defs>' +
+      '<g clip-path="url(#ny2027-bagclip)">' +
+      '<rect x="0" y="0" width="64" height="72" fill="#8c1818"/>' +
+      '<rect class="ny2027-bag-fill" x="0" y="72" width="64" height="72" fill="#ff8a1f" opacity=".92"/>' +
+      '<circle cx="21" cy="19" r="7.5" fill="#ff9a3c" opacity=".62"/>' +
+      '<circle cx="33.5" cy="15" r="6.5" fill="#ff8a1f" opacity=".55"/>' +
+      '<circle cx="45" cy="19" r="7" fill="#ffb74d" opacity=".6"/>' +
+      '<circle cx="26" cy="22.5" r="5" fill="#ff8a1f" opacity=".45"/>' +
+      '<circle cx="39" cy="22.5" r="5" fill="#ffb74d" opacity=".45"/>' +
+      '</g>' +
+      '<path d="M12 22 Q7 48 17 62 Q32 72 47 62 Q57 48 52 22 Z" fill="none" stroke="#5d0c0c" stroke-width="2.4"/>' +
+      '<path d="M9 21 C18 15 46 15 55 21 L55 27 C46 21 18 21 9 27 Z" fill="#c22"/>' +
+      '<path d="M24 16 C28 10 36 10 40 16" fill="none" stroke="#ffd54f" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<circle cx="32" cy="13.5" r="3" fill="#ffd54f"/>' +
+      '</svg>';
+  }
 
   function buildCounter() {
     if (!cfg.showCounter) return;
     counterEl = document.createElement('div');
     counterEl.className = 'ny2027-counter';
     counterEl.innerHTML =
-      '<div class="ny2027-counter-top">' +
-      '<span class="ny2027-counter-emoji">🍊</span>' +
-      '<span class="ny2027-count">0</span>' +
-      '</div>';
+      '<div class="ny2027-bag">' + bagSVG() + '</div>' +
+      '<div class="ny2027-roll"><span class="ny2027-count">' + caughtCount + '</span></div>';
     document.body.appendChild(counterEl);
     counterEl.addEventListener('click', function () {
       if (panelEl) panelEl.classList.toggle('open');
@@ -674,7 +859,41 @@
 
   function updateCounter(bump) {
     if (!counterEl) return;
-    counterEl.querySelector('.ny2027-count').textContent = String(caughtCount);
+    // перекатывающиеся цифры
+    var cnt = counterEl.querySelector('.ny2027-count');
+    var newVal = String(caughtCount);
+    if (cnt && cnt.textContent !== newVal) {
+      if (reduced) {
+        cnt.textContent = newVal;
+      } else {
+        cnt.animate(
+          [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-90%)', opacity: 0 }],
+          { duration: 130, easing: 'ease-in' }
+        ).onfinish = function () {
+          cnt.textContent = newVal;
+          cnt.animate(
+            [{ transform: 'translateY(90%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
+            { duration: 170, easing: 'ease-out' }
+          );
+        };
+      }
+    }
+    // наполнение мешка (по сотням — общий запас не раскрывается)
+    var fill = counterEl.querySelector('.ny2027-bag-fill');
+    if (fill) {
+      var ratio = caughtCount > 0 ? (caughtCount % 100) / 100 : 0;
+      var full = caughtCount > 0 && caughtCount % 100 === 0;
+      if (full) ratio = 1;
+      fill.setAttribute('y', String(72 - 72 * ratio));
+      if (full && bump) {
+        var bag = counterEl.querySelector('.ny2027-bag');
+        if (bag) {
+          bag.classList.remove('ny2027-bag-full');
+          void bag.offsetWidth;
+          bag.classList.add('ny2027-bag-full');
+        }
+      }
+    }
     var ps = panelEl && panelEl.querySelector('.ny2027-panel-score');
     if (ps) ps.textContent = String(caughtCount);
     if (bump) {
@@ -701,6 +920,12 @@
       initFalls();
       syncPlaced();
       startFalling();
+      startSnowTrail();
+
+      if (isNight && layer && fixedLayer) {
+        layer.classList.add('ny2027-night');
+        fixedLayer.classList.add('ny2027-night');
+      }
 
       window.addEventListener('scroll', queueSync, { passive: true });
       window.addEventListener('resize', queueSync);
