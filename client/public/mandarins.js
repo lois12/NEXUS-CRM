@@ -1699,6 +1699,8 @@
   };
 
   var decorLayer = null;
+  var decorGen = 0;
+  var lastDecorSig = '';
 
   function mergeDecor() {
     var d = {}, k;
@@ -1713,10 +1715,22 @@
   }
 
   function initDecor() {
+    buildDecor();
+  }
+
+  // пересобирает декор; вызывается при старте и при изменении настроек из CRM
+  function buildDecor() {
     var d = mergeDecor();
+    lastDecorSig = JSON.stringify(d);
+    if (decorLayer) {
+      decorLayer.remove();
+      decorLayer = null;
+    }
+    decorGen++; // гасим анимации старого слоя
     if (!d.enabled) return;
     if (isExcludedPage()) return; // на страницах без мандаринов и декора нет
 
+    var gen = decorGen;
     decorLayer = document.createElement('div');
     decorLayer.className = 'ny-decor';
     document.body.appendChild(decorLayer);
@@ -1726,15 +1740,15 @@
     if (d.cat) buildCat(!reduced);
     if (reduced) return;
 
-    if (d.blizzard) startBlizzard();
-    if (d.drift) startDrift();
-    if (d.sleigh) scheduleActor('sleigh');
-    if (d.moroz) scheduleActor('moroz');
-    if (d.bunny) scheduleActor('bunny');
+    if (d.blizzard) startBlizzard(gen);
+    if (d.drift) startDrift(gen);
+    if (d.sleigh) scheduleActor('sleigh', gen);
+    if (d.moroz) scheduleActor('moroz', gen);
+    if (d.bunny) scheduleActor('bunny', gen);
   }
 
   /* — метель: три слоя мягкого снега с порывами ветра — */
-  function startBlizzard() {
+  function startBlizzard(gen) {
     var cv = document.createElement('canvas');
     cv.className = 'ny-decor-snow';
     decorLayer.appendChild(cv);
@@ -1784,6 +1798,7 @@
     }
 
     (function tick(t) {
+      if (gen !== decorGen) return;
       requestAnimationFrame(tick);
       if (document.hidden) return;
       wind = 0.9 + Math.sin(t / 5200) * 1.15;
@@ -1811,7 +1826,7 @@
   }
 
   /* — позёмка: мягкие сугробы и низинная дымка — */
-  function startDrift() {
+  function startDrift(gen) {
     var banks = document.createElement('div');
     banks.className = 'ny-decor-banks';
     banks.innerHTML =
@@ -1858,6 +1873,7 @@
       });
     }
     (function tick(t) {
+      if (gen !== decorGen) return;
       requestAnimationFrame(tick);
       if (document.hidden) return;
       ctx.clearRect(0, 0, W, H);
@@ -1952,14 +1968,15 @@
     decorLayer.appendChild(c);
   }
 
-  /* — персонажи-силуэты: сани с оленями, Дед Мороз, лисёнок — */
-  function scheduleActor(kind) {
+  /* — персонажи-силуэты: живут независимо от игры и её «заморозки» — */
+  function scheduleActor(kind, gen) {
     var first = kind === 'sleigh'
       ? 10000 + Math.random() * 16000
       : 35000 + Math.random() * 55000;
     var gap = kind === 'sleigh' ? 85000 + Math.random() * 55000 : 150000 + Math.random() * 100000;
     setTimeout(function run() {
-      if (!document.hidden && !gameFrozen) spawnActor(kind);
+      if (gen !== decorGen) return;
+      if (!document.hidden) spawnActor(kind);
       setTimeout(run, gap);
     }, first);
   }
@@ -1999,6 +2016,7 @@
   }
 
   function spawnActor(kind) {
+    if (!decorLayer || !decorLayer.isConnected) return;
     var el = document.createElement('div');
     el.className = 'ny-decor-actor ny-decor-actor--' + kind;
     el.innerHTML = actorSVG(kind);
@@ -2108,8 +2126,9 @@
             } catch (e) {}
             caught = {};
             caughtCount = 0;
-          } else if (data) {
-            gameFrozen = true; // результат на месте — ловить больше нельзя
+          } else {
+            // результат записан (или сервер молчит — перестраховываемся) — ловить нельзя
+            gameFrozen = true;
           }
           cb();
         });
@@ -2129,6 +2148,11 @@
           location.reload(); // новый раунд — начнём с чистого листа
           return;
         }
+        serverState = state;
+        // настройки декора из CRM применяем на лету — без обновления страницы
+        if (JSON.stringify(mergeDecor()) !== lastDecorSig) {
+          buildDecor();
+        }
         var active = state.active !== false;
         if (active === gameActive) return;
         gameActive = active;
@@ -2139,7 +2163,7 @@
           hideGame();
         }
       });
-    }, 60000);
+    }, 30000);
   }
 
   function hideGame() {
