@@ -25,6 +25,20 @@ export const submitNy2027Result = (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Некорректный счёт' });
     }
 
+    // таймер охоты: старт от первого мандарина, финиш при полном сборе
+    const rawDur = req.body?.durationMs;
+    const durationMs = rawDur == null || rawDur === '' ? null : Math.floor(Number(rawDur));
+    if (durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 86400000 * 30)) {
+      return res.status(400).json({ success: false, error: 'Некорректное время прохождения' });
+    }
+    const normIso = (val: unknown): string | null => {
+      if (val == null || val === '') return null;
+      const s = String(val);
+      return Number.isFinite(Date.parse(s)) ? s : null;
+    };
+    const startedAt = normIso(req.body?.startedAt);
+    const finishedAt = normIso(req.body?.finishedAt);
+
     const existing = get('SELECT id FROM ny2027_results WHERE phone = ?', [phone]);
     if (existing) {
       return res.status(409).json({
@@ -36,7 +50,8 @@ export const submitNy2027Result = (req: Request, res: Response) => {
 
     const id = uuidv4();
     run(
-      `INSERT INTO ny2027_results (id, name, phone, score, ip, userAgent) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ny2027_results (id, name, phone, score, ip, userAgent, durationMs, startedAt, finishedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         name,
@@ -44,10 +59,13 @@ export const submitNy2027Result = (req: Request, res: Response) => {
         score,
         String(req.ip || '').slice(0, 64),
         String(req.headers['user-agent'] || '').slice(0, 200),
+        durationMs,
+        startedAt,
+        finishedAt,
       ]
     );
 
-    res.status(201).json({ success: true, data: { id, name, phone, score } });
+    res.status(201).json({ success: true, data: { id, name, phone, score, durationMs } });
   } catch (error) {
     // гонка двух одновременных вставок одного телефона → unique index
     const msg = String((error as Error)?.message || '');
@@ -63,13 +81,13 @@ export const submitNy2027Result = (req: Request, res: Response) => {
   }
 };
 
-/** Админский рейтинг: количество ↓, затем время отправки ↑ */
+/** Админский рейтинг: количество ↓, затем время прохождения ↑ (кто быстрее — тот выше) */
 export const listNy2027Results = (req: AuthRequest, res: Response) => {
   try {
     const rows = query(
-      `SELECT id, name, phone, score, submittedAt
+      `SELECT id, name, phone, score, submittedAt, durationMs, startedAt, finishedAt
        FROM ny2027_results
-       ORDER BY score DESC, submittedAt ASC
+       ORDER BY score DESC, (durationMs IS NULL) ASC, durationMs ASC, submittedAt ASC
        LIMIT 1000`
     );
     res.json({ success: true, data: rows });

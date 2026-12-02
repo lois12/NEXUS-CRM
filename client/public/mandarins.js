@@ -53,6 +53,7 @@
   var KEY_CAUGHT = 'ny2027.caught';
   var KEY_SUBMITTED = 'ny2027.submitted';   // одна попытка: блокировка после отправки
   var KEY_ROUND = 'ny2027.round';           // номер раунда (перезапуск из CRM)
+  var KEY_RUN = 'ny2027.run';               // таймер охоты: старт/финиш
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // вечером и ночью мандарины светятся, как гирлянда
@@ -277,18 +278,33 @@
     var rng = mulberry32(cfg.seed);
     for (var id = 1; id <= cfg.total; id++) {
       var t = rng();
-      // ~40% статичные, ~36% после скролла, ~12% падают, ~12% убегают от мышки
-      var type = t < 0.40 ? 'static' : (t < 0.76 ? 'scroll' : (t < 0.88 ? 'fall' : 'runaway'));
+      // семейства поведения; суммарно всегда 2027 штук
+      var type;
+      if (t < 0.20) type = 'static';        // неподвижные
+      else if (t < 0.40) type = 'scroll';   // после скролла
+      else if (t < 0.48) type = 'fall';     // падают сверху
+      else if (t < 0.58) type = 'runaway';  // убегают от мышки
+      else if (t < 0.64) type = 'teaser';   // дразнила: подлетает и уносится
+      else if (t < 0.70) type = 'snowball'; // снежный ком: катится и растёт
+      else if (t < 0.75) type = 'splitter'; // при поимке разлетается на части
+      else if (t < 0.81) type = 'teleporter'; // телепортируется по экрану
+      else if (t < 0.87) type = 'hopper';   // прыгает по дуге
+      else if (t < 0.93) type = 'meteor';   // метеор с шлейфом
+      else type = 'melting';                // тающий: исчезает и появляется вновь
+      var hard = rng() < 0.10;          // сложные: крошечные, быстрые, в два клика
       items.push({
         id: id,
         page: ((id - 1) % pageCount) + 1,
         type: type,
         x: rng(),                       // 0..1 по ширине
         y: rng(),                       // 0..1 по высоте документа
-        size: (26 + rng() * 26) * cfg.scale,
+        size: (26 + rng() * 26) * cfg.scale * (hard ? 0.55 : 1),
         variant: Math.floor(rng() * 6),
         ghost: id % 2 === 0,           // половина мандаринов полупрозрачные
         huge: false,                   // 4 огромных на страницу (см. collectPageItems)
+        hard: hard,
+        cracked: false,
+        phase: 0,                      // для «тающих» и телепортеров
         sway: 0.5 + rng() * 1.3,
         spin: rng() * 2 - 1,
         dur: 7 + rng() * 7,
@@ -420,6 +436,20 @@
     '.ny2027-frozen .ny2027-item{pointer-events:none;cursor:default}',
     // «убегающие» мандарины: резво отпрыгивают от курсора
     '.ny2027-runaway{transition:transform .38s cubic-bezier(.25,.9,.3,1)}',
+    // новые типы
+    '.ny2027-meteor{filter:drop-shadow(0 0 14px rgba(255,150,40,.95))}',
+    '.ny2027-snowball{filter:drop-shadow(0 4px 8px rgba(120,170,255,.55))}',
+    '.ny2027-cracked{opacity:.66}',
+    '.ny2027-cracked .ny2027-inner{filter:grayscale(.3) brightness(1.2)}',
+    // тосты и таймеры
+    '.ny2027-toast{position:fixed;left:50%;bottom:120px;z-index:2147483645;pointer-events:none;',
+    'padding:10px 18px;border-radius:999px;background:rgba(20,10,10,.92);color:#fff;',
+    'font:700 13.5px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;',
+    'box-shadow:0 12px 34px rgba(0,0,0,.4);white-space:nowrap}',
+    '.ny2027-timers{align-self:flex-end;max-width:min(320px,calc(100vw - 32px));padding:5px 11px;border-radius:10px;',
+    'background:rgba(0,0,0,.42);color:rgba(255,255,255,.92);',
+    'font:600 11px/1.35 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;',
+    'pointer-events:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     // снежная пыль за курсором и снежинки при поимке
     '.ny2027-trail{position:fixed;border-radius:50%;background:#eef7ff;pointer-events:none;z-index:2147483602;box-shadow:0 0 6px rgba(200,230,255,.9)}',
     '.ny2027-flake{position:fixed;font:400 14px/1 sans-serif;color:#eaf6ff;pointer-events:none;z-index:2147483612;text-shadow:0 0 6px rgba(160,210,255,.9)}',
@@ -498,12 +528,14 @@
   var fixedLayer = null;   // fixed-слой (падающие, частицы, +1)
   var dockEl = null;       // док внизу справа: форма и ряд [кнопка+счётчик]
   var rowEl = null;
+  var timersEl = null;     // строка под кнопкой: таймер охоты и отсчёт до конца
   var counterEl = null;
   var formEl = null;
   var scrollable = 1;
   var gameActive = true;   // игра включена (окно расписания из CRM)
   var gameFrozen = false;  // после записи результата ловить больше нельзя
   var gameStarted = false;
+  var serverState = null;  // состояние из CRM (раунд, окно времени)
 
   function buildDock() {
     dockEl = document.createElement('div');
@@ -511,6 +543,10 @@
     rowEl = document.createElement('div');
     rowEl.className = 'ny2027-row';
     dockEl.appendChild(rowEl);
+    timersEl = document.createElement('div');
+    timersEl.className = 'ny2027-timers';
+    timersEl.style.display = 'none';
+    dockEl.appendChild(timersEl);
     document.body.appendChild(dockEl);
   }
 
@@ -550,6 +586,8 @@
     el.style.top = docYFor(item) + 'px';
     el.style.marginLeft = (-item.size / 2) + 'px';
     if (item.dx || item.dy) el.style.transform = 'translate(' + item.dx + 'px,' + item.dy + 'px)';
+    // мандарины, чьё движение рисует анимация, не должны «догонять» его CSS-переходом
+    if (item.type === 'hopper' || item.type === 'teleporter' || item.type === 'teaser') el.style.transition = 'none';
     el.innerHTML = markupFor(item);
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', 'Поймать мандарин №' + item.id);
@@ -573,7 +611,8 @@
 
     for (var i = 0; i < pageItems.length; i++) {
       var it = pageItems[i];
-      if (it.type === 'fall' || it.done) continue;
+      if (it.done) continue;
+      if (it.type === 'fall' || it.type === 'meteor' || it.type === 'snowball') continue;
       var y = docYFor(it);
       var near = y > top && y < bottom;
 
@@ -610,11 +649,15 @@
   var fallQueue = [];
   var activeFalls = 0;
 
+  function isFlying(it) {
+    return it.type === 'fall' || it.type === 'meteor' || it.type === 'snowball';
+  }
+
   function initFalls() {
     fallQueue = [];
     if (reduced) return; // при reduce-motion падающих не запускаем
     for (var i = 0; i < pageItems.length; i++) {
-      if (pageItems[i].type === 'fall' && !pageItems[i].done) fallQueue.push(pageItems[i]);
+      if (isFlying(pageItems[i]) && !pageItems[i].done) fallQueue.push(pageItems[i]);
     }
   }
 
@@ -626,7 +669,9 @@
       if (item.done || item.el) continue;
 
       var el = document.createElement('div');
-      el.className = 'ny2027-item' + (item.ghost ? ' ny2027-ghost' : '');
+      el.className = 'ny2027-item'
+        + (item.ghost ? ' ny2027-ghost' : '')
+        + (item.type === 'meteor' ? ' ny2027-meteor' : (item.type === 'snowball' ? ' ny2027-snowball' : ''));
       el.style.position = 'absolute';
       el.style.left = '0';
       el.style.top = '0';
@@ -646,9 +691,15 @@
           e.stopPropagation();
           catchItem(item, el);
         });
-        var x0 = (0.06 + item.x * 0.88) * window.innerWidth;
+        var W = window.innerWidth;
+        var H = window.innerHeight;
+        var x0 = (0.06 + item.x * 0.88) * W;
         var amp = 30 + item.sway * 70;
-        var durMs = item.dur * 1000;
+        var durMs = item.dur * 1000 * (item.hard ? 0.62 : 1);
+        var dir = (item.id % 2) ? 1 : -1;
+        var meteorY = (0.08 + item.y * 0.72) * H;
+        var snowX0 = dir > 0 ? -60 : W + 60;
+        var trailAt = 0;
         var t0 = performance.now();
 
         function frame(now) {
@@ -667,10 +718,26 @@
             fallQueue.push(item);
             return;
           }
-          var y = p * (window.innerHeight + 140) - 90;
-          var x = x0 + Math.sin(p * Math.PI * 2 * item.sway + item.id) * amp;
-          var rot = item.spin * p * 420;
-          el.style.transform = 'translate(' + x + 'px,' + y + 'px) rotate(' + rot + 'deg)';
+          var x, y, sc = 1;
+          if (item.type === 'meteor') {
+            // метеор: быстро поперёк экрана, с огненным шлейфом
+            x = dir > 0 ? -80 + p * (W + 160) : W + 80 - p * (W + 160);
+            y = meteorY + Math.sin(p * Math.PI * 2) * 26;
+            if (now - trailAt > 70) {
+              trailAt = now;
+              meteorTrail(x + item.size / 2, y + item.size / 2);
+            }
+          } else if (item.type === 'snowball') {
+            // снежный ком: катится по диагонали и подрастает
+            x = snowX0 + dir * p * (W + 120) * 0.8 + Math.sin(p * Math.PI * 3) * 30;
+            y = -60 + p * (H + 120);
+            sc = 0.65 + p * 0.9;
+          } else {
+            y = p * (H + 140) - 90;
+            x = x0 + Math.sin(p * Math.PI * 2 * item.sway + item.id) * amp;
+          }
+          var rot = item.spin * p * (item.type === 'snowball' ? 260 : 420);
+          el.style.transform = 'translate(' + x + 'px,' + y + 'px) rotate(' + rot + 'deg)' + (sc !== 1 ? ' scale(' + sc.toFixed(3) + ')' : '');
           item.raf = requestAnimationFrame(frame);
         }
         item.raf = requestAnimationFrame(frame);
@@ -805,17 +872,212 @@
   function catchItem(item, el) {
     if (!gameActive || gameFrozen) return; // после записи результата ловить нельзя
     if (item.done || caught[item.id]) return;
+
+    // сложные мандарины — в два клика: первый раскалывает
+    if (item.hard && !item.cracked) {
+      item.cracked = true;
+      if (el) {
+        el.classList.add('ny2027-cracked');
+        try {
+          var b = el.style.transform || '';
+          el.animate(
+            [{ transform: b + ' scale(1)' }, { transform: b + ' scale(1.3)' }, { transform: b + ' scale(1)' }],
+            { duration: 280, easing: 'ease-out' }
+          );
+        } catch (e) {}
+      }
+      return;
+    }
+
     item.done = true;
     item.cancelled = true;
     caught[item.id] = 1;
     caughtCount++;
     saveCaught();
     catchFx(el, item);
+    if (item.type === 'splitter') splitFx(el, item);
+    noteRunCatch();
     updateCounter(true);
-    // юбилейные мандарины — салют на весь экран
-    if (caughtCount === 100 || caughtCount === 500 || caughtCount === 1000 || caughtCount === 2027) {
+
+    // финал охоты: собраны все мандарины — салют и фиксация времени
+    if (caughtCount >= cfg.total) {
+      finishRun();
+    } else if (caughtCount === 100 || caughtCount === 500 || caughtCount === 1000) {
       jubileeFx(caughtCount);
     }
+  }
+
+  /* ---------------- таймер охоты: старт от первого мандарина ---------------- */
+
+  var run = { startedAt: 0, finishedAt: 0 };
+
+  function loadRun() {
+    try {
+      var raw = localStorage.getItem(KEY_RUN);
+      if (raw) {
+        var r = JSON.parse(raw);
+        run.startedAt = r.startedAt || 0;
+        run.finishedAt = r.finishedAt || 0;
+      }
+    } catch (e) {}
+  }
+
+  function saveRun() {
+    try {
+      localStorage.setItem(KEY_RUN, JSON.stringify({ startedAt: run.startedAt, finishedAt: run.finishedAt }));
+    } catch (e) {}
+  }
+
+  function noteRunCatch() {
+    if (run.startedAt) return;
+    run.startedAt = Date.now();
+    saveRun();
+    toast('⏱ Время старта зафиксировано');
+    updateTimers();
+  }
+
+  function finishRun() {
+    if (!run.startedAt) {
+      run.startedAt = Date.now();
+    }
+    if (!run.finishedAt) {
+      run.finishedAt = Date.now();
+      saveRun();
+    }
+    finaleFx();
+    toast('🏁 Финиш зафиксирован: ' + fmtDur(run.finishedAt - run.startedAt));
+    updateTimers();
+  }
+
+  function fmtDur(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var d = Math.floor(s / 86400);
+    var h = Math.floor((s % 86400) / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+    if (d) return d + 'д ' + pad(h) + ':' + pad(m);
+    if (h) return h + ':' + pad(m) + ':' + pad(sec);
+    return m + ':' + pad(sec);
+  }
+
+  function updateTimers() {
+    if (!timersEl) return;
+    var parts = [];
+    if (run.startedAt) {
+      var end = run.finishedAt || Date.now();
+      parts.push((run.finishedAt ? '🏁 сбор: ' : '⏱ охота: ') + fmtDur(end - run.startedAt));
+    }
+    if (serverState && serverState.endsAt) {
+      var left = Date.parse(serverState.endsAt) - Date.now();
+      if (left > 0) parts.push('⏳ до конца: ' + fmtDur(left));
+    }
+    if (parts.length) {
+      timersEl.textContent = parts.join('   ·   ');
+      timersEl.style.display = '';
+    } else {
+      timersEl.style.display = 'none';
+    }
+  }
+
+  function toast(text) {
+    if (!fixedLayer) return;
+    var t = document.createElement('div');
+    t.className = 'ny2027-toast';
+    t.textContent = text;
+    fixedLayer.appendChild(t);
+    t.animate(
+      [
+        { transform: 'translate(-50%, 14px)', opacity: 0 },
+        { transform: 'translate(-50%, 0)', opacity: 1, offset: 0.18 },
+        { transform: 'translate(-50%, 0)', opacity: 1, offset: 0.72 },
+        { transform: 'translate(-50%, -12px)', opacity: 0 }
+      ],
+      { duration: 2800, easing: 'ease-out' }
+    ).onfinish = function () { t.remove(); };
+  }
+
+  // «делитель»: при поимке разлетается на три мандаринчика (украшение, счёт уже зачтён)
+  function splitFx(el, item) {
+    if (reduced || !fixedLayer || !el) return;
+    var r = el.getBoundingClientRect();
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    for (var i = 0; i < 3; i++) {
+      var m = document.createElement('div');
+      var sz = Math.max(10, item.size * 0.42);
+      m.className = 'ny2027-spark';
+      m.style.width = m.style.height = sz + 'px';
+      m.style.left = cx + 'px';
+      m.style.top = cy + 'px';
+      m.style.marginLeft = m.style.marginTop = (-sz / 2) + 'px';
+      m.style.background = '#ff8a1f';
+      fixedLayer.appendChild(m);
+      (function (m, i) {
+        var ang = (Math.PI * 2 * i) / 3 + Math.random() * 0.7;
+        var dist = 70 + Math.random() * 70;
+        m.animate(
+          [
+            { transform: 'translate(0,0) scale(.5)', opacity: 1 },
+            {
+              transform: 'translate(' + (Math.cos(ang) * dist) + 'px,' + (Math.sin(ang) * dist + 36) + 'px) scale(1)',
+              opacity: 0
+            }
+          ],
+          { duration: 950 + Math.random() * 350, easing: 'cubic-bezier(.2,.7,.3,1)' }
+        ).onfinish = function () { m.remove(); };
+      })(m, i);
+    }
+  }
+
+  // финальный салют на весь экран при полном сборе
+  function finaleFx() {
+    if (!fixedLayer || reduced) return;
+    var colors = ['#ffd54f', '#ff8a1f', '#e53935', '#7ee8fa', '#ffffff', '#8bc34a', '#ff5f6d'];
+    for (var b = 0; b < 10; b++) {
+      (function (b) {
+        setTimeout(function () {
+          var ox = window.innerWidth * (0.08 + Math.random() * 0.84);
+          var oy = window.innerHeight * (0.1 + Math.random() * 0.55);
+          for (var i = 0; i < 22; i++) {
+            var p = document.createElement('div');
+            p.className = 'ny2027-spark';
+            var sz = 4 + Math.random() * 7;
+            p.style.width = p.style.height = sz + 'px';
+            p.style.left = ox + 'px';
+            p.style.top = oy + 'px';
+            p.style.marginLeft = p.style.marginTop = (-sz / 2) + 'px';
+            p.style.background = colors[(i + b) % colors.length];
+            fixedLayer.appendChild(p);
+            (function (p, i) {
+              var ang = (Math.PI * 2 * i) / 22 + Math.random() * 0.4;
+              var dist = 90 + Math.random() * 150;
+              p.animate(
+                [
+                  { transform: 'translate(0,0) scale(1)', opacity: 1 },
+                  { transform: 'translate(' + (Math.cos(ang) * dist) + 'px,' + (Math.sin(ang) * dist + 50) + 'px) scale(.15)', opacity: 0 }
+                ],
+                { duration: 1000 + Math.random() * 600, easing: 'cubic-bezier(.12,.75,.3,1)' }
+              ).onfinish = function () { p.remove(); };
+            })(p, i);
+          }
+        }, b * 160);
+      })(b);
+    }
+    var t = document.createElement('div');
+    t.className = 'ny2027-jubilee';
+    t.innerHTML = '🎉 Все мандарины собраны!<br><span style="font-size:.55em">ваше время: '
+      + fmtDur((run.finishedAt || Date.now()) - run.startedAt) + '</span>';
+    fixedLayer.appendChild(t);
+    t.animate(
+      [
+        { transform: 'translate(-50%,-50%) scale(.5)', opacity: 0 },
+        { transform: 'translate(-50%,-50%) scale(1.08)', opacity: 1, offset: 0.18 },
+        { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: 0.72 },
+        { transform: 'translate(-50%,-56%) scale(.96)', opacity: 0 }
+      ],
+      { duration: 3400, easing: 'cubic-bezier(.2,.8,.3,1)' }
+    ).onfinish = function () { t.remove(); };
   }
 
   /* ---------------- юбилейный салют ---------------- */
@@ -907,6 +1169,8 @@
     function onMove(x, y) {
       lastX = x;
       lastY = y;
+      cursorX = x;
+      cursorY = y;
       if (queued || gameFrozen || !gameActive) return;
       queued = true;
       requestAnimationFrame(function () {
@@ -956,6 +1220,162 @@
       it.el.style.transform = 'translate(' + it.dx + 'px,' + it.dy + 'px)';
       it.dodgeAt = now;
     }
+  }
+
+  function meteorTrail(x, y) {
+    if (!fixedLayer || reduced) return;
+    var d = document.createElement('div');
+    d.className = 'ny2027-trail';
+    d.style.left = x + 'px';
+    d.style.top = y + 'px';
+    d.style.width = d.style.height = '5px';
+    d.style.background = 'rgba(255,170,60,.85)';
+    fixedLayer.appendChild(d);
+    d.animate(
+      [{ transform: 'scale(1)', opacity: 0.8 }, { transform: 'scale(.2)', opacity: 0 }],
+      { duration: 520, easing: 'ease-out' }
+    ).onfinish = function () { d.remove(); };
+  }
+
+  function poofRing(x, y) {
+    if (!fixedLayer || reduced) return;
+    var ring = document.createElement('div');
+    ring.className = 'ny2027-ring';
+    ring.style.left = x + 'px';
+    ring.style.top = y + 'px';
+    ring.style.width = ring.style.height = '12px';
+    ring.style.margin = '-6px 0 0 -6px';
+    fixedLayer.appendChild(ring);
+    ring.animate(
+      [{ transform: 'scale(.3)', opacity: 0.9 }, { transform: 'scale(3.2)', opacity: 0 }],
+      { duration: 380, easing: 'ease-out' }
+    ).onfinish = function () { ring.remove(); };
+  }
+
+  /* ---------------- тикер эффектов: тающие, телепортеры, прыгуны, дразнилы ---------------- */
+
+  var cursorX = -99999;
+  var cursorY = -99999;
+
+  function startTicker() {
+    if (reduced) return;
+    setInterval(tickEffects, 280);
+  }
+
+  function tickEffects() {
+    if (gameFrozen || !gameActive) return;
+    var now = performance.now();
+    for (var i = 0; i < pageItems.length; i++) {
+      var it = pageItems[i];
+      if (it.done || !it.el || isFlying(it)) continue;
+      if (it.type === 'melting') tickMelting(it, now);
+      else if (it.type === 'teleporter') tickTeleporter(it, now);
+      else if (it.type === 'hopper') tickHopper(it, now);
+      else if (it.type === 'teaser') tickTeaser(it, now);
+    }
+  }
+
+  function tickMelting(it, now) {
+    if (!it.meltAt) it.meltAt = now + 3600 + Math.random() * 1800;
+    if (now < it.meltAt || it.phase === 1) return;
+    it.phase = 1; // таем и появляемся в другом месте
+    try {
+      var base = it.el.style.transform || '';
+      it.el.animate(
+        [{ transform: base + ' scale(1)', opacity: 1 }, { transform: base + ' scale(.55)', opacity: 0 }],
+        { duration: 700, easing: 'ease-in', fill: 'forwards' }
+      );
+    } catch (e) {}
+    setTimeout(function () {
+      if (it.done) return;
+      if (it.el) { it.el.remove(); it.el = null; }
+      it.dx = 0;
+      it.dy = 0;
+      it.x = 0.05 + Math.random() * 0.9;
+      it.y = Math.random();
+      it.meltAt = 0;
+      it.phase = 0;
+      queueSync();
+    }, 720);
+  }
+
+  function tickTeleporter(it, now) {
+    if (!it.nextTp) it.nextTp = now + 2000 + Math.random() * 1800;
+    if (now < it.nextTp) return;
+    it.nextTp = now + 2000 + Math.random() * 1800;
+    var r = it.el.getBoundingClientRect();
+    if (!r.width) return;
+    var ex = r.left + r.width / 2;
+    var ey = r.top + r.height / 2;
+    poofRing(ex, ey);
+    var tx = 30 + Math.random() * (window.innerWidth - 60);
+    var ty = 30 + Math.random() * (window.innerHeight - 60);
+    it.dx += tx - ex;
+    it.dy += ty - ey;
+    it.el.style.transform = 'translate(' + it.dx + 'px,' + it.dy + 'px)';
+    try {
+      it.el.animate(
+        [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 280, easing: 'ease-out' }
+      );
+    } catch (e) {}
+  }
+
+  function tickHopper(it, now) {
+    if (!it.nextHop) it.nextHop = now + 1200 + Math.random() * 1200;
+    if (now < it.nextHop) return;
+    it.nextHop = now + 1200 + Math.random() * 1200;
+    var r = it.el.getBoundingClientRect();
+    if (!r.width) return;
+    var ex = r.left + r.width / 2;
+    var ey = r.top + r.height / 2;
+    var ang = Math.random() * Math.PI * 2;
+    var jump = 90 + Math.random() * 90;
+    var tx = Math.min(Math.max(ex + Math.cos(ang) * jump, 24), window.innerWidth - 24);
+    var ty = Math.min(Math.max(ey + Math.sin(ang) * jump * 0.7 - 35, 24), window.innerHeight - 24);
+    var ndx = it.dx + (tx - ex);
+    var ndy = it.dy + (ty - ey);
+    it.el.style.transform = 'translate(' + ndx + 'px,' + ndy + 'px)';
+    try {
+      it.el.animate(
+        [
+          { transform: 'translate(' + it.dx + 'px,' + it.dy + 'px)' },
+          { transform: 'translate(' + ((it.dx + ndx) / 2) + 'px,' + (Math.min(it.dy, ndy) - 55) + 'px)', offset: 0.5 },
+          { transform: 'translate(' + ndx + 'px,' + ndy + 'px)' }
+        ],
+        { duration: 480, easing: 'cubic-bezier(.3,.7,.4,1)' }
+      );
+    } catch (e) {}
+    it.dx = ndx;
+    it.dy = ndy;
+  }
+
+  function tickTeaser(it, now) {
+    if (cursorX < -999) return;
+    var r = it.el.getBoundingClientRect();
+    if (!r.width) return;
+    var ex = r.left + r.width / 2;
+    var ey = r.top + r.height / 2;
+    var dx = cursorX - ex;
+    var dy = cursorY - ey;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 280 || dist < 1) return;
+    if (it.dodgeAt && now - it.dodgeAt < 700) return;
+    if (dist > 95) {
+      // тихо подкрадывается к курсору
+      it.dx += (dx / dist) * 16;
+      it.dy += (dy / dist) * 16;
+    } else {
+      // в последний момент уносится
+      var ang = Math.atan2(-dy, -dx) + (Math.random() - 0.5);
+      var jump = 140 + Math.random() * 110;
+      var tx = Math.min(Math.max(ex + Math.cos(ang) * jump, 24), window.innerWidth - 24);
+      var ty = Math.min(Math.max(ey + Math.sin(ang) * jump, 24), window.innerHeight - 24);
+      it.dx += tx - ex;
+      it.dy += ty - ey;
+      it.dodgeAt = now;
+    }
+    it.el.style.transform = 'translate(' + it.dx + 'px,' + it.dy + 'px)';
   }
 
   /* ---------------- счётчик и панель ---------------- */
@@ -1169,7 +1589,14 @@
     fetch(base + '/api/ny2027/results', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, phone: digits, score: caughtCount })
+      body: JSON.stringify({
+        name: name,
+        phone: digits,
+        score: caughtCount,
+        durationMs: run.startedAt ? (run.finishedAt || Date.now()) - run.startedAt : null,
+        startedAt: run.startedAt ? new Date(run.startedAt).toISOString() : null,
+        finishedAt: run.finishedAt ? new Date(run.finishedAt).toISOString() : null
+      })
     })
       .then(function (r) {
         return r.json()
@@ -1231,20 +1658,25 @@
       var savedRound = null;
       try { savedRound = localStorage.getItem(KEY_ROUND); } catch (e) {}
       if (state) {
+        serverState = state;
         // новый раунд (перезапуск из CRM) — прогресс обнуляется
         if (state.round != null && savedRound !== null && String(state.round) !== savedRound) {
           try {
             localStorage.removeItem(KEY_CAUGHT);
             localStorage.removeItem(KEY_SUBMITTED);
+            localStorage.removeItem(KEY_RUN);
           } catch (e) {}
           caught = {};
           caughtCount = 0;
+          run.startedAt = 0;
+          run.finishedAt = 0;
         }
         if (state.round != null) {
           try { localStorage.setItem(KEY_ROUND, String(state.round)); } catch (e) {}
         }
         gameActive = state.active !== false;
       }
+      loadRun();
       // если админ удалил результат — даём пройти заново (видно после обновления страницы)
       var submitted = loadSubmitted();
       if (submitted && submitted.phone) {
@@ -1348,6 +1780,9 @@
     }
     startSnowTrail();
     startDodge();
+    startTicker();
+    updateTimers();
+    setInterval(updateTimers, 1000);
 
     if (isNight && layer && fixedLayer) {
       layer.classList.add('ny2027-night');

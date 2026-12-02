@@ -10,6 +10,9 @@ interface Ny2027Result {
   phone: string;
   score: number;
   submittedAt: string;
+  durationMs: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
 }
 
 interface Ny2027Settings {
@@ -28,6 +31,25 @@ function toLocalInput(iso: string | null): string {
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (d) return `${d}д ${pad(h)}:${pad(m)}`;
+  if (h) return `${h}:${pad(m)}:${pad(sec)}`;
+  return `${m}:${pad(sec)}`;
+}
+
+/** последних 4 цифры номера скрываем */
+function maskPhone(phone: string): string {
+  const p = String(phone || '');
+  return p.length > 4 ? p.slice(0, -4) + '****' : '****';
 }
 
 function formatTime(iso: string): string {
@@ -149,9 +171,10 @@ export default function NY2027Results() {
 
   const handleExport = () => {
     const rows = [
-      ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время отправки'],
+      ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время сбора', 'Время отправки'],
       ...filtered.map((r, i) => [
-        String(i + 1), r.name, r.phone, String(r.score), formatTime(r.submittedAt),
+        String(i + 1), r.name, maskPhone(r.phone), String(r.score),
+        formatDuration(r.durationMs), formatTime(r.submittedAt),
       ]),
     ];
     const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
@@ -324,6 +347,7 @@ export default function NY2027Results() {
               <th className="text-left px-4 py-3">ИМЯ</th>
               <th className="text-left px-4 py-3">ТЕЛЕФОН</th>
               <th className="text-right px-4 py-3">МАНДАРИНЫ</th>
+              <th className="text-left px-4 py-3">ВРЕМЯ СБОРА</th>
               <th className="text-left px-4 py-3">ВРЕМЯ ОТПРАВКИ</th>
               <th className="px-4 py-3 w-12" />
             </tr>
@@ -331,7 +355,7 @@ export default function NY2027Results() {
           <tbody>
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center font-mono text-sm text-gray-500">
+                <td colSpan={7} className="px-4 py-10 text-center font-mono text-sm text-gray-500">
                   {search ? 'Ничего не найдено' : 'Пока никто не записал результат'}
                 </td>
               </tr>
@@ -367,6 +391,9 @@ export default function NY2027Results() {
                   style={{ color: 'var(--color-primary)', textShadow: '0 0 8px var(--color-glow)' }}
                 >
                   {r.score}
+                </td>
+                <td className="px-4 py-3 font-mono text-xs" style={{ color: 'var(--color-primary)' }}>
+                  {formatDuration(r.durationMs)}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-400">{formatTime(r.submittedAt)}</td>
                 <td className="px-4 py-3">
