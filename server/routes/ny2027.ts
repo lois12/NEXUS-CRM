@@ -7,11 +7,12 @@ import {
   deleteNy2027Result,
 } from '../controllers/ny2027Controller';
 
-// Админская часть — только для авторизованных
+// Админская часть — только для авторизованных.
+// auth вешаем на конкретные роуты, а не router.use(): иначе он перехватывает
+// и публичный POST /ny2027/results, уходя в 401.
 const router = Router();
-router.use(authenticateToken);
-router.get('/ny2027/results', listNy2027Results);
-router.delete('/ny2027/results/:id', deleteNy2027Result);
+router.get('/ny2027/results', authenticateToken, listNy2027Results);
+router.delete('/ny2027/results/:id', authenticateToken, deleteNy2027Result);
 
 // Публичная часть — форма на сайтах с игрой (Тильда) шлёт результат без логина
 const publicRouter = Router();
