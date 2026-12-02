@@ -238,8 +238,8 @@
     var rng = mulberry32(cfg.seed);
     for (var id = 1; id <= cfg.total; id++) {
       var t = rng();
-      // ~42% статичные, ~40% появляются после скролла, ~18% падают сверху
-      var type = t < 0.42 ? 'static' : (t < 0.82 ? 'scroll' : 'fall');
+      // ~40% статичные, ~36% после скролла, ~12% падают, ~12% убегают от мышки
+      var type = t < 0.40 ? 'static' : (t < 0.76 ? 'scroll' : (t < 0.88 ? 'fall' : 'runaway'));
       items.push({
         id: id,
         page: ((id - 1) % pageCount) + 1,
@@ -255,6 +255,9 @@
         dur: 7 + rng() * 7,
         el: null,
         raf: 0,
+        dx: 0,                        // смещение «убегающих» после уворота
+        dy: 0,
+        dodgeAt: 0,
         cancelled: false,
         revealed: false,
         done: !!caught[id]
@@ -376,6 +379,8 @@
     '.ny2027-ghost:hover{opacity:.85}',
     // после записи результата мандарины остаются на виду, но не ловятся
     '.ny2027-frozen .ny2027-item{pointer-events:none;cursor:default}',
+    // «убегающие» мандарины: резво отпрыгивают от курсора
+    '.ny2027-runaway{transition:transform .38s cubic-bezier(.25,.9,.3,1)}',
     // снежная пыль за курсором и снежинки при поимке
     '.ny2027-trail{position:fixed;border-radius:50%;background:#eef7ff;pointer-events:none;z-index:2147483602;box-shadow:0 0 6px rgba(200,230,255,.9)}',
     '.ny2027-flake{position:fixed;font:400 14px/1 sans-serif;color:#eaf6ff;pointer-events:none;z-index:2147483612;text-shadow:0 0 6px rgba(160,210,255,.9)}',
@@ -497,6 +502,7 @@
   function spawnPlaced(item, pop) {
     var el = document.createElement('div');
     el.className = 'ny2027-item ny2027-item--placed'
+      + (item.type === 'runaway' ? ' ny2027-runaway' : '')
       + (item.ghost ? ' ny2027-ghost' : '')
       + (pop && !reduced ? ' ny2027-pop' : '');
     el.style.width = item.size + 'px';
@@ -504,6 +510,7 @@
     el.style.left = (3 + item.x * 94) + '%';
     el.style.top = docYFor(item) + 'px';
     el.style.marginLeft = (-item.size / 2) + 'px';
+    if (item.dx || item.dy) el.style.transform = 'translate(' + item.dx + 'px,' + item.dy + 'px)';
     el.innerHTML = markupFor(item);
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', 'Поймать мандарин №' + item.id);
@@ -850,6 +857,66 @@
         { duration: 700 + Math.random() * 500, easing: 'ease-out' }
       ).onfinish = function () { f.remove(); };
     }, { passive: true });
+  }
+
+  /* ---------------- «убегающие» мандарины ---------------- */
+
+  function startDodge() {
+    if (reduced) return;
+    var queued = false;
+    var lastX = 0, lastY = 0;
+    function onMove(x, y) {
+      lastX = x;
+      lastY = y;
+      if (queued || gameFrozen || !gameActive) return;
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        dodgeFrom(lastX, lastY);
+      });
+    }
+    window.addEventListener('mousemove', function (e) {
+      onMove(e.clientX, e.clientY);
+    }, { passive: true });
+    window.addEventListener('touchmove', function (e) {
+      if (e.touches && e.touches[0]) onMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+  }
+
+  function dodgeFrom(cx, cy) {
+    for (var i = 0; i < pageItems.length; i++) {
+      var it = pageItems[i];
+      if (it.type !== 'runaway' || it.done || !it.el) continue;
+      var now = performance.now();
+      if (it.dodgeAt && now - it.dodgeAt < 650) continue;
+      var r = it.el.getBoundingClientRect();
+      if (!r.width) continue;
+      var ex = r.left + r.width / 2;
+      var ey = r.top + r.height / 2;
+      var dx = ex - cx;
+      var dy = ey - cy;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 40 + it.size * 1.15) continue;
+
+      // ускакиваем в сторону от курсора, чуть вбок для хаоса
+      var ang = (dist > 0.5 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2) + (Math.random() * 1.2 - 0.6);
+      var jump = 130 + Math.random() * 120;
+      var tx = ex + Math.cos(ang) * jump;
+      var ty = ey + Math.sin(ang) * jump;
+      if (tx < 30 || tx > window.innerWidth - 30 || ty < 30 || ty > window.innerHeight - 30) {
+        // у края экрана в ту сторону бежать некуда — убегаем к центру
+        ang = Math.atan2(window.innerHeight / 2 - ey, window.innerWidth / 2 - ex) + (Math.random() - 0.5);
+        tx = ex + Math.cos(ang) * jump;
+        ty = ey + Math.sin(ang) * jump;
+      }
+      tx = Math.min(Math.max(tx, 24), window.innerWidth - 24);
+      ty = Math.min(Math.max(ty, 24), window.innerHeight - 24);
+      it.dx += tx - ex;
+      it.dy += ty - ey;
+
+      it.el.style.transform = 'translate(' + it.dx + 'px,' + it.dy + 'px)';
+      it.dodgeAt = now;
+    }
   }
 
   /* ---------------- счётчик и панель ---------------- */
@@ -1240,6 +1307,7 @@
       startFalling();
     }
     startSnowTrail();
+    startDodge();
 
     if (isNight && layer && fixedLayer) {
       layer.classList.add('ny2027-night');
