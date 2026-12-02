@@ -409,6 +409,10 @@
     '.ny2027-form-msg{min-height:14px;font-size:11.5px;font-weight:600;color:#ffd97a}',
     '.ny2027-form-msg.err{color:#ff8a80}',
     '.ny2027-form-done{text-align:center;padding:6px 0 2px;font:700 13.5px/1.4 inherit;color:#9ee493}',
+    // сворачиваемая форма: кнопка → разворот инпутов
+    '.ny2027-form-body{display:none;flex-direction:column;gap:8px}',
+    '.ny2027-form.open .ny2027-form-body{display:flex;animation:ny2027-formopen .22s ease both}',
+    '@keyframes ny2027-formopen{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:translateY(0)}}',
     // панель
     '.ny2027-panel{position:fixed;right:16px;bottom:96px;z-index:2147483641;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
     'background:rgba(28,12,12,.96);color:#fff;font:500 13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
@@ -947,11 +951,21 @@
       formEl.innerHTML = '<div class="ny2027-form-done">✓ Результат записан</div>';
     } else {
       formEl.innerHTML =
-        '<div class="ny2027-form-title">Записать результат: <b class="ny2027-form-score">' + caughtCount + ' 🍊</b></div>' +
+        '<button type="button" class="ny2027-btn-gold ny2027-toggle">Отправить результат 🏆</button>' +
+        '<div class="ny2027-form-body">' +
+        '<div class="ny2027-form-title">Ваш результат: <b class="ny2027-form-score">' + caughtCount + ' 🍊</b></div>' +
         '<input class="ny2027-input ny2027-name" type="text" placeholder="Имя" maxlength="60" autocomplete="name">' +
         '<input class="ny2027-input ny2027-phone" type="tel" placeholder="Телефон" maxlength="20" autocomplete="tel">' +
         '<button type="button" class="ny2027-btn-gold ny2027-submit">Записать</button>' +
-        '<div class="ny2027-form-msg"></div>';
+        '<div class="ny2027-form-msg"></div>' +
+        '</div>';
+      formEl.querySelector('.ny2027-toggle').addEventListener('click', function () {
+        var open = formEl.classList.toggle('open');
+        if (open) {
+          var nameEl = formEl.querySelector('.ny2027-name');
+          if (nameEl) nameEl.focus();
+        }
+      });
       formEl.querySelector('.ny2027-submit').addEventListener('click', submitResult);
     }
     document.body.appendChild(formEl);
