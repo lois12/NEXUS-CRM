@@ -39,7 +39,14 @@
     allowReset: true,
     pageMap: null,          // { '/snow': 2, '/gifts': 3 } — авто-определение страницы по URL
     apiBase: 'https://nexus-liberty.online', // сервер NEXUS CRM для отправки результатов
-    showForm: true          // форма «Имя + Телефон» рядом с мешком
+    showForm: true,         // форма «Имя + Телефон» рядом с мешком
+    // страницы, где мандаринов быть не должно (адрес/имя файла, без учёта .html)
+    excludePages: [
+      'page271690209', 'page149379526', 'page95005656', 'page87764286',
+      'page125622346', 'page112229856', 'page142366186',
+      'svo_excursion', 'dev-work', 'dev-work_block', 'gallery',
+      'excursion-popup', 'viktorina500let'
+    ]
   };
 
   var KEY_CONFIG = 'ny2027.config';
@@ -153,6 +160,20 @@
     var h = 5381;
     for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
     return (Math.abs(h) % pageCount) + 1;
+  }
+
+  // страницы из excludePages — без мандаринов (точное совпадение последней части URL)
+  function isExcludedPage() {
+    var list = cfg.excludePages;
+    if (!list || !list.length) return false;
+    var seg = (location.pathname.split('/').filter(Boolean).pop() || '')
+      .toLowerCase().replace(/\.html?$/, '');
+    if (!seg) return false;
+    for (var i = 0; i < list.length; i++) {
+      var e = String(list[i] || '').toLowerCase().replace(/\.html?$/, '').replace(/^\/+|\/+$/g, '');
+      if (e && e === seg) return true;
+    }
+    return false;
   }
 
   // список страниц сайта (необязательный ручной оверрайд) — same-origin,
@@ -1279,6 +1300,7 @@
       setTimeout(init, 40);
       return;
     }
+    if (isExcludedPage()) return; // на этих страницах мандаринов нет
     injectStyles();
     syncWithServer(function () {
       resolvePageNumber(function (page) {
