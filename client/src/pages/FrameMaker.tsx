@@ -13,6 +13,7 @@ import { exportFrameVideo, videoSupported, extForMime } from '../components/fram
 import { exportFrameWebp } from '../components/framemaker/exportWebP';
 import { downloadBlob } from '../utils/docTools';
 import { showToast } from '../components/ui/NexusModal';
+import '../components/framemaker/framemaker.css';
 
 // Шрифты: Inter/JetBrains Mono уже в проекте, остальные — локальные (fontsource)
 import '@fontsource/montserrat/500.css';
@@ -111,13 +112,11 @@ function hexToHsv(hex: string): { h: number; s: number; v: number } {
   return { h, s: max ? d / max : 0, v: max };
 }
 
-const FIELD = 'w-full px-2.5 py-2 rounded-xl text-xs bg-white/5 border border-white/10 text-gray-200 [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]';
-const LABEL = 'text-[9px] font-mono text-gray-500 tracking-wider';
+const FIELD = 'fm-input';
+const LABEL = 'fm-label';
 
 function chip(active: boolean): string {
-  return `px-2.5 py-1.5 min-h-[32px] rounded-lg font-mono text-[10px] nx-press transition-all ${
-    active ? 'text-black' : 'text-gray-400 bg-white/5 hover:text-gray-200'
-  }`;
+  return `fm-chip${active ? ' is-on' : ''}`;
 }
 
 /** Сворачиваемая панель — компактный UI без визуального шума */
@@ -131,20 +130,20 @@ function Panel({ title, children, defaultOpen = false, right, visible = true }: 
   const [open, setOpen] = useState(defaultOpen);
   if (!visible) return null;
   return (
-    <div className="glass rounded-xl">
-      <div className="flex items-center justify-between gap-2 p-2.5">
+    <div className="fm-panel">
+      <div className="fm-panel-head">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-2 flex-1 min-w-0 nx-press"
+          className="fm-panel-toggle"
           aria-expanded={open}
         >
-          <span className="nx-eyebrow truncate">{title}</span>
+          <span className="fm-sec-title truncate">{title}</span>
           <ChevronDown className={`w-3.5 h-3.5 text-gray-500 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`} />
         </button>
         {right}
       </div>
-      {open && <div className="px-2.5 pb-2.5 space-y-2">{children}</div>}
+      {open && <div className="fm-panel-body">{children}</div>}
     </div>
   );
 }
@@ -158,13 +157,9 @@ function Switch({ on, onToggle, label }: { on: boolean; onToggle: () => void; la
       role="switch"
       aria-checked={on}
       aria-label={label}
-      className="w-11 h-6 rounded-full transition-colors relative nx-press shrink-0"
-      style={{ background: on ? 'var(--color-primary)' : '#3a3a50' }}
+      className={`fm-switch${on ? ' is-on' : ''}`}
     >
-      <span
-        className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform"
-        style={{ transform: on ? 'translateX(20px)' : 'translateX(0)' }}
-      />
+      <span className="fm-switch-knob" />
     </button>
   );
 }
@@ -255,16 +250,16 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white/5 border border-white/10 nx-press"
+        className="fm-input mt-1 flex items-center gap-2 text-left"
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <span className="w-5 h-5 rounded-md border border-white/20 shrink-0" style={{ background: value }} />
-        <span className="font-mono text-[10px] text-gray-300 flex-1 text-left">{value}</span>
+        <span className="font-mono text-[10px] text-gray-400 flex-1 text-left">{value}</span>
         <ChevronDown className={`w-3.5 h-3.5 text-gray-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute z-50 left-0 right-0 mt-1 p-2.5 rounded-xl glass border border-white/10 shadow-2xl space-y-2">
+        <div className="fm-pop">
           {/* поле насыщенности / яркости */}
           <div
             ref={svRef}
@@ -302,7 +297,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
             <input
               type="color" value={value}
               onChange={(e) => { onChange(e.target.value); setHsv(hexToHsv(e.target.value)); }}
-              className="w-8 h-8 rounded-md cursor-pointer bg-transparent border border-gray-700"
+              className="fm-color-swatch"
               aria-label="Свой цвет"
             />
             {dropperOk && (
@@ -310,12 +305,12 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
                 onClick={pick}
                 title="Пипетка — взять цвет с экрана"
                 aria-label="Пипетка"
-                className="w-8 h-8 rounded-md border border-gray-700 nx-press flex items-center justify-center text-gray-300 hover:text-white"
+                className="fm-icon-btn"
               >
                 <Pipette className="w-3.5 h-3.5" />
               </button>
             )}
-            <span className="font-mono text-[9px] text-gray-500">спектр / пипетка</span>
+            <span className="fm-hint">спектр / пипетка</span>
           </div>
         </div>
       )}
@@ -1123,7 +1118,7 @@ export default function FrameMaker() {
   };
 
   return (
-    <div className="space-y-3 max-w-[1440px] mx-auto pb-8">
+    <div className="space-y-3 pb-8">
       {/* Header */}
       <div className="flex items-center gap-3">
         <button
@@ -1160,8 +1155,7 @@ export default function FrameMaker() {
           </button>
           <button
             onClick={resetAll}
-            className="flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl font-mono text-[10px] nx-press"
-            style={{ background: 'rgba(255,107,107,0.12)', color: '#ff6b6b', border: '1px solid rgba(255,107,107,0.3)' }}
+            className="fm-btn fm-btn-danger"
             title="Сбросить все настройки и черновик"
           >
             <RotateCcw className="w-3.5 h-3.5" /> СБРОСИТЬ ВСЁ
@@ -1171,14 +1165,14 @@ export default function FrameMaker() {
 
       {/* Builder grid: menu | params | canvas */}
       <div className="grid grid-cols-1 lg:grid-cols-[220px_300px_minmax(0,1fr)] gap-3 items-start">
-        {/* Col 1: menu rail */}
-        <div className="lg:col-start-1 lg:row-start-1">
+        {/* Col 1: menu rail — docked flush to the NEXUS sidebar on lg+ */}
+        <div className="lg:col-start-1 lg:row-start-1 fm-dock">
           <BuilderMenu items={MENU_ITEMS} active={section} onSelect={onMenuSelect} />
         </div>
 
-        {/* Col 3 (DOM 2): canvas */}
+        {/* Col 3 (DOM 2): canvas + история экспортов */}
         <div className="lg:col-start-3 lg:row-start-1 space-y-3">
-          <div className="nx-panel p-3">
+          <div className="fm-canvas-panel">
             <FrameCanvas
               state={previewState}
               canvasRef={canvasRef}
@@ -1196,7 +1190,7 @@ export default function FrameMaker() {
               locks={{ photo: lockPhoto, text: lockText, logo: lockLogo }}
             />
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-              <p className="font-mono text-[9px] text-gray-600">
+              <p className="fm-hint">
                 {image
                   ? 'тащите картинку/текст/логотип · кружок — наклон · Ctrl+колесо — зум вида · Alt+колесо — масштаб'
                   : '// загрузите картинку, чтобы начать'}
@@ -1205,7 +1199,6 @@ export default function FrameMaker() {
                 <button
                   onClick={() => { setCompareOn((v) => !v); setCleanPreview(false); }}
                   className={chip(compareOn)}
-                  style={compareOn ? { background: 'var(--color-primary)' } : undefined}
                   title="Ползунок сравнения: слева кадр без эффектов, справа текущий"
                 >
                   ДО / ПОСЛЕ
@@ -1213,7 +1206,6 @@ export default function FrameMaker() {
                 <button
                   onClick={() => { setCleanPreview((v) => !v); setCompareOn(false); }}
                   className={chip(cleanPreview)}
-                  style={cleanPreview ? { background: 'var(--color-primary)' } : undefined}
                   title="Показать кадр без ветра, снега, штор и сияния"
                 >
                   <Eye className="w-3 h-3 inline mr-1 -mt-0.5" />ЧИСТЫЙ КАДР
@@ -1221,26 +1213,66 @@ export default function FrameMaker() {
               </div>
             </div>
           </div>
+
+          {/* ИСТОРИЯ ЭКСПОРТОВ — сразу под холстом */}
+          <div className="fm-panel">
+            <div className="fm-panel-head">
+              <span className="fm-sec-title">ИСТОРИЯ ЭКСПОРТОВ</span>
+              {history.length > 0 && (
+                <button
+                  onClick={() => setHistory([])}
+                  className="fm-btn fm-btn-sm"
+                >
+                  <Trash2 className="w-3 h-3" /> ОЧИСТИТЬ
+                </button>
+              )}
+            </div>
+            <div className="p-3">
+              {history.length === 0 ? (
+                <p className="fm-hint">// пока пусто — сохранённые PNG / GIF / видео появятся здесь</p>
+              ) : (
+                <div className="fm-history-list">
+                  {history.map((it) => (
+                    <div key={it.id} className="fm-history-row">
+                      <span className="fm-badge">{it.type}</span>
+                      <span className="fm-history-name">{it.name}</span>
+                      <span className="fm-history-meta">{Math.round(it.size / 1024)} КБ</span>
+                      <span className="fm-history-meta">
+                        {new Date(it.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <button
+                        onClick={() => downloadBlob(it.blob, it.name)}
+                        className="fm-icon-btn"
+                        title="Скачать снова"
+                        aria-label="Скачать снова"
+                      >
+                        <Download className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Col 2 (DOM 3): params of active section */}
-        <div className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-3 lg:max-h-[calc(100vh-160px)] lg:overflow-y-auto space-y-3">
+        <div className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-3 lg:max-h-[calc(100vh-160px)] lg:overflow-y-auto fm-params">
           {/* ─── ПРОПОРЦИИ ─── */}
           {section === 'ratio' && (
             <div className="space-y-3">
-              <span className="nx-eyebrow">ПРОПОРЦИИ</span>
-              <div className="glass rounded-xl p-2.5">
-                <div className="flex flex-wrap gap-1.5">
+              <div className="fm-sec"><h2 className="fm-sec-title">ПРОПОРЦИИ</h2></div>
+              <div className="fm-panel p-3 space-y-2">
+                <div className="fm-chip-row">
                   {FRAME_PRESETS.map((p) => (
                     <button
                       key={p.id}
                       onClick={() => setPresetId(p.id)}
                       className={chip(p.id === presetId)}
-                      style={p.id === presetId ? { background: 'var(--color-primary)' } : undefined}
                     >{p.label}</button>
                   ))}
                 </div>
-                <p className="font-mono text-[9px] text-gray-600 mt-2">выберите формат кадра — холст и экспорт подстроятся</p>
+                <p className="fm-hint">выберите формат кадра — холст и экспорт подстроятся</p>
               </div>
             </div>
           )}
@@ -1248,100 +1280,96 @@ export default function FrameMaker() {
           {/* ─── ФОТО ─── */}
           {section === 'photo' && (
             <div className="space-y-3">
-              <span className="nx-eyebrow">ФОТО</span>
-              <div className="glass rounded-xl p-2.5 space-y-2">
-                <div className="flex flex-wrap gap-1.5 items-center">
-                  <label className="btn-ghost nx-press px-2.5 py-1.5 min-h-[32px] rounded-lg font-mono text-[10px] flex items-center gap-1.5 cursor-pointer">
+              <div className="fm-sec"><h2 className="fm-sec-title">ФОТО</h2></div>
+              <div className="fm-panel p-3 space-y-2.5">
+                <div className="fm-chip-row items-center">
+                  <label className="fm-chip cursor-pointer">
                     <Upload className="w-3.5 h-3.5" /> {image ? 'ЗАМЕНИТЬ' : 'ЗАГРУЗИТЬ'}
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
                   </label>
-                  <div className="flex rounded-lg overflow-hidden border border-white/10">
-                    <button
-                      onClick={() => setFitMode('cover')}
-                      className={`px-2.5 py-1.5 min-h-[32px] font-mono text-[10px] nx-press ${fitMode === 'cover' ? 'text-black' : 'text-gray-400 bg-white/5'}`}
-                      style={fitMode === 'cover' ? { background: 'var(--color-primary)' } : undefined}
-                    >ЗАПОЛНИТЬ</button>
-                    <button
-                      onClick={() => setFitMode('contain')}
-                      className={`px-2.5 py-1.5 min-h-[32px] font-mono text-[10px] nx-press ${fitMode === 'contain' ? 'text-black' : 'text-gray-400 bg-white/5'}`}
-                      style={fitMode === 'contain' ? { background: 'var(--color-primary)' } : undefined}
-                    >ВПИСАТЬ</button>
-                  </div>
+                  <button
+                    onClick={() => setFitMode('cover')}
+                    className={chip(fitMode === 'cover')}
+                  >ЗАПОЛНИТЬ</button>
+                  <button
+                    onClick={() => setFitMode('contain')}
+                    className={chip(fitMode === 'contain')}
+                  >ВПИСАТЬ</button>
                   <button
                     onClick={resetView}
-                    className="btn-ghost nx-press px-2.5 py-1.5 min-h-[32px] rounded-lg font-mono text-[10px] flex items-center gap-1"
+                    className="fm-chip"
                     title="Сбросить масштаб и центр"
                   >
                     <Move className="w-3 h-3" /> ЦЕНТР
                   </button>
                 </div>
-                <div>
-                  <label className={LABEL}>МАСШТАБ: {Math.round(scale * 100)}%</label>
+                <div className="fm-field">
+                  <label className={LABEL}>МАСШТАБ: <span className="fm-val">{Math.round(scale * 100)}%</span></label>
                   <input
                     type="range" min={25} max={300} value={Math.round(scale * 100)}
                     onChange={(e) => setScale(Number(e.target.value) / 100)}
-                    className="w-full accent-[var(--color-primary)]"
+                    className="fm-range"
                     disabled={lockPhoto}
                   />
                 </div>
               </div>
               <Panel title="ФОТОФИЛЬТРЫ" defaultOpen>
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className={LABEL}>ЯРКОСТЬ: {fBright}</label>
-                    <input type="range" min={-100} max={100} value={fBright} onChange={(e) => setFBright(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>ЯРКОСТЬ: <span className="fm-val">{fBright}</span></label>
+                    <input type="range" min={-100} max={100} value={fBright} onChange={(e) => setFBright(Number(e.target.value))} className="fm-range" />
                   </div>
-                  <div>
-                    <label className={LABEL}>КОНТРАСТ: {fContrast}</label>
-                    <input type="range" min={-100} max={100} value={fContrast} onChange={(e) => setFContrast(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>КОНТРАСТ: <span className="fm-val">{fContrast}</span></label>
+                    <input type="range" min={-100} max={100} value={fContrast} onChange={(e) => setFContrast(Number(e.target.value))} className="fm-range" />
                   </div>
-                  <div>
-                    <label className={LABEL}>НАСЫЩЕННОСТЬ: {fSat}</label>
-                    <input type="range" min={-100} max={100} value={fSat} onChange={(e) => setFSat(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>НАСЫЩЕННОСТЬ: <span className="fm-val">{fSat}</span></label>
+                    <input type="range" min={-100} max={100} value={fSat} onChange={(e) => setFSat(Number(e.target.value))} className="fm-range" />
                   </div>
-                  <div>
-                    <label className={LABEL}>ТЕМПЕРАТУРА: {fTemp}</label>
-                    <input type="range" min={-100} max={100} value={fTemp} onChange={(e) => setFTemp(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>ТЕМПЕРАТУРА: <span className="fm-val">{fTemp}</span></label>
+                    <input type="range" min={-100} max={100} value={fTemp} onChange={(e) => setFTemp(Number(e.target.value))} className="fm-range" />
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">РАЗМЫТЫЙ ФОН ИЗ ФОТО</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">РАЗМЫТЫЙ ФОН ИЗ ФОТО</span>
                   <Switch on={bgBlurOn} onToggle={() => setBgBlurOn((v) => !v)} label="Размытый фон" />
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">ВИНЬЕТКА</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">ВИНЬЕТКА</span>
                   <Switch on={vigOn} onToggle={() => setVigOn((v) => !v)} label="Виньетка" />
                 </div>
                 {vigOn && (
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className={LABEL}>СИЛА: {vigStrength}%</label>
-                      <input type="range" min={10} max={100} value={vigStrength} onChange={(e) => setVigStrength(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>СИЛА: <span className="fm-val">{vigStrength}%</span></label>
+                      <input type="range" min={10} max={100} value={vigStrength} onChange={(e) => setVigStrength(Number(e.target.value))} className="fm-range" />
                     </div>
-                    <div>
-                      <label className={LABEL}>РАДИУС: {vigRadius}%</label>
-                      <input type="range" min={10} max={100} value={vigRadius} onChange={(e) => setVigRadius(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>РАДИУС: <span className="fm-val">{vigRadius}%</span></label>
+                      <input type="range" min={10} max={100} value={vigRadius} onChange={(e) => setVigRadius(Number(e.target.value))} className="fm-range" />
                     </div>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">ЗЕРНО ПЛЁНКИ</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">ЗЕРНО ПЛЁНКИ</span>
                   <Switch on={grainOn} onToggle={() => setGrainOn((v) => !v)} label="Зерно плёнки" />
                 </div>
                 {grainOn && (
-                  <div>
-                    <label className={LABEL}>СИЛА ЗЕРНА: {grainIntensity}%</label>
-                    <input type="range" min={5} max={100} value={grainIntensity} onChange={(e) => setGrainIntensity(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>СИЛА ЗЕРНА: <span className="fm-val">{grainIntensity}%</span></label>
+                    <input type="range" min={5} max={100} value={grainIntensity} onChange={(e) => setGrainIntensity(Number(e.target.value))} className="fm-range" />
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">ГЛИТЧ-ХРОМАТИКА</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">ГЛИТЧ-ХРОМАТИКА</span>
                   <Switch on={glitchOn} onToggle={() => setGlitchOn((v) => !v)} label="Глитч-хроматика" />
                 </div>
                 {glitchOn && (
-                  <div>
-                    <label className={LABEL}>СИЛА ГЛИТЧА: {glitchStrength}%</label>
-                    <input type="range" min={5} max={100} value={glitchStrength} onChange={(e) => setGlitchStrength(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>СИЛА ГЛИТЧА: <span className="fm-val">{glitchStrength}%</span></label>
+                    <input type="range" min={5} max={100} value={glitchStrength} onChange={(e) => setGlitchStrength(Number(e.target.value))} className="fm-range" />
                   </div>
                 )}
               </Panel>
@@ -1351,8 +1379,8 @@ export default function FrameMaker() {
           {/* ─── ТЕКСТ ─── */}
           {section === 'text' && (
             <div className="space-y-3">
-              <span className="nx-eyebrow">ТЕКСТ</span>
-              <div className="glass rounded-xl p-2.5 space-y-2">
+              <div className="fm-sec"><h2 className="fm-sec-title">ТЕКСТ</h2></div>
+              <div className="fm-panel p-3 space-y-2.5">
                 <textarea
                   value={text}
                   onChange={(e) => {
@@ -1366,89 +1394,89 @@ export default function FrameMaker() {
                   className={`${FIELD} resize-none overflow-hidden`}
                 />
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
+                  <div className="fm-field">
                     <label className={LABEL}>ШРИФТ</label>
                     <button
                       type="button"
                       onClick={() => setFontModal(true)}
-                      className={`${FIELD} mt-1 flex items-center justify-between gap-1 text-left nx-press`}
+                      className={`${FIELD} flex items-center justify-between gap-1 text-left`}
                     >
                       <Type className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                       <span className="truncate flex-1" style={{ fontFamily }}>{FONTS.find((f) => f.value === fontFamily)?.label || 'Шрифт'}</span>
                       <ChevronDown className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                     </button>
                   </div>
-                  <div>
-                    <label className={LABEL}>РАЗМЕР: {fontSize}</label>
-                    <input type="range" min={30} max={120} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-full accent-[var(--color-primary)] mt-2" />
+                  <div className="fm-field">
+                    <label className={LABEL}>РАЗМЕР: <span className="fm-val">{fontSize}</span></label>
+                    <input type="range" min={30} max={120} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="fm-range" />
                   </div>
                 </div>
                 <ColorField label="ЦВЕТ ТЕКСТА" value={textColor} onChange={setTextColor} />
                 {/* неон */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">НЕОН-СВЕЧЕНИЕ</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">НЕОН-СВЕЧЕНИЕ</span>
                   <Switch on={neonOn} onToggle={() => setNeonOn((v) => !v)} label="Неон свечение текста" />
                 </div>
                 {neonOn && (
                   <>
                     <ColorField label="ЦВЕТ НЕОНА" value={neonColor} onChange={setNeonColor} />
-                    <div>
-                      <label className={LABEL}>СИЛА СВЕЧЕНИЯ: {neonIntensity}%</label>
-                      <input type="range" min={10} max={100} value={neonIntensity} onChange={(e) => setNeonIntensity(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>СИЛА СВЕЧЕНИЯ: <span className="fm-val">{neonIntensity}%</span></label>
+                      <input type="range" min={10} max={100} value={neonIntensity} onChange={(e) => setNeonIntensity(Number(e.target.value))} className="fm-range" />
                     </div>
                   </>
                 )}
                 {/* наклон */}
-                <div>
-                  <label className={LABEL}>НАКЛОН: {textAngle}°</label>
-                  <input type="range" min={-40} max={40} value={textAngle} onChange={(e) => setTextAngle(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                <div className="fm-field">
+                  <label className={LABEL}>НАКЛОН: <span className="fm-val">{textAngle}°</span></label>
+                  <input type="range" min={-40} max={40} value={textAngle} onChange={(e) => setTextAngle(Number(e.target.value))} className="fm-range" />
                 </div>
                 {/* обводка букв */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-gray-300">ОБВОДКА БУКВ</span>
+                <div className="fm-row">
+                  <span className="font-mono text-[10px] text-gray-400">ОБВОДКА БУКВ</span>
                   <Switch on={strokeOn} onToggle={() => setStrokeOn((v) => !v)} label="Обводка букв" />
                 </div>
                 {strokeOn && (
                   <>
                     <ColorField label="ЦВЕТ ОБВОДКИ" value={strokeColor} onChange={setStrokeColor} />
-                    <div>
-                      <label className={LABEL}>ТОЛЩИНА ОБВОДКИ: {strokeWidth}%</label>
-                      <input type="range" min={5} max={100} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>ТОЛЩИНА ОБВОДКИ: <span className="fm-val">{strokeWidth}%</span></label>
+                      <input type="range" min={5} max={100} value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className="fm-range" />
                     </div>
                   </>
                 )}
                 {/* типографика */}
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className={LABEL}>ИНТЕРВАЛ СТРОК: {(lineHeight / 100).toFixed(2)}</label>
-                    <input type="range" min={80} max={200} value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>ИНТЕРВАЛ СТРОК: <span className="fm-val">{(lineHeight / 100).toFixed(2)}</span></label>
+                    <input type="range" min={80} max={200} value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="fm-range" />
                   </div>
-                  <div>
-                    <label className={LABEL}>РАЗРЯДКА: {(letterSpacing / 10).toFixed(1)}</label>
-                    <input type="range" min={-20} max={120} value={letterSpacing} onChange={(e) => setLetterSpacing(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                  <div className="fm-field">
+                    <label className={LABEL}>РАЗРЯДКА: <span className="fm-val">{(letterSpacing / 10).toFixed(1)}</span></label>
+                    <input type="range" min={-20} max={120} value={letterSpacing} onChange={(e) => setLetterSpacing(Number(e.target.value))} className="fm-range" />
                   </div>
                 </div>
                 {/* регистр */}
-                <div>
+                <div className="fm-field">
                   <label className={LABEL}>РЕГИСТР</label>
-                  <div className="flex flex-wrap gap-1.5 mt-1">
+                  <div className="fm-chip-row">
                     {([['none', 'Как есть'], ['upper', 'ПРОПИСНЫЕ'], ['lower', 'строчные'], ['title', 'Заглавные']] as [TextCase, string][]).map(([id, lb]) => (
-                      <button key={id} onClick={() => setTextCase(id)} className={chip(textCase === id)} style={textCase === id ? { background: 'var(--color-primary)' } : undefined}>{lb}</button>
+                      <button key={id} onClick={() => setTextCase(id)} className={chip(textCase === id)}>{lb}</button>
                     ))}
                   </div>
                 </div>
                 {/* форма строки */}
-                <div>
+                <div className="fm-field">
                   <label className={LABEL}>ФОРМА СТРОКИ</label>
-                  <div className="flex flex-wrap gap-1.5 mt-1">
-                    <button onClick={() => setTextShape2('straight')} className={chip(textShape2 === 'straight')} style={textShape2 === 'straight' ? { background: 'var(--color-primary)' } : undefined}>ПРЯМАЯ</button>
-                    <button onClick={() => setTextShape2('circle')} className={chip(textShape2 === 'circle')} style={textShape2 === 'circle' ? { background: 'var(--color-primary)' } : undefined}>ПО КРУГУ 360°</button>
+                  <div className="fm-chip-row">
+                    <button onClick={() => setTextShape2('straight')} className={chip(textShape2 === 'straight')}>ПРЯМАЯ</button>
+                    <button onClick={() => setTextShape2('circle')} className={chip(textShape2 === 'circle')}>ПО КРУГУ 360°</button>
                   </div>
                 </div>
                 {/* быстрые фразы */}
-                <div>
+                <div className="fm-field">
                   <label className={LABEL}>БЫСТРЫЕ ФРАЗЫ</label>
-                  <div className="flex flex-wrap gap-1.5 mt-1">
+                  <div className="fm-chip-row">
                     {SLOGANS.map((s) => (
                       <button key={s} onClick={() => setText(s)} className={chip(false)}>{s}</button>
                     ))}
@@ -1457,15 +1485,15 @@ export default function FrameMaker() {
                   </div>
                 </div>
                 {/* позиция + сброс */}
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-[9px] text-gray-600">
+                <div className="fm-row">
+                  <p className="fm-hint">
                     {plateOn && plateStyle === 'band'
                       ? 'текст закреплён в полосе снизу'
                       : textY == null ? 'позиция: низ по центру (авто)' : `позиция: ${Math.round(textX * 100)}% × ${Math.round(textY * 100)}%`}
                   </p>
                   <button
                     onClick={() => { setTextX(0.5); setTextY(null); setTextAngle(0); }}
-                    className="btn-ghost nx-press px-2.5 py-1.5 min-h-[32px] rounded-lg font-mono text-[10px] shrink-0"
+                    className="fm-btn fm-btn-sm shrink-0"
                     title="Вернуть текст вниз по центру, снять наклон"
                   >СБРОС</button>
                 </div>
@@ -1485,15 +1513,15 @@ export default function FrameMaker() {
                   <>
                     <div className="grid grid-cols-3 gap-2">
                       {([['ЦВЕТ 1', textGrad1, setTextGrad1], ['ЦВЕТ 2', textGrad2, setTextGrad2], ['ЦВЕТ 3', textGrad3, setTextGrad3]] as [string, string, (c: string) => void][]).map(([lb, val, set]) => (
-                        <div key={lb}>
+                        <div key={lb} className="fm-field">
                           <label className={LABEL}>{lb}</label>
-                          <input type="color" value={val} onChange={(e) => set(e.target.value)} className="w-full h-8 mt-1 rounded-md cursor-pointer bg-transparent border border-gray-700" />
+                          <input type="color" value={val} onChange={(e) => set(e.target.value)} className="fm-color" />
                         </div>
                       ))}
                     </div>
-                    <div>
-                      <label className={LABEL}>УГОЛ ГРАДИЕНТА: {textGradAngle}°</label>
-                      <input type="range" min={0} max={360} value={textGradAngle} onChange={(e) => setTextGradAngle(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>УГОЛ ГРАДИЕНТА: <span className="fm-val">{textGradAngle}°</span></label>
+                      <input type="range" min={0} max={360} value={textGradAngle} onChange={(e) => setTextGradAngle(Number(e.target.value))} className="fm-range" />
                     </div>
                   </>
                 )}
@@ -1501,17 +1529,17 @@ export default function FrameMaker() {
                   <>
                     <ColorField label="ЦВЕТ ТЕНИ" value={shadowColor} onChange={setShadowColor} />
                     <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className={LABEL}>СДВИГ X: {shadowDx}</label>
-                        <input type="range" min={-20} max={20} value={shadowDx} onChange={(e) => setShadowDx(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                      <div className="fm-field">
+                        <label className={LABEL}>СДВИГ X: <span className="fm-val">{shadowDx}</span></label>
+                        <input type="range" min={-20} max={20} value={shadowDx} onChange={(e) => setShadowDx(Number(e.target.value))} className="fm-range" />
                       </div>
-                      <div>
-                        <label className={LABEL}>СДВИГ Y: {shadowDy}</label>
-                        <input type="range" min={-20} max={20} value={shadowDy} onChange={(e) => setShadowDy(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                      <div className="fm-field">
+                        <label className={LABEL}>СДВИГ Y: <span className="fm-val">{shadowDy}</span></label>
+                        <input type="range" min={-20} max={20} value={shadowDy} onChange={(e) => setShadowDy(Number(e.target.value))} className="fm-range" />
                       </div>
-                      <div>
-                        <label className={LABEL}>РАЗМЫТИЕ: {shadowBlur}</label>
-                        <input type="range" min={0} max={40} value={shadowBlur} onChange={(e) => setShadowBlur(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                      <div className="fm-field">
+                        <label className={LABEL}>РАЗМЫТИЕ: <span className="fm-val">{shadowBlur}</span></label>
+                        <input type="range" min={0} max={40} value={shadowBlur} onChange={(e) => setShadowBlur(Number(e.target.value))} className="fm-range" />
                       </div>
                     </div>
                   </>
@@ -1520,9 +1548,9 @@ export default function FrameMaker() {
               {/* Анимация текста */}
               <Panel title="АНИМАЦИЯ ТЕКСТА" defaultOpen right={<Switch on={textAnimOn} onToggle={() => setTextAnimOn((v) => !v)} label="Анимация текста" />}>
                 {textAnimOn && (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="fm-chip-row">
                     {([['fade', 'ПОЯВЛЕНИЕ'], ['slide', 'СДВИГ'], ['type', 'ПЕЧАТЬ'], ['pulse', 'ПУЛЬС НЕОНА']] as [Exclude<TextAnim, 'none'>, string][]).map(([id, lb]) => (
-                      <button key={id} onClick={() => setTextAnimKind(id)} className={chip(textAnimKind === id)} style={textAnimKind === id ? { background: 'var(--color-primary)' } : undefined}>{lb}</button>
+                      <button key={id} onClick={() => setTextAnimKind(id)} className={chip(textAnimKind === id)}>{lb}</button>
                     ))}
                   </div>
                 )}
@@ -1531,13 +1559,13 @@ export default function FrameMaker() {
               <Panel title="ПЛАШКА ПОД ТЕКСТОМ" defaultOpen right={<Switch on={plateOn} onToggle={() => setPlateOn((v) => !v)} label="Плашка под текстом" />}>
                 {plateOn && (
                   <>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button onClick={() => setPlateStyle('capsule')} className={chip(plateStyle === 'capsule')} style={plateStyle === 'capsule' ? { background: 'var(--color-primary)' } : undefined}>КАПСУЛА</button>
-                      <button onClick={() => setPlateStyle('band')} className={chip(plateStyle === 'band')} style={plateStyle === 'band' ? { background: 'var(--color-primary)' } : undefined}>ПОЛОСА СНИЗУ</button>
+                    <div className="fm-chip-row">
+                      <button onClick={() => setPlateStyle('capsule')} className={chip(plateStyle === 'capsule')}>КАПСУЛА</button>
+                      <button onClick={() => setPlateStyle('band')} className={chip(plateStyle === 'band')}>ПОЛОСА СНИЗУ</button>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button onClick={() => setPlateFill('solid')} className={chip(plateFill === 'solid')} style={plateFill === 'solid' ? { background: 'var(--color-primary)' } : undefined}>СПЛОШНОЙ</button>
-                      <button onClick={() => setPlateFill('gradient')} className={chip(plateFill === 'gradient')} style={plateFill === 'gradient' ? { background: 'var(--color-primary)' } : undefined}>ГРАДИЕНТ</button>
+                    <div className="fm-chip-row">
+                      <button onClick={() => setPlateFill('solid')} className={chip(plateFill === 'solid')}>СПЛОШНОЙ</button>
+                      <button onClick={() => setPlateFill('gradient')} className={chip(plateFill === 'gradient')}>ГРАДИЕНТ</button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <ColorField label={plateFill === 'gradient' ? 'ЦВЕТ A' : 'ЦВЕТ ПЛАШКИ'} value={plateColor} onChange={setPlateColor} />
@@ -1546,18 +1574,18 @@ export default function FrameMaker() {
                       )}
                     </div>
                     {plateFill === 'gradient' && (
-                      <div>
-                        <label className={LABEL}>НАПРАВЛЕНИЕ ГРАДИЕНТА: {plateAngle}°</label>
-                        <input type="range" min={0} max={360} value={plateAngle} onChange={(e) => setPlateAngle(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                      <div className="fm-field">
+                        <label className={LABEL}>НАПРАВЛЕНИЕ ГРАДИЕНТА: <span className="fm-val">{plateAngle}°</span></label>
+                        <input type="range" min={0} max={360} value={plateAngle} onChange={(e) => setPlateAngle(Number(e.target.value))} className="fm-range" />
                       </div>
                     )}
-                    <div>
-                      <label className={LABEL}>ПРОЗРАЧНОСТЬ ПЛАШКИ: {plateAlpha}%</label>
-                      <input type="range" min={10} max={100} value={plateAlpha} onChange={(e) => setPlateAlpha(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>ПРОЗРАЧНОСТЬ ПЛАШКИ: <span className="fm-val">{plateAlpha}%</span></label>
+                      <input type="range" min={10} max={100} value={plateAlpha} onChange={(e) => setPlateAlpha(Number(e.target.value))} className="fm-range" />
                     </div>
-                    <div>
-                      <label className={LABEL}>БЛЮР ФОТО ПОД ПЛАШКОЙ: {plateBlur}%</label>
-                      <input type="range" min={0} max={100} value={plateBlur} onChange={(e) => setPlateBlur(Number(e.target.value))} className="w-full accent-[var(--color-primary)]" />
+                    <div className="fm-field">
+                      <label className={LABEL}>БЛЮР ФОТО ПОД ПЛАШКОЙ: <span className="fm-val">{plateBlur}%</span></label>
+                      <input type="range" min={0} max={100} value={plateBlur} onChange={(e) => setPlateBlur(Number(e.target.value))} className="fm-range" />
                     </div>
                   </>
                 )}
@@ -2077,44 +2105,6 @@ export default function FrameMaker() {
           )}
 
         </div>
-      </div>
-
-      {/* ИСТОРИЯ ЭКСПОРТОВ */}
-      <div className="glass rounded-xl p-2.5">
-        <div className="flex items-center justify-between">
-          <span className="nx-eyebrow">ИСТОРИЯ ЭКСПОРТОВ</span>
-          {history.length > 0 && (
-            <button
-              onClick={() => setHistory([])}
-              className="btn-ghost nx-press px-2.5 py-1.5 min-h-[32px] rounded-lg font-mono text-[10px] flex items-center gap-1"
-            >
-              <Trash2 className="w-3 h-3" /> ОЧИСТИТЬ
-            </button>
-          )}
-        </div>
-        {history.length === 0 ? (
-          <p className="font-mono text-[9px] text-gray-600 mt-2">// пока пусто — сохранённые PNG / GIF / видео появятся здесь</p>
-        ) : (
-          <div className="mt-2 space-y-1">
-            {history.map((it) => (
-              <div key={it.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white/[0.03] border border-white/5">
-                <span className="font-mono text-[9px] px-1.5 py-0.5 rounded" style={{ background: 'rgba(0,255,136,0.12)', color: 'var(--color-primary)' }}>{it.type}</span>
-                <span className="font-mono text-[10px] text-gray-300 truncate flex-1">{it.name}</span>
-                <span className="font-mono text-[9px] text-gray-500 shrink-0">{Math.round(it.size / 1024)} КБ</span>
-                <span className="font-mono text-[9px] text-gray-500 shrink-0">
-                  {new Date(it.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                </span>
-                <button
-                  onClick={() => downloadBlob(it.blob, it.name)}
-                  className="btn-ghost nx-press px-2 py-1 rounded-md font-mono text-[9px] flex items-center gap-1 shrink-0"
-                  title="Скачать снова"
-                >
-                  <Download className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Спиннер экспорта */}
