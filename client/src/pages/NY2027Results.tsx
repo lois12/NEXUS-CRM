@@ -57,6 +57,16 @@ function formatDuration(ms: number | null | undefined): string {
   return `${m}:${pad(sec)}`;
 }
 
+/** короткий формат для PDF: «02.12 14:33» */
+function formatTimeShort(iso: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('ru-RU', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).replace(',', '');
+}
+
 /** последних 4 цифры номера скрываем */
 function maskPhone(phone: string): string {
   const p = String(phone || '');
@@ -163,21 +173,25 @@ function drawProtocolPage(
   ctx.fillStyle = 'rgba(255,255,255,.10)';
   roundRect(ctx, panelX, panelY, panelW, headH, 26);
   ctx.fill();
+  // колонки: имя слева, числа и время — по правому краю, чтобы не слипались
+  var colRank = panelX + 52;
+  var colName = panelX + 112;
+  var nameW = 280;
+  var colPhone = panelX + 426;
+  var colScoreR = panelX + 766;   // мандарины (правый край)
+  var colTimeR = panelX + 921;    // время сбора (правый край)
+  var colSentR = panelX + panelW - 28; // отправлено (правый край)
+
   ctx.fillStyle = '#ffd97a';
-  ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+  ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
-  const colRank = panelX + 52;
-  const colName = panelX + 120;
-  const colPhone = panelX + 500;
-  const colScore = panelX + 730;
-  const colTime = panelX + 862;
   ctx.fillText('#', colRank, panelY + 40);
   ctx.fillText('Имя', colName, panelY + 40);
   ctx.fillText('Телефон', colPhone, panelY + 40);
-  ctx.fillText('Мандарины', colScore, panelY + 40);
-  ctx.fillText('Время сбора', colTime, panelY + 40);
   ctx.textAlign = 'right';
-  ctx.fillText('Отправлено', panelX + panelW - 30, panelY + 40);
+  ctx.fillText('Мандарины', colScoreR, panelY + 40);
+  ctx.fillText('Время сбора', colTimeR, panelY + 40);
+  ctx.fillText('Отправлено', colSentR, panelY + 40);
   ctx.textAlign = 'left';
 
   // строки
@@ -202,19 +216,20 @@ function drawProtocolPage(
     ctx.textAlign = 'left';
 
     ctx.fillStyle = '#fff';
-    ctx.font = '24px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(clip(ctx, r.name, 330), colName, y + rowH / 2 + 8);
+    ctx.font = '23px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(clip(ctx, r.name, nameW), colName, y + rowH / 2 + 8);
     ctx.fillStyle = '#ffd97a';
-    ctx.font = '22px "Segoe UI", Arial, sans-serif';
+    ctx.font = '21px "Segoe UI", Arial, sans-serif';
     ctx.fillText(masked ? maskPhone(r.phone) : '+' + r.phone, colPhone, y + rowH / 2 + 8);
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 23px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(String(r.score), colScore, y + rowH / 2 + 8);
-    ctx.fillStyle = 'rgba(255,240,220,.95)';
-    ctx.font = '21px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(formatDuration(r.durationMs), colTime, y + rowH / 2 + 8);
     ctx.textAlign = 'right';
-    ctx.fillText(formatTime(r.submittedAt), panelX + panelW - 30, y + rowH / 2 + 8);
+    ctx.fillText(String(r.score), colScoreR, y + rowH / 2 + 8);
+    ctx.fillStyle = 'rgba(255,240,220,.95)';
+    ctx.font = '20px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(formatDuration(r.durationMs), colTimeR, y + rowH / 2 + 8);
+    ctx.font = '19px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(formatTimeShort(r.submittedAt), colSentR, y + rowH / 2 + 8);
     ctx.textAlign = 'left';
   });
 
