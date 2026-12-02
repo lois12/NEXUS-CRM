@@ -25,6 +25,17 @@ interface Ny2027Settings {
 
 const MEDAL_COLORS = ['#ffd54f', '#cfd8dc', '#d7a86e'];
 
+const DECOR_ITEMS: Array<{ key: string; label: string }> = [
+  { key: 'blizzard', label: 'Метель с ветром' },
+  { key: 'drift', label: 'Позёмка внизу' },
+  { key: 'garland', label: 'Гирлянда сверху' },
+  { key: 'lanterns', label: 'Фонарики по бокам' },
+  { key: 'sleigh', label: 'Сани с оленями' },
+  { key: 'moroz', label: 'Дед Мороз' },
+  { key: 'bunny', label: 'Зайчик с конфеткой' },
+  { key: 'cat', label: 'Спящий котик' },
+];
+
 function toLocalInput(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -259,6 +270,10 @@ export default function NY2027Results() {
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [decorCfg, setDecorCfg] = useState<Record<string, boolean>>({
+    enabled: true, blizzard: true, drift: true, garland: true,
+    lanterns: true, sleigh: true, moroz: true, bunny: true, cat: true,
+  });
 
   const refresh = useCallback(async () => {
     try {
@@ -279,6 +294,9 @@ export default function NY2027Results() {
         setEnabledFlag(!!res.data.enabled);
         setStartInput(toLocalInput(res.data.startsAt));
         setEndInput(toLocalInput(res.data.endsAt));
+        if (res.data.decor && typeof res.data.decor === 'object') {
+          setDecorCfg((prev) => ({ ...prev, ...res.data.decor }));
+        }
       }
     } catch {
       showToast('Ошибка загрузки настроек', 'error');
@@ -294,6 +312,7 @@ export default function NY2027Results() {
         enabled: enabledFlag,
         startsAt: startInput ? new Date(startInput).toISOString() : null,
         endsAt: endInput ? new Date(endInput).toISOString() : null,
+        decor: decorCfg,
       });
       if (res?.success) {
         setSettings(res.data);
@@ -534,6 +553,33 @@ export default function NY2027Results() {
               className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
             />
           </label>
+        </div>
+
+        {/* Новогодний декор */}
+        <div className="border-t border-white/10 pt-4 space-y-2">
+          <div className="font-mono text-xs text-gray-400">НОВОГОДНИЙ ДЕКОР · не кликается, работает отдельно от игры</div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={decorCfg.enabled !== false}
+                onChange={(e) => setDecorCfg({ ...decorCfg, enabled: e.target.checked })}
+                className="w-4 h-4"
+              />
+              <span className="font-mono text-xs font-bold text-white">ВЕСЬ ДЕКОР</span>
+            </label>
+            {DECOR_ITEMS.map((it) => (
+              <label key={it.key} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={decorCfg[it.key] !== false}
+                  onChange={(e) => setDecorCfg({ ...decorCfg, [it.key]: e.target.checked })}
+                  className="w-4 h-4"
+                />
+                <span className="font-mono text-xs text-gray-300">{it.label}</span>
+              </label>
+            ))}
+          </div>
         </div>
         <div className="font-mono text-xs text-gray-500">
           // мандарины появятся на сайте в указанное окно и пропадут после финиша ·

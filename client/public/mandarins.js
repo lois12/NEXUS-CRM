@@ -40,6 +40,7 @@
     pageMap: null,          // { '/snow': 2, '/gifts': 3 } — авто-определение страницы по URL
     apiBase: 'https://nexus-liberty.online', // сервер NEXUS CRM для отправки результатов
     showForm: true,         // форма «Имя + Телефон» рядом с мешком
+    decor: null,            // оверрайд декора: { enabled, blizzard, drift, garland, lanterns, sleigh, moroz, bunny, cat }
     // страницы, где мандаринов быть не должно (адрес/имя файла, без учёта .html)
     excludePages: [
       'page271690209', 'page149379526', 'page95005656', 'page87764286',
@@ -511,6 +512,32 @@
     '.ny2027-btn-ghost{background:rgba(255,255,255,.12);color:#fff}',
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
     '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form .ny2027-submit{min-height:44px}.ny2027-toggle{min-height:44px;font-size:12.5px;padding:12px}.ny2027-counter{padding:12px 18px 12px 12px}}',
+    // ── новогодний декор (некликабельный) ──
+    '.ny-decor{position:fixed;inset:0;z-index:2147481500;pointer-events:none;overflow:hidden}',
+    '.ny-decor-snow{position:absolute;left:0;top:0;width:100%;height:100%}',
+    '.ny-decor-bank{position:absolute;left:0;right:0;bottom:0;height:26px;',
+    'background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.55));}',
+    '.ny-decor-drift{position:absolute;left:0;bottom:0;width:100%;height:110px}',
+    '.ny-decor-garland{position:absolute;left:0;top:0;width:100%;height:72px}',
+    '.ny-decor-garland i{position:absolute;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);',
+    'box-shadow:0 0 10px 3px rgba(255,255,255,.35);animation:ny-decor-blink 2.6s ease-in-out infinite}',
+    '@keyframes ny-decor-blink{0%,100%{opacity:.35}50%{opacity:1}}',
+    '.ny-decor-lantern{position:absolute;top:0;width:30px;transform-origin:top center;animation:ny-decor-sway 5.6s ease-in-out infinite}',
+    '.ny-decor-lantern-line{position:absolute;left:14px;top:0;width:2px;height:var(--len,80px);background:rgba(255,220,150,.5)}',
+    '.ny-decor-lantern-lamp{position:absolute;left:2px;top:var(--len,80px);width:26px;height:32px;border-radius:12px;',
+    'background:radial-gradient(circle at 35% 30%,#ffe2a8,#ff9d3c 65%,#e2691a);',
+    'box-shadow:0 0 18px 6px rgba(255,170,60,.45),inset 0 -4px 8px rgba(180,80,0,.35)}',
+    '@keyframes ny-decor-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}',
+    '.ny-decor-cat{position:absolute;left:18px;bottom:18px;font-size:52px;line-height:1;',
+    'animation:ny-decor-breathe 3.8s ease-in-out infinite}',
+    '.ny-decor-cat-still{animation:none}',
+    '.ny-decor-cat-glow{position:absolute;left:-16px;top:-12px;width:86px;height:86px;border-radius:50%;',
+    'background:radial-gradient(circle,rgba(255,180,80,.32),transparent 70%)}',
+    '.ny-decor-cat-face{position:relative}',
+    '.ny-decor-cat-z{position:absolute;left:38px;top:-12px;font-size:20px;animation:ny-decor-zz 2.8s ease-out infinite}',
+    '@keyframes ny-decor-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}',
+    '@keyframes ny-decor-zz{0%{opacity:0;transform:translateY(4px) scale(.7)}25%{opacity:1}100%{opacity:0;transform:translateY(-26px) scale(1.15)}}',
+    '.ny-decor-actor{position:absolute;font-size:30px;line-height:1;white-space:nowrap;will-change:transform}',
     '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}}'
   ].join('');
 
@@ -1642,6 +1669,279 @@
       });
   }
 
+  /* ================= НОВОГОДНИЙ ДЕКОР (отдельно от игры) ================= */
+
+  var DECOR_DEFAULTS = {
+    enabled: true,
+    blizzard: true,  // метель с порывами ветра
+    drift: true,     // позёмка внизу страницы
+    garland: true,   // гирлянда с лампочками сверху
+    lanterns: true,  // свисающие фонарики по бокам
+    sleigh: true,    // сани с оленями по небу
+    moroz: true,     // Дед Мороз проходит внизу
+    bunny: true,     // зайчик пробегает с конфеткой
+    cat: true        // спящий котик в углу
+  };
+
+  var decorLayer = null;
+
+  function mergeDecor() {
+    var d = {}, k;
+    for (k in DECOR_DEFAULTS) d[k] = DECOR_DEFAULTS[k];
+    if (cfg.decor && typeof cfg.decor === 'object') {
+      for (k in cfg.decor) if (cfg.decor[k] !== undefined) d[k] = !!cfg.decor[k];
+    }
+    if (serverState && serverState.decor && typeof serverState.decor === 'object') {
+      for (k in serverState.decor) if (serverState.decor[k] !== undefined) d[k] = !!serverState.decor[k];
+    }
+    return d;
+  }
+
+  function initDecor() {
+    var d = mergeDecor();
+    if (!d.enabled) return;
+    if (isExcludedPage()) return; // на страницах без мандаринов и декора нет
+
+    decorLayer = document.createElement('div');
+    decorLayer.className = 'ny-decor';
+    document.body.appendChild(decorLayer);
+
+    if (d.garland) buildGarland(!reduced);
+    if (d.lanterns) buildLanterns(!reduced);
+    if (d.cat) buildCat(!reduced);
+    if (reduced) return;
+
+    if (d.blizzard) startBlizzard();
+    if (d.drift) startDrift();
+    if (d.sleigh) scheduleActor('sleigh');
+    if (d.moroz) scheduleActor('moroz');
+    if (d.bunny) scheduleActor('bunny');
+  }
+
+  /* — метель с порывами ветра — */
+  function startBlizzard() {
+    var cv = document.createElement('canvas');
+    cv.className = 'ny-decor-snow';
+    decorLayer.appendChild(cv);
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var W = 0, H = 0, wind = 1, gustAt = 0;
+    var flakes = [];
+    function resize() {
+      W = cv.width = window.innerWidth;
+      H = cv.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    var count = Math.min(90, Math.round(window.innerWidth / 12));
+    for (var i = 0; i < count; i++) {
+      flakes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1.2 + Math.random() * 3.2,
+        s: 0.6 + Math.random() * 1.9,
+        d: Math.random() * Math.PI * 2
+      });
+    }
+    (function tick(t) {
+      requestAnimationFrame(tick);
+      if (document.hidden) return;
+      // ветер дует волнами, с порывами
+      wind = 1.1 + Math.sin(t / 4200) * 1.4;
+      if (t - gustAt > 7000 + Math.random() * 6000) {
+        gustAt = t;
+        wind += 2.6 * Math.random();
+      }
+      ctx.clearRect(0, 0, W, H);
+      for (var i = 0; i < flakes.length; i++) {
+        var f = flakes[i];
+        f.d += 0.012;
+        f.y += f.s * 1.7;
+        f.x += wind * f.s + Math.sin(f.d) * 0.8;
+        if (f.y > H + 6) { f.y = -6; f.x = Math.random() * W; }
+        if (f.x > W + 8) f.x = -8;
+        else if (f.x < -8) f.x = W + 8;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.32 + f.r * 0.13).toFixed(2) + ')';
+        ctx.fill();
+      }
+    })(0);
+  }
+
+  /* — позёмка внизу страницы — */
+  function startDrift() {
+    var bank = document.createElement('div');
+    bank.className = 'ny-decor-bank';
+    decorLayer.appendChild(bank);
+    var cv = document.createElement('canvas');
+    cv.className = 'ny-decor-drift';
+    decorLayer.appendChild(cv);
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var W = 0;
+    var H = 110;
+    var streaks = [];
+    function resize() {
+      W = cv.width = window.innerWidth;
+      cv.height = H;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    for (var i = 0; i < 42; i++) {
+      streaks.push({
+        x: Math.random() * W,
+        y: 8 + Math.random() * (H - 16),
+        len: 10 + Math.random() * 30,
+        s: 1.6 + Math.random() * 3.4,
+        a: 0.18 + Math.random() * 0.45
+      });
+    }
+    (function tick(t) {
+      requestAnimationFrame(tick);
+      if (document.hidden) return;
+      ctx.clearRect(0, 0, W, H);
+      var gust = 1.6 + Math.sin(t / 3200) * 1.1;
+      for (var i = 0; i < streaks.length; i++) {
+        var s = streaks[i];
+        s.x += s.s * gust;
+        if (s.x > W + s.len) { s.x = -s.len; s.y = 8 + Math.random() * (H - 16); }
+        ctx.strokeStyle = 'rgba(255,255,255,' + s.a.toFixed(2) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(s.x + s.len, s.y);
+        ctx.stroke();
+      }
+    })(0);
+  }
+
+  /* — гирлянда с мигающими лампочками — */
+  function buildGarland(animate) {
+    var g = document.createElement('div');
+    g.className = 'ny-decor-garland';
+    var colors = ['#e53935', '#ffd54f', '#66bb6a', '#42a5f5', '#ff8a65', '#fff'];
+    for (var i = 0; i < 26; i++) {
+      var b = document.createElement('i');
+      var t = i / 25;
+      b.style.left = (t * 100) + '%';
+      b.style.top = (12 + Math.sin(t * Math.PI * 3.1) * 22) + 'px';
+      b.style.background = colors[i % colors.length];
+      if (animate) {
+        b.style.animationDelay = (i * 0.17) + 's';
+      } else {
+        b.style.opacity = '0.85';
+      }
+      g.appendChild(b);
+    }
+    decorLayer.appendChild(g);
+  }
+
+  /* — свисающие фонарики по бокам — */
+  function buildLanterns(animate) {
+    var conf = [
+      { side: 'l', x: 14, len: 74 },
+      { side: 'l', x: 52, len: 132 },
+      { side: 'l', x: 92, len: 96 },
+      { side: 'r', x: 14, len: 110 },
+      { side: 'r', x: 52, len: 68 },
+      { side: 'r', x: 92, len: 126 }
+    ];
+    for (var i = 0; i < conf.length; i++) {
+      var c = conf[i];
+      var el = document.createElement('div');
+      el.className = 'ny-decor-lantern ny-decor-lantern--' + c.side;
+      el.style.setProperty('--len', c.len + 'px');
+      if (c.side === 'l') el.style.left = c.x + 'px';
+      else el.style.right = c.x + 'px';
+      if (animate) el.style.animationDelay = (i * 0.9) + 's';
+      else el.style.animation = 'none';
+      el.innerHTML = '<span class="ny-decor-lantern-line"></span><span class="ny-decor-lantern-lamp"></span>';
+      decorLayer.appendChild(el);
+    }
+  }
+
+  /* — спящий котик в углу — */
+  function buildCat(animate) {
+    var c = document.createElement('div');
+    c.className = 'ny-decor-cat' + (animate ? '' : ' ny-decor-still');
+    c.innerHTML = '<span class="ny-decor-cat-glow"></span><span class="ny-decor-cat-face">🐱</span><span class="ny-decor-cat-z">💤</span>';
+    decorLayer.appendChild(c);
+  }
+
+  /* — сани с оленями / Дед Мороз / зайчик — */
+  function scheduleActor(kind) {
+    var first = kind === 'sleigh'
+      ? 8000 + Math.random() * 14000
+      : 25000 + Math.random() * 45000;
+    var gap = kind === 'sleigh' ? 75000 + Math.random() * 50000 : 130000 + Math.random() * 90000;
+    setTimeout(function run() {
+      if (!document.hidden && !gameFrozen) spawnActor(kind);
+      setTimeout(run, gap);
+    }, first);
+  }
+
+  function spawnActor(kind) {
+    var el = document.createElement('div');
+    el.className = 'ny-decor-actor';
+    var W = window.innerWidth;
+    var dir = Math.random() < 0.5 ? 1 : -1;
+    var from = dir > 0 ? -420 : W + 420;
+    var to = dir > 0 ? W + 420 : -420;
+
+    if (kind === 'sleigh') {
+      el.textContent = '🦌 ✨ 🦌 ✨ 🛷 🎅';
+      el.style.top = (56 + Math.random() * 130) + 'px';
+      decorLayer.appendChild(el);
+      el.animate(
+        [
+          { transform: 'translateX(' + from + 'px) translateY(0)', opacity: 0 },
+          { transform: 'translateX(' + (from * 0.55) + 'px) translateY(-12px)', opacity: 1, offset: 0.14 },
+          { transform: 'translateX(' + (W * 0.5) + 'px) translateY(12px)', opacity: 1, offset: 0.52 },
+          { transform: 'translateX(' + (to * 0.55) + 'px) translateY(-8px)', opacity: 1, offset: 0.86 },
+          { transform: 'translateX(' + to + 'px) translateY(0)', opacity: 0 }
+        ],
+        { duration: 15000, easing: 'linear' }
+      ).onfinish = function () { el.remove(); };
+      return;
+    }
+
+    if (kind === 'moroz') {
+      el.textContent = '🎅🎁';
+      el.style.bottom = '16px';
+      decorLayer.appendChild(el);
+      el.animate(
+        [
+          { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 },
+          { transform: 'translateX(' + (from * 0.6) + 'px) translateY(-5px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.1 },
+          { transform: 'translateX(' + (W * 0.35) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.35 },
+          { transform: 'translateX(' + (W * 0.65) + 'px) translateY(-5px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.62 },
+          { transform: 'translateX(' + (to * 0.6) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.9 },
+          { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 }
+        ],
+        { duration: 19000, easing: 'linear' }
+      ).onfinish = function () { el.remove(); };
+      return;
+    }
+
+    // зайчик с конфеткой — прыжками
+    el.textContent = '🐰🍬';
+    el.style.bottom = '22px';
+    decorLayer.appendChild(el);
+    el.animate(
+      [
+        { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 },
+        { transform: 'translateX(' + (from * 0.65) + 'px) translateY(-30px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.12 },
+        { transform: 'translateX(' + (W * 0.32) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.32 },
+        { transform: 'translateX(' + (W * 0.5) + 'px) translateY(-26px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.5 },
+        { transform: 'translateX(' + (W * 0.72) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.7 },
+        { transform: 'translateX(' + (to * 0.65) + 'px) translateY(-18px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.9 },
+        { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 }
+      ],
+      { duration: 10000, easing: 'linear' }
+    ).onfinish = function () { el.remove(); };
+  }
+
   /* ---------------- синхронизация с CRM: расписание, раунды, перепрохождение ---------------- */
 
   function apiGet(path, cb) {
@@ -1753,6 +2053,7 @@
     if (isExcludedPage()) return; // на этих страницах мандаринов нет
     injectStyles();
     syncWithServer(function () {
+      initDecor();
       resolvePageNumber(function (page) {
         currentPage = page;
         if (gameActive) startGame();

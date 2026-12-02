@@ -116,6 +116,17 @@ interface Ny2027SettingsRow {
   endsAt: string | null;
   round: number;
   updatedAt: string;
+  decor: string | null;
+}
+
+function parseDecor(raw: string | null): Record<string, boolean> | null {
+  if (!raw) return null;
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch {
+    return null;
+  }
 }
 
 function getSettingsRow(): Ny2027SettingsRow {
@@ -152,6 +163,7 @@ export const getNy2027State = (req: Request, res: Response) => {
         endsAt: row.endsAt,
         round: row.round,
         active: isActiveRow(row),
+        decor: parseDecor(row.decor),
       },
     });
   } catch (error) {
@@ -187,6 +199,7 @@ export const getNy2027Settings = (req: AuthRequest, res: Response) => {
         endsAt: row.endsAt,
         round: row.round,
         active: isActiveRow(row),
+        decor: parseDecor(row.decor),
         updatedAt: row.updatedAt,
       },
     });
@@ -212,13 +225,19 @@ export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
     const nextStart = normTime(body.startsAt, row.startsAt);
     const nextEnd = normTime(body.endsAt, row.endsAt);
 
+    // новогодний декор: объект с вкл/выкл по каждому эффекту
+    let nextDecor = row.decor;
+    if (body.decor !== undefined) {
+      nextDecor = body.decor == null ? null : JSON.stringify(body.decor);
+    }
+
     if (nextStart && nextEnd && Date.parse(nextStart) > Date.parse(nextEnd)) {
       return res.status(400).json({ success: false, error: 'Время старта позже времени финиша' });
     }
 
     run(
-      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, updatedAt = datetime('now') WHERE id = 'default'`,
-      [nextEnabled, nextStart, nextEnd]
+      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, updatedAt = datetime('now') WHERE id = 'default'`,
+      [nextEnabled, nextStart, nextEnd, nextDecor]
     );
     res.json({ success: true, data: getSettingsRow() });
   } catch (error) {
