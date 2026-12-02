@@ -52,6 +52,191 @@ function maskPhone(phone: string): string {
   return p.length > 4 ? p.slice(0, -4) + '****' : '****';
 }
 
+/* ───── праздничный PDF-протокол (canvas → jpeg → pdf-lib) ───── */
+
+const PDF_W = 1240;
+const PDF_H = 1754;
+const ROWS_PER_PAGE = 17;
+
+function drawProtocolPage(
+  masked: boolean,
+  rows: Ny2027Result[],
+  pageNum: number,
+  pageTotal: number,
+  startRank: number
+): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = PDF_W;
+  c.height = PDF_H;
+  const ctx = c.getContext('2d')!;
+
+  // фон: зимняя ночь → мандариновый закат
+  const bg = ctx.createLinearGradient(0, 0, 0, PDF_H);
+  bg.addColorStop(0, '#2b0d14');
+  bg.addColorStop(0.45, '#7c1f12');
+  bg.addColorStop(1, '#c2540c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, PDF_W, PDF_H);
+
+  // снег
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * PDF_W;
+    const y = Math.random() * PDF_H;
+    const r = 1 + Math.random() * 3.4;
+    ctx.globalAlpha = 0.12 + Math.random() * 0.5;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // гирлянда сверху
+  const garland = (y0: number, amp: number, color: string) => {
+    ctx.strokeStyle = 'rgba(255,215,120,.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = 0; x <= PDF_W; x += 20) {
+      const y = y0 + Math.sin(x / 110) * amp;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    for (let x = 30; x < PDF_W; x += 68) {
+      const y = y0 + Math.sin(x / 110) * amp;
+      ctx.beginPath();
+      ctx.arc(x, y + 12, 9, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x - 3, y + 8, 3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.fill();
+    }
+  };
+  garland(64, 26, '#e53935');
+  garland(112, 22, '#ffd54f');
+
+  // угловые мандарины
+  ctx.font = '86px serif';
+  ctx.fillText('🍊', 60, 168);
+  ctx.fillText('🍊', PDF_W - 150, 168);
+
+  // заголовок
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd97a';
+  ctx.font = 'bold 46px Georgia, "Times New Roman", serif';
+  ctx.fillText('Новогодняя охота за мандаринами', PDF_W / 2, 240);
+  ctx.fillStyle = 'rgba(255,240,220,.92)';
+  ctx.font = '26px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Итоговый протокол · ' + new Date().toLocaleDateString('ru-RU'), PDF_W / 2, 286);
+  ctx.strokeStyle = 'rgba(255,213,120,.8)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(220, 318);
+  ctx.lineTo(PDF_W - 220, 318);
+  ctx.stroke();
+
+  // таблица
+  const panelX = 64;
+  const panelY = 360;
+  const panelW = PDF_W - 128;
+  const headH = 62;
+  const rowH = 72;
+  const panelH = headH + rows.length * rowH + 26;
+  ctx.fillStyle = 'rgba(0,0,0,.28)';
+  roundRect(ctx, panelX, panelY, panelW, panelH, 26);
+  ctx.fill();
+
+  // шапка таблицы
+  ctx.fillStyle = 'rgba(255,255,255,.10)';
+  roundRect(ctx, panelX, panelY, panelW, headH, 26);
+  ctx.fill();
+  ctx.fillStyle = '#ffd97a';
+  ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  const colRank = panelX + 52;
+  const colName = panelX + 120;
+  const colPhone = panelX + 500;
+  const colScore = panelX + 730;
+  const colTime = panelX + 862;
+  ctx.fillText('#', colRank, panelY + 40);
+  ctx.fillText('Имя', colName, panelY + 40);
+  ctx.fillText('Телефон', colPhone, panelY + 40);
+  ctx.fillText('Мандарины', colScore, panelY + 40);
+  ctx.fillText('Время сбора', colTime, panelY + 40);
+  ctx.textAlign = 'right';
+  ctx.fillText('Отправлено', panelX + panelW - 30, panelY + 40);
+  ctx.textAlign = 'left';
+
+  // строки
+  const medals = ['#ffd54f', '#d7d7d7', '#d7a86e'];
+  rows.forEach((r, i) => {
+    const y = panelY + headH + i * rowH;
+    const rank = startRank + i + 1;
+    if (i % 2 === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,.05)';
+      roundRect(ctx, panelX + 10, y + 4, panelW - 20, rowH - 8, 14);
+      ctx.fill();
+    }
+    // место-медаль
+    ctx.beginPath();
+    ctx.arc(colRank + 12, y + rowH / 2, 21, 0, Math.PI * 2);
+    ctx.fillStyle = rank <= 3 ? medals[rank - 1] : 'rgba(255,255,255,.14)';
+    ctx.fill();
+    ctx.fillStyle = rank <= 3 ? '#5d2c00' : '#ffe9cf';
+    ctx.font = 'bold 21px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(rank), colRank + 12, y + rowH / 2 + 8);
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(clip(ctx, r.name, 330), colName, y + rowH / 2 + 8);
+    ctx.fillStyle = '#ffd97a';
+    ctx.font = '22px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(masked ? maskPhone(r.phone) : '+' + r.phone, colPhone, y + rowH / 2 + 8);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 23px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(r.score), colScore, y + rowH / 2 + 8);
+    ctx.fillStyle = 'rgba(255,240,220,.95)';
+    ctx.font = '21px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(formatDuration(r.durationMs), colTime, y + rowH / 2 + 8);
+    ctx.textAlign = 'right';
+    ctx.fillText(formatTime(r.submittedAt), panelX + panelW - 30, y + rowH / 2 + 8);
+    ctx.textAlign = 'left';
+  });
+
+  // подвал
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,240,220,.75)';
+  ctx.font = '20px "Segoe UI", Arial, sans-serif';
+  const foot = 'NEXUS CRM · страница ' + pageNum + ' из ' + pageTotal
+    + (masked ? ' · последние 4 цифры номеров скрыты' : '');
+  ctx.fillText(foot, PDF_W / 2, PDF_H - 52);
+  ctx.font = '42px serif';
+  ctx.fillText('❄  🎄  🍊  🎄  ❄', PDF_W / 2, PDF_H - 120);
+
+  return c;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function clip(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+
 function formatTime(iso: string): string {
   if (!iso) return '—';
   // SQLite datetime('now') — UTC без Z
@@ -73,6 +258,7 @@ export default function NY2027Results() {
   const [endInput, setEndInput] = useState('');
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -169,6 +355,43 @@ export default function NY2027Results() {
     }
   };
 
+  /** Праздничный PDF-протокол: masked — последние 4 цифры номеров скрыты */
+  const exportPdf = async (masked: boolean) => {
+    if (!filtered.length || exporting) return;
+    setExporting(true);
+    try {
+      const { PDFDocument } = await import('pdf-lib');
+      const pages = Math.ceil(filtered.length / ROWS_PER_PAGE);
+      const pdf = await PDFDocument.create();
+      const PW = 595.28;
+      const PH = 841.89;
+      for (let p = 0; p < pages; p++) {
+        const rows = filtered.slice(p * ROWS_PER_PAGE, (p + 1) * ROWS_PER_PAGE);
+        const canvas = drawProtocolPage(masked, rows, p + 1, pages, p * ROWS_PER_PAGE);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+        const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (ch) => ch.charCodeAt(0));
+        const img = await pdf.embedJpg(bytes);
+        const page = pdf.addPage([PW, PH]);
+        page.drawImage(img, { x: 0, y: 0, width: PW, height: PH });
+      }
+      const out = await pdf.save();
+      const blob = new Blob([out as BlobPart], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = masked ? 'ny2027-results-private.pdf' : 'ny2027-results-full.pdf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(masked ? 'PDF со скрытыми номерами готов' : 'PDF с полными номерами готов', 'success');
+    } catch {
+      showToast('Ошибка формирования PDF', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleExport = () => {
     const rows = [
       ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время сбора', 'Время отправки'],
@@ -215,7 +438,7 @@ export default function NY2027Results() {
             // {results.length} записей · сортировка: мандарины ↓, время отправки ↑
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => { setIsLoading(true); refresh(); }}
             className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-colors"
@@ -223,10 +446,25 @@ export default function NY2027Results() {
             <RefreshCw className="w-3.5 h-3.5" /> ОБНОВИТЬ
           </button>
           <button
+            onClick={() => exportPdf(true)}
+            disabled={exporting || !filtered.length}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs transition-colors disabled:opacity-50"
+            style={{ background: 'linear-gradient(145deg, var(--color-primary), var(--color-accent))', color: '#1a1a1a' }}
+          >
+            <Download className="w-3.5 h-3.5" /> PDF · НОМЕРА СКРЫТЫ
+          </button>
+          <button
+            onClick={() => exportPdf(false)}
+            disabled={exporting || !filtered.length}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF · ПОЛНЫЕ НОМЕРА
+          </button>
+          <button
             onClick={handleExport}
             className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-colors"
           >
-            <Download className="w-3.5 h-3.5" /> ЭКСПОРТ CSV
+            <Download className="w-3.5 h-3.5" /> CSV
           </button>
         </div>
       </div>
