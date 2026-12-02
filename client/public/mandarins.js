@@ -163,17 +163,28 @@
   }
 
   // страницы из excludePages — без мандаринов (точное совпадение последней части URL)
-  function isExcludedPage() {
+  function excludeSeg(seg) {
+    return String(seg || '').toLowerCase().replace(/\.html?$/, '').replace(/^\/+|\/+$/g, '');
+  }
+
+  function urlPath(u) {
+    return String(u || '').replace(/^https?:\/\/[^/]+/i, '').split('?')[0].split('#')[0];
+  }
+
+  function isExcludedUrl(u) {
     var list = cfg.excludePages;
     if (!list || !list.length) return false;
-    var seg = (location.pathname.split('/').filter(Boolean).pop() || '')
-      .toLowerCase().replace(/\.html?$/, '');
+    var seg = excludeSeg(urlPath(u).split('/').filter(Boolean).pop());
     if (!seg) return false;
     for (var i = 0; i < list.length; i++) {
-      var e = String(list[i] || '').toLowerCase().replace(/\.html?$/, '').replace(/^\/+|\/+$/g, '');
+      var e = excludeSeg(list[i]);
       if (e && e === seg) return true;
     }
     return false;
+  }
+
+  function isExcludedPage() {
+    return isExcludedUrl(location.pathname);
   }
 
   // список страниц сайта (необязательный ручной оверрайд) — same-origin,
@@ -231,11 +242,18 @@
     var explicit = detectPageSync();
     function done(list) {
       if (list && list.length) {
-        pagesList = list;
-        pageCount = list.length;
-        if (!explicit) {
-          var idx = indexOfPath(list);
-          if (idx >= 0) { cb(idx + 1); return; }
+        // исключённые страницы не участвуют в дележе — их доля достаётся остальным
+        var playable = [];
+        for (var i = 0; i < list.length; i++) {
+          if (!isExcludedUrl(list[i])) playable.push(list[i]);
+        }
+        if (playable.length) {
+          pagesList = playable;
+          pageCount = playable.length;
+          if (!explicit) {
+            var idx = indexOfPath(playable);
+            if (idx >= 0) { cb(idx + 1); return; }
+          }
         }
       }
       cb(explicit || hashPage(location.pathname));
