@@ -515,29 +515,44 @@
     // ── новогодний декор (некликабельный) ──
     '.ny-decor{position:fixed;inset:0;z-index:2147481500;pointer-events:none;overflow:hidden}',
     '.ny-decor-snow{position:absolute;left:0;top:0;width:100%;height:100%}',
-    '.ny-decor-bank{position:absolute;left:0;right:0;bottom:0;height:26px;',
-    'background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.55));}',
-    '.ny-decor-drift{position:absolute;left:0;bottom:0;width:100%;height:110px}',
-    '.ny-decor-garland{position:absolute;left:0;top:0;width:100%;height:72px}',
-    '.ny-decor-garland i{position:absolute;width:11px;height:11px;border-radius:50%;transform:translateX(-50%);',
-    'box-shadow:0 0 10px 3px rgba(255,255,255,.35);animation:ny-decor-blink 2.6s ease-in-out infinite}',
-    '@keyframes ny-decor-blink{0%,100%{opacity:.35}50%{opacity:1}}',
-    '.ny-decor-lantern{position:absolute;top:0;width:30px;transform-origin:top center;animation:ny-decor-sway 5.6s ease-in-out infinite}',
-    '.ny-decor-lantern-line{position:absolute;left:14px;top:0;width:2px;height:var(--len,80px);background:rgba(255,220,150,.5)}',
-    '.ny-decor-lantern-lamp{position:absolute;left:2px;top:var(--len,80px);width:26px;height:32px;border-radius:12px;',
-    'background:radial-gradient(circle at 35% 30%,#ffe2a8,#ff9d3c 65%,#e2691a);',
-    'box-shadow:0 0 18px 6px rgba(255,170,60,.45),inset 0 -4px 8px rgba(180,80,0,.35)}',
-    '@keyframes ny-decor-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}',
-    '.ny-decor-cat{position:absolute;left:18px;bottom:18px;font-size:52px;line-height:1;',
-    'animation:ny-decor-breathe 3.8s ease-in-out infinite}',
+    '.ny-decor-banks{position:absolute;left:0;right:0;bottom:-2px;height:132px}',
+    '.ny-decor-banks svg{width:100%;height:100%;display:block}',
+    '.ny-decor-drift{position:absolute;left:0;bottom:0;width:100%;height:120px}',
+    // гирлянда
+    '.ny-decor-garland{position:absolute;left:0;top:0;width:100%;height:84px}',
+    '.ny-decor-garland-cord{position:absolute;inset:0;width:100%;height:100%}',
+    '.ny-decor-garland-bulbs i{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);',
+    'box-shadow:0 0 12px 3px rgba(255,220,160,.5),0 0 3px 1px rgba(255,255,255,.6);',
+    'animation:ny-decor-pulse 4.6s cubic-bezier(0.32,0.72,0,1) infinite}',
+    '@keyframes ny-decor-pulse{0%,100%{opacity:.42}50%{opacity:1}}',
+    // фонарики
+    '.ny-decor-lantern{position:absolute;top:0;width:30px;transform-origin:top center;animation:ny-decor-sway 7.2s cubic-bezier(0.32,0.72,0,1) infinite}',
+    '.ny-decor-lantern-line{position:absolute;left:14px;top:0;width:1px;height:var(--len,80px);background:rgba(232,194,104,.5)}',
+    '.ny-decor-lantern-halo{position:absolute;left:-16px;top:calc(var(--len,80px) - 14px);width:58px;height:58px;border-radius:50%;',
+    'background:radial-gradient(circle,rgba(255,190,110,.32),transparent 70%);animation:ny-decor-pulse 5.8s cubic-bezier(0.32,0.72,0,1) infinite}',
+    '.ny-decor-lantern-body{position:absolute;left:2px;top:var(--len,80px);line-height:0}',
+    '.ny-decor-lantern-body svg{filter:drop-shadow(0 6px 16px rgba(255,170,80,.35))}',
+    '@keyframes ny-decor-sway{0%,100%{transform:rotate(-3.2deg)}50%{transform:rotate(3.2deg)}}',
+    // спящий котик
+    '.ny-decor-cat{position:absolute;left:22px;bottom:14px;width:132px;height:92px;animation:ny-decor-breathe 4.6s cubic-bezier(0.32,0.72,0,1) infinite}',
     '.ny-decor-cat-still{animation:none}',
-    '.ny-decor-cat-glow{position:absolute;left:-16px;top:-12px;width:86px;height:86px;border-radius:50%;',
-    'background:radial-gradient(circle,rgba(255,180,80,.32),transparent 70%)}',
-    '.ny-decor-cat-face{position:relative}',
-    '.ny-decor-cat-z{position:absolute;left:38px;top:-12px;font-size:20px;animation:ny-decor-zz 2.8s ease-out infinite}',
-    '@keyframes ny-decor-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}',
-    '@keyframes ny-decor-zz{0%{opacity:0;transform:translateY(4px) scale(.7)}25%{opacity:1}100%{opacity:0;transform:translateY(-26px) scale(1.15)}}',
-    '.ny-decor-actor{position:absolute;font-size:30px;line-height:1;white-space:nowrap;will-change:transform}',
+    '.ny-decor-cat-hearth{position:absolute;left:-30px;top:-24px;width:170px;height:150px;border-radius:50%;',
+    'background:radial-gradient(circle,rgba(255,180,90,.18),transparent 68%)}',
+    '.ny-decor-cat-svg{position:absolute;left:0;top:6px;width:120px;height:80px;',
+    'filter:drop-shadow(0 0 18px rgba(255,210,150,.28))}',
+    '.ny-decor-cat-zz i{position:absolute;left:96px;top:8px;font:italic 700 15px/1 Georgia,serif;color:rgba(255,228,190,.65);',
+    'animation:ny-decor-zz 3.2s cubic-bezier(0.32,0.72,0,1) infinite}',
+    '.ny-decor-cat-zz i:nth-child(2){left:110px;top:0;font-size:12px;animation-delay:1s}',
+    '.ny-decor-cat-zz i:nth-child(3){left:122px;top:-8px;font-size:10px;animation-delay:2s}',
+    '@keyframes ny-decor-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}',
+    '@keyframes ny-decor-zz{0%{opacity:0;transform:translateY(6px)}30%{opacity:.9}100%{opacity:0;transform:translateY(-24px)}}',
+    // персонажи-силуэты
+    '.ny-decor-actor{position:absolute;line-height:0;will-change:transform;color:rgba(240,228,206,.85);opacity:0}',
+    '.ny-decor-actor svg{filter:drop-shadow(0 0 16px rgba(255,210,150,.3))}',
+    '.ny-decor-actor--moroz{color:rgba(225,238,252,.85)}',
+    '.ny-decor-actor--bunny{color:rgba(242,216,190,.85)}',
+    '.ny-decor-stardust{position:absolute;width:3px;height:3px;border-radius:50%;pointer-events:none;',
+    'background:#ffe9bd;box-shadow:0 0 8px 2px rgba(255,220,150,.75)}',
     '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}}'
   ].join('');
 
@@ -1718,135 +1733,191 @@
     if (d.bunny) scheduleActor('bunny');
   }
 
-  /* — метель с порывами ветра — */
+  /* — метель: три слоя мягкого снега с порывами ветра — */
   function startBlizzard() {
     var cv = document.createElement('canvas');
     cv.className = 'ny-decor-snow';
     decorLayer.appendChild(cv);
     var ctx = cv.getContext('2d');
     if (!ctx) return;
-    var W = 0, H = 0, wind = 1, gustAt = 0;
-    var flakes = [];
+    var W = 0, H = 0;
+    var wind = 0.8, gust = 0, gustAt = 0;
+
+    function makeSprite(r, a) {
+      var d = Math.ceil(r * 4.2);
+      var s = document.createElement('canvas');
+      s.width = s.height = d;
+      var sc = s.getContext('2d');
+      var g = sc.createRadialGradient(d / 2, d / 2, 0, d / 2, d / 2, d / 2);
+      g.addColorStop(0, 'rgba(255,255,255,' + a + ')');
+      g.addColorStop(0.4, 'rgba(235,244,255,' + a * 0.5 + ')');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      sc.fillStyle = g;
+      sc.fillRect(0, 0, d, d);
+      return s;
+    }
+
+    var layers = [
+      { sprite: makeSprite(1.6, 0.34), n: 46, speed: 0.55, sway: 0.5 },
+      { sprite: makeSprite(3.1, 0.5), n: 34, speed: 1.05, sway: 0.9 },
+      { sprite: makeSprite(5.4, 0.62), n: 16, speed: 1.8, sway: 1.5 }
+    ];
+
     function resize() {
       W = cv.width = window.innerWidth;
       H = cv.height = window.innerHeight;
     }
     resize();
     window.addEventListener('resize', resize);
-    var count = Math.min(90, Math.round(window.innerWidth / 12));
-    for (var i = 0; i < count; i++) {
-      flakes.push({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        r: 1.2 + Math.random() * 3.2,
-        s: 0.6 + Math.random() * 1.9,
-        d: Math.random() * Math.PI * 2
-      });
+
+    for (var l = 0; l < layers.length; l++) {
+      var flakes = [];
+      for (var i = 0; i < layers[l].n; i++) {
+        flakes.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          d: Math.random() * Math.PI * 2,
+          s: layers[l].speed * (0.75 + Math.random() * 0.5)
+        });
+      }
+      layers[l].flakes = flakes;
     }
+
     (function tick(t) {
       requestAnimationFrame(tick);
       if (document.hidden) return;
-      // ветер дует волнами, с порывами
-      wind = 1.1 + Math.sin(t / 4200) * 1.4;
-      if (t - gustAt > 7000 + Math.random() * 6000) {
+      wind = 0.9 + Math.sin(t / 5200) * 1.15;
+      if (t - gustAt > 9000 + Math.random() * 7000) {
         gustAt = t;
-        wind += 2.6 * Math.random();
+        gust = 2.2 + Math.random() * 2.4;
       }
+      gust *= 0.985;
       ctx.clearRect(0, 0, W, H);
-      for (var i = 0; i < flakes.length; i++) {
-        var f = flakes[i];
-        f.d += 0.012;
-        f.y += f.s * 1.7;
-        f.x += wind * f.s + Math.sin(f.d) * 0.8;
-        if (f.y > H + 6) { f.y = -6; f.x = Math.random() * W; }
-        if (f.x > W + 8) f.x = -8;
-        else if (f.x < -8) f.x = W + 8;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,255,255,' + (0.32 + f.r * 0.13).toFixed(2) + ')';
-        ctx.fill();
+      for (var l = 0; l < layers.length; l++) {
+        var L = layers[l];
+        var sp = L.sprite;
+        for (var i = 0; i < L.flakes.length; i++) {
+          var f = L.flakes[i];
+          f.d += 0.008 * L.sway;
+          f.y += f.s * 1.35;
+          f.x += (wind * f.s + gust * f.s * 0.6 + Math.sin(f.d) * L.sway * 0.7);
+          if (f.y > H + 12) { f.y = -12; f.x = Math.random() * W; }
+          if (f.x > W + 14) f.x = -14;
+          else if (f.x < -14) f.x = W + 14;
+          ctx.drawImage(sp, f.x - sp.width / 2, f.y - sp.height / 2);
+        }
       }
     })(0);
   }
 
-  /* — позёмка внизу страницы — */
+  /* — позёмка: мягкие сугробы и низинная дымка — */
   function startDrift() {
-    var bank = document.createElement('div');
-    bank.className = 'ny-decor-bank';
-    decorLayer.appendChild(bank);
+    var banks = document.createElement('div');
+    banks.className = 'ny-decor-banks';
+    banks.innerHTML =
+      '<svg viewBox="0 0 1440 130" preserveAspectRatio="none">' +
+      '<path d="M0 62 C 200 26 380 92 600 64 C 820 36 1020 92 1230 58 C 1330 42 1400 62 1440 54 L1440 130 L0 130 Z" fill="rgba(190,215,245,.13)"/>' +
+      '<path d="M0 88 C 240 58 430 110 680 86 C 930 62 1130 108 1440 80 L1440 130 L0 130 Z" fill="rgba(225,238,252,.20)"/>' +
+      '<path d="M0 106 C 280 88 540 118 820 102 C 1100 86 1290 112 1440 98 L1440 130 L0 130 Z" fill="rgba(255,255,255,.34)"/>' +
+      '</svg>';
+    decorLayer.appendChild(banks);
+
     var cv = document.createElement('canvas');
     cv.className = 'ny-decor-drift';
     decorLayer.appendChild(cv);
     var ctx = cv.getContext('2d');
     if (!ctx) return;
-    var W = 0;
-    var H = 110;
-    var streaks = [];
+    var W = 0, H = 120;
     function resize() {
       W = cv.width = window.innerWidth;
       cv.height = H;
     }
     resize();
     window.addEventListener('resize', resize);
-    for (var i = 0; i < 42; i++) {
-      streaks.push({
+
+    var wisps = [];
+    for (var i = 0; i < 7; i++) {
+      var r = 60 + Math.random() * 120;
+      wisps.push({
+        sprite: (function (r) {
+          var d = Math.ceil(r * 2.2);
+          var s = document.createElement('canvas');
+          s.width = d; s.height = Math.ceil(d * 0.4);
+          var sc = s.getContext('2d');
+          var g = sc.createRadialGradient(s.width / 2, s.height / 2, 0, s.width / 2, s.height / 2, s.width / 2);
+          g.addColorStop(0, 'rgba(255,255,255,.16)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          sc.fillStyle = g;
+          sc.fillRect(0, 0, s.width, s.height);
+          return s;
+        })(r),
         x: Math.random() * W,
-        y: 8 + Math.random() * (H - 16),
-        len: 10 + Math.random() * 30,
-        s: 1.6 + Math.random() * 3.4,
-        a: 0.18 + Math.random() * 0.45
+        y: 26 + Math.random() * (H - 40),
+        s: 0.35 + Math.random() * 0.8,
+        ph: Math.random() * Math.PI * 2
       });
     }
     (function tick(t) {
       requestAnimationFrame(tick);
       if (document.hidden) return;
       ctx.clearRect(0, 0, W, H);
-      var gust = 1.6 + Math.sin(t / 3200) * 1.1;
-      for (var i = 0; i < streaks.length; i++) {
-        var s = streaks[i];
-        s.x += s.s * gust;
-        if (s.x > W + s.len) { s.x = -s.len; s.y = 8 + Math.random() * (H - 16); }
-        ctx.strokeStyle = 'rgba(255,255,255,' + s.a.toFixed(2) + ')';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(s.x + s.len, s.y);
-        ctx.stroke();
+      for (var i = 0; i < wisps.length; i++) {
+        var w = wisps[i];
+        w.x += w.s * (1 + Math.sin(t / 6000 + w.ph) * 0.7);
+        if (w.x > W + w.sprite.width) w.x = -w.sprite.width;
+        ctx.globalAlpha = 0.55 + Math.sin(t / 3400 + w.ph) * 0.25;
+        ctx.drawImage(w.sprite, w.x, w.y);
       }
+      ctx.globalAlpha = 1;
     })(0);
   }
 
-  /* — гирлянда с мигающими лампочками — */
+  /* — гирлянда: золотые дуги и тёплые лампы с мягким дыханием — */
   function buildGarland(animate) {
     var g = document.createElement('div');
     g.className = 'ny-decor-garland';
-    var colors = ['#e53935', '#ffd54f', '#66bb6a', '#42a5f5', '#ff8a65', '#fff'];
-    for (var i = 0; i < 26; i++) {
+    var swags = 'M0 22 C 120 62 240 62 360 22 C 480 62 600 62 720 22 C 840 62 960 62 1080 22 C 1200 62 1320 62 1440 22';
+    var svg = '<svg class="ny-decor-garland-cord" viewBox="0 0 1440 80" preserveAspectRatio="none">' +
+      '<path d="' + swags + '" fill="none" stroke="rgba(232,194,104,.55)" stroke-width="1.6"/></svg>';
+    g.innerHTML = svg;
+    var bulbs = document.createElement('div');
+    bulbs.className = 'ny-decor-garland-bulbs';
+    // положения ламп по дугам (параметрически)
+    var colors = ['#e8c268', '#f6ead2', '#bcd9f2', '#e2a294', '#e8c268', '#f6ead2'];
+    for (var i = 0; i < 24; i++) {
+      var t = (i + 0.5) / 24;
+      var x = t * 100;
+      var phase = (t * 4) % 1;
+      var y = 22 + Math.sin(phase * Math.PI) * 34;
       var b = document.createElement('i');
-      var t = i / 25;
-      b.style.left = (t * 100) + '%';
-      b.style.top = (12 + Math.sin(t * Math.PI * 3.1) * 22) + 'px';
+      b.style.left = x + '%';
+      b.style.top = y + 'px';
       b.style.background = colors[i % colors.length];
-      if (animate) {
-        b.style.animationDelay = (i * 0.17) + 's';
-      } else {
-        b.style.opacity = '0.85';
-      }
-      g.appendChild(b);
+      if (animate) b.style.animationDelay = ((i % 7) * 0.65) + 's';
+      else b.style.opacity = '.8';
+      bulbs.appendChild(b);
     }
+    g.appendChild(bulbs);
     decorLayer.appendChild(g);
   }
 
-  /* — свисающие фонарики по бокам — */
+  /* — фонарики: стеклянные, тёплые, с маятниковым раскачиванием — */
   function buildLanterns(animate) {
     var conf = [
-      { side: 'l', x: 14, len: 74 },
-      { side: 'l', x: 52, len: 132 },
-      { side: 'l', x: 92, len: 96 },
-      { side: 'r', x: 14, len: 110 },
-      { side: 'r', x: 52, len: 68 },
-      { side: 'r', x: 92, len: 126 }
+      { side: 'l', x: 18, len: 78 },
+      { side: 'l', x: 64, len: 138 },
+      { side: 'r', x: 22, len: 116 },
+      { side: 'r', x: 70, len: 84 }
     ];
+    var svg = '<svg width="26" height="42" viewBox="0 0 26 42" fill="none">' +
+      '<path d="M13 0 V9" stroke="rgba(232,194,104,.6)" stroke-width="1.2"/>' +
+      '<path d="M13 9 l-6 3.6 h12 z" fill="#caa25a"/>' +
+      '<rect x="5.5" y="13" width="15" height="21" rx="7.5" fill="url(#lampG)"/>' +
+      '<ellipse cx="13" cy="24" rx="3.4" ry="5" fill="#ffdf9e" opacity=".95"/>' +
+      '<path d="M7 34.5 h12 l-1.6 3.4 h-8.8 z" fill="#b8904c"/>' +
+      '<defs><radialGradient id="lampG" cx="35%" cy="28%" r="80%">' +
+      '<stop offset="0%" stop-color="#ffe7b4"/><stop offset="55%" stop-color="#e9a44f"/>' +
+      '<stop offset="100%" stop-color="#a76a2c"/></radialGradient></defs></svg>';
     for (var i = 0; i < conf.length; i++) {
       var c = conf[i];
       var el = document.createElement('div');
@@ -1854,92 +1925,141 @@
       el.style.setProperty('--len', c.len + 'px');
       if (c.side === 'l') el.style.left = c.x + 'px';
       else el.style.right = c.x + 'px';
-      if (animate) el.style.animationDelay = (i * 0.9) + 's';
+      if (animate) el.style.animationDelay = (i * 1.35) + 's';
       else el.style.animation = 'none';
-      el.innerHTML = '<span class="ny-decor-lantern-line"></span><span class="ny-decor-lantern-lamp"></span>';
+      el.innerHTML = '<span class="ny-decor-lantern-line"></span>' +
+        '<span class="ny-decor-lantern-halo"></span>' +
+        '<span class="ny-decor-lantern-body">' + svg + '</span>';
       decorLayer.appendChild(el);
     }
   }
 
-  /* — спящий котик в углу — */
+  /* — спящий котик у тёплого очага — */
   function buildCat(animate) {
     var c = document.createElement('div');
     c.className = 'ny-decor-cat' + (animate ? '' : ' ny-decor-still');
-    c.innerHTML = '<span class="ny-decor-cat-glow"></span><span class="ny-decor-cat-face">🐱</span><span class="ny-decor-cat-z">💤</span>';
+    c.innerHTML =
+      '<span class="ny-decor-cat-hearth"></span>' +
+      '<svg class="ny-decor-cat-svg" viewBox="0 0 120 80" fill="none">' +
+      '<path d="M22 62 C 10 58 8 42 20 32 C 33 20 62 18 80 28 C 96 37 98 54 86 62 C 72 71 38 71 22 62 Z" fill="rgba(240,220,190,.82)"/>' +
+      '<path d="M78 30 C 82 18 90 12 98 12 C 96 20 94 28 88 34" fill="rgba(240,220,190,.82)"/>' +
+      '<path d="M92 14 l4 -8 3 8 z" fill="rgba(240,220,190,.82)"/>' +
+      '<path d="M84 16 l2 -9 5 7 z" fill="rgba(240,220,190,.82)"/>' +
+      '<path d="M22 62 C 10 66 6 74 12 78 C 26 74 44 72 58 72" stroke="rgba(240,220,190,.72)" stroke-width="5" stroke-linecap="round"/>' +
+      '<circle cx="93" cy="26" r="1.7" fill="rgba(80,50,30,.75)"/>' +
+      '</svg>' +
+      (animate ? '<span class="ny-decor-cat-zz"><i>z</i><i>z</i><i>z</i></span>' : '');
     decorLayer.appendChild(c);
   }
 
-  /* — сани с оленями / Дед Мороз / зайчик — */
+  /* — персонажи-силуэты: сани с оленями, Дед Мороз, лисёнок — */
   function scheduleActor(kind) {
     var first = kind === 'sleigh'
-      ? 8000 + Math.random() * 14000
-      : 25000 + Math.random() * 45000;
-    var gap = kind === 'sleigh' ? 75000 + Math.random() * 50000 : 130000 + Math.random() * 90000;
+      ? 10000 + Math.random() * 16000
+      : 35000 + Math.random() * 55000;
+    var gap = kind === 'sleigh' ? 85000 + Math.random() * 55000 : 150000 + Math.random() * 100000;
     setTimeout(function run() {
       if (!document.hidden && !gameFrozen) spawnActor(kind);
       setTimeout(run, gap);
     }, first);
   }
 
+  function actorSVG(kind) {
+    if (kind === 'sleigh') {
+      return '<svg width="190" height="86" viewBox="0 0 190 86" fill="none">' +
+        // олень
+        '<path d="M126 52 C 132 38 152 34 164 40 L172 34 L176 40 L170 46 C 174 58 164 68 150 68 L136 68 C 128 64 122 58 126 52 Z" fill="currentColor"/>' +
+        '<path d="M168 38 l-4 -12 M172 36 l4 -12 M164 26 l-6 -2 M176 26 l6 -2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M134 66 l-4 12 M146 68 l2 12 M156 66 l6 10" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' +
+        // сани
+        '<path d="M28 58 C 32 40 56 34 74 40 L82 46 L78 54 C 60 60 40 62 30 60 Z" fill="currentColor"/>' +
+        '<path d="M22 64 C 44 72 78 70 92 56" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M46 38 L58 26 L72 30 L66 40 Z" fill="currentColor" opacity=".85"/>' +
+        '<path d="M78 48 C 96 44 112 42 126 46" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+        '</svg>';
+    }
+    if (kind === 'moroz') {
+      return '<svg width="64" height="96" viewBox="0 0 64 96" fill="none">' +
+        '<path d="M20 92 L26 40 C 26 26 36 18 44 24 C 52 30 50 42 46 52 L54 92 Z" fill="currentColor"/>' +
+        '<circle cx="38" cy="16" r="10" fill="currentColor"/>' +
+        '<path d="M30 20 C 28 30 32 38 40 38 C 46 38 48 32 46 26" fill="currentColor" opacity=".75"/>' +
+        '<path d="M22 44 L10 34" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M6 28 C 12 22 22 22 24 30 C 18 34 10 34 6 28 Z" fill="currentColor"/>' +
+        '<path d="M46 40 L58 28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+        '</svg>';
+    }
+    // лисёнок с конфеткой
+    return '<svg width="110" height="72" viewBox="0 0 110 72" fill="none">' +
+      '<path d="M18 52 C 24 34 44 26 62 30 C 66 20 72 16 78 18 L76 28 C 84 32 88 42 84 52 L72 58 L58 62 L42 62 L32 56 Z" fill="currentColor"/>' +
+      '<path d="M20 50 C 6 46 2 30 14 22 C 12 34 18 42 30 44" fill="currentColor"/>' +
+      '<path d="M62 30 l2 -12 7 10 z M74 26 l7 -10 2 12 z" fill="currentColor"/>' +
+      '<circle cx="82" cy="34" r="1.8" fill="rgba(60,30,10,.8)"/>' +
+      '<rect x="86" y="38" width="14" height="8" rx="4" fill="#e8c268" opacity=".9"/>' +
+      '</svg>';
+  }
+
   function spawnActor(kind) {
     var el = document.createElement('div');
-    el.className = 'ny-decor-actor';
+    el.className = 'ny-decor-actor ny-decor-actor--' + kind;
+    el.innerHTML = actorSVG(kind);
     var W = window.innerWidth;
     var dir = Math.random() < 0.5 ? 1 : -1;
-    var from = dir > 0 ? -420 : W + 420;
-    var to = dir > 0 ? W + 420 : -420;
+    var from = dir > 0 ? -260 : W + 260;
+    var to = dir > 0 ? W + 260 : -260;
+    var flip = dir > 0 ? 1 : -1;
 
     if (kind === 'sleigh') {
-      el.textContent = '🦌 ✨ 🦌 ✨ 🛷 🎅';
-      el.style.top = (56 + Math.random() * 130) + 'px';
+      el.style.top = (48 + Math.random() * 120) + 'px';
       decorLayer.appendChild(el);
+      stardustTrail(el, 15000);
       el.animate(
         [
-          { transform: 'translateX(' + from + 'px) translateY(0)', opacity: 0 },
-          { transform: 'translateX(' + (from * 0.55) + 'px) translateY(-12px)', opacity: 1, offset: 0.14 },
-          { transform: 'translateX(' + (W * 0.5) + 'px) translateY(12px)', opacity: 1, offset: 0.52 },
-          { transform: 'translateX(' + (to * 0.55) + 'px) translateY(-8px)', opacity: 1, offset: 0.86 },
-          { transform: 'translateX(' + to + 'px) translateY(0)', opacity: 0 }
+          { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + flip + ')', opacity: 0 },
+          { transform: 'translateX(' + (from * 0.55) + 'px) translateY(-14px) scaleX(' + flip + ')', opacity: 0.85, offset: 0.14 },
+          { transform: 'translateX(' + (W * 0.5) + 'px) translateY(10px) scaleX(' + flip + ')', opacity: 0.85, offset: 0.52 },
+          { transform: 'translateX(' + (to * 0.55) + 'px) translateY(-10px) scaleX(' + flip + ')', opacity: 0.85, offset: 0.86 },
+          { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + flip + ')', opacity: 0 }
         ],
-        { duration: 15000, easing: 'linear' }
+        { duration: 15000, easing: 'cubic-bezier(0.32,0.72,0,1)' }
       ).onfinish = function () { el.remove(); };
       return;
     }
 
-    if (kind === 'moroz') {
-      el.textContent = '🎅🎁';
-      el.style.bottom = '16px';
-      decorLayer.appendChild(el);
-      el.animate(
-        [
-          { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 },
-          { transform: 'translateX(' + (from * 0.6) + 'px) translateY(-5px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.1 },
-          { transform: 'translateX(' + (W * 0.35) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.35 },
-          { transform: 'translateX(' + (W * 0.65) + 'px) translateY(-5px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.62 },
-          { transform: 'translateX(' + (to * 0.6) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.9 },
-          { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 }
-        ],
-        { duration: 19000, easing: 'linear' }
-      ).onfinish = function () { el.remove(); };
-      return;
-    }
-
-    // зайчик с конфеткой — прыжками
-    el.textContent = '🐰🍬';
-    el.style.bottom = '22px';
+    el.style.bottom = '10px';
     decorLayer.appendChild(el);
+    var dur = kind === 'moroz' ? 21000 : 11000;
     el.animate(
       [
-        { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 },
-        { transform: 'translateX(' + (from * 0.65) + 'px) translateY(-30px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.12 },
-        { transform: 'translateX(' + (W * 0.32) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.32 },
-        { transform: 'translateX(' + (W * 0.5) + 'px) translateY(-26px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.5 },
-        { transform: 'translateX(' + (W * 0.72) + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.7 },
-        { transform: 'translateX(' + (to * 0.65) + 'px) translateY(-18px) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 1, offset: 0.9 },
-        { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + (dir > 0 ? 1 : -1) + ')', opacity: 0 }
+        { transform: 'translateX(' + from + 'px) translateY(0) scaleX(' + flip + ')', opacity: 0 },
+        { transform: 'translateX(' + (from * 0.6) + 'px) translateY(-4px) scaleX(' + flip + ')', opacity: 0.85, offset: 0.1 },
+        { transform: 'translateX(' + (W * 0.5) + 'px) translateY(0) scaleX(' + flip + ')', opacity: 0.85, offset: 0.5 },
+        { transform: 'translateX(' + (to * 0.6) + 'px) translateY(-4px) scaleX(' + flip + ')', opacity: 0.85, offset: 0.9 },
+        { transform: 'translateX(' + to + 'px) translateY(0) scaleX(' + flip + ')', opacity: 0 }
       ],
-      { duration: 10000, easing: 'linear' }
+      { duration: dur, easing: 'cubic-bezier(0.32,0.72,0,1)' }
     ).onfinish = function () { el.remove(); };
+  }
+
+  // мерцающая пыль за санями
+  function stardustTrail(el, dur) {
+    if (!fixedLayer && !decorLayer) return;
+    var host = decorLayer;
+    var t0 = performance.now();
+    (function push(now) {
+      if (now - t0 > dur || !el.isConnected) return;
+      var r = el.getBoundingClientRect();
+      var d = document.createElement('span');
+      d.className = 'ny-decor-stardust';
+      d.style.left = (r.left + Math.random() * r.width * 0.7) + 'px';
+      d.style.top = (r.top + Math.random() * r.height * 0.8) + 'px';
+      host.appendChild(d);
+      d.animate(
+        [{ transform: 'translate(0,0) scale(1)', opacity: 0.85 },
+        { transform: 'translate(' + (Math.random() * 26 - 13) + 'px,' + (16 + Math.random() * 26) + 'px) scale(.2)', opacity: 0 }],
+        { duration: 1200 + Math.random() * 900, easing: 'cubic-bezier(0.32,0.72,0,1)' }
+      ).onfinish = function () { d.remove(); };
+      setTimeout(function () { push(performance.now()); }, 130);
+    })(t0);
   }
 
   /* ---------------- синхронизация с CRM: расписание, раунды, перепрохождение ---------------- */
