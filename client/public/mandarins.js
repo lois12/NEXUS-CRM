@@ -81,6 +81,12 @@
 
   var cfg = loadConfig();
 
+  // каталог, где лежит mandarins.js (там же — картинка мешка)
+  var SCRIPT_BASE = (function () {
+    var src = (document.currentScript && document.currentScript.src) || '';
+    return src ? src.replace(/[^/]*$/, '') : String(cfg.apiBase || '').replace(/\/+$/, '') + '/';
+  })();
+
   function loadCaught() {
     var set = {};
     try {
@@ -395,8 +401,9 @@
     '.ny2027-counter:hover{transform:translateY(-2px)}',
     '.ny2027-bump{animation:ny2027-bump .38s ease}',
     '@keyframes ny2027-bump{0%{transform:scale(1)}40%{transform:scale(1.1)}100%{transform:scale(1)}}',
-    '.ny2027-bag{width:42px;height:48px;flex:0 0 auto;filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}',
+    '.ny2027-bag{width:48px;height:44px;flex:0 0 auto;filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}',
     '.ny2027-bag svg{width:100%;height:100%;display:block}',
+    '.ny2027-bag-img{width:100%;height:100%;object-fit:contain;display:block}',
     '.ny2027-bag-full{animation:ny2027-bagglow .9s ease}',
     '@keyframes ny2027-bagglow{0%,100%{filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}45%{filter:drop-shadow(0 0 14px rgba(255,200,80,.95))}}',
     '.ny2027-roll{overflow:hidden;display:inline-block;vertical-align:middle;height:24px}',
@@ -875,6 +882,16 @@
       '<div class="ny2027-bag">' + bagSVG() + '</div>' +
       '<div class="ny2027-roll"><span class="ny2027-count">' + caughtCount + '</span></div>';
     rowEl.appendChild(counterEl);
+    // картинка мешка с мандаринами (рядом с mandarins.js); если не загрузится — останется SVG
+    (function () {
+      var bagBox = counterEl.querySelector('.ny2027-bag');
+      var img = new Image();
+      img.className = 'ny2027-bag-img';
+      img.alt = '';
+      img.onload = function () { bagBox.innerHTML = ''; bagBox.appendChild(img); };
+      img.onerror = function () { /* остаётся нарисованный мешок */ };
+      img.src = SCRIPT_BASE + 'mandarins-bag.png';
+    })();
     // клик по мешку — лёгкая тряска, без подсказок
     counterEl.addEventListener('click', shakeCounter);
     updateCounter(false);

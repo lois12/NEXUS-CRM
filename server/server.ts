@@ -54,20 +54,40 @@ const PORT: number = Number(process.env.PORT) || 8080;
 
 // Middleware
 // CORS: ALLOWED_ORIGIN — разрешённые домены (можно несколько через запятую).
-// /api/ny2027/* — публичный конкурсный API: игра встраивается на сторонние сайты
-// (Тильда) через <script src>, поэтому этим путям разрешены любые origin.
+// Игровой контент (/mandarins.js, картинки, /api/ny2027/*) публичный: он
+// встраивается на сторонние сайты (Тильда), поэтому доступен с любых origin —
+// иначе Chrome блокирует загрузку (ORB) и приватные запросы формы.
 const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
 
+const isPublicGameAsset = (p: string): boolean =>
+  p === '/mandarins.js' ||
+  p === '/mandarins-bag.png' ||
+  p === '/ny2027-pages.json' ||
+  p.startsWith('/api/ny2027/');
+
+app.use((req, res, next) => {
+  if (isPublicGameAsset(req.path || '')) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  next();
+});
+
 app.use(cors((req, callback) => {
   const origin = req.headers.origin;
-  const isPublicContest = (req.path || '').startsWith('/api/ny2027/');
-  const allowed = !origin
-    || isPublicContest
-    || allowedOrigins.length === 0
-    || allowedOrigins.includes(origin);
+  const path = req.path || '';
+  if (isPublicGameAsset(path)) {
+    callback(null, {
+      origin: '*',
+      credentials: false,
+      methods: ['GET', 'HEAD', 'POST', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    });
+    return;
+  }
+  const allowed = !origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin);
   callback(null, {
     origin: allowed ? (origin || true) : false,
     credentials: true,
