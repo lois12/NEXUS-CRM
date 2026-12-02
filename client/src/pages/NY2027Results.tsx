@@ -161,7 +161,8 @@ export default function NY2027Results() {
 
       {/* Leaderboard */}
       <div className="glass rounded-xl overflow-hidden">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px]">
           <thead>
             <tr className="font-mono text-xs text-gray-400 border-b border-white/10">
               <th className="text-left px-4 py-3 w-16">МЕСТО</th>
@@ -225,7 +226,8 @@ export default function NY2027Results() {
               </motion.tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );

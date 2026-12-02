@@ -117,7 +117,8 @@ app.use(express.static(CLIENT_DIST, {
   etag: true,
   index: 'index.html',
   setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.html')) {
+    // HTML и игровой скрипт — всегда свежие (мандарины обновляются сразу после деплоя)
+    if (filePath.endsWith('.html') || filePath.endsWith('mandarins.js')) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     }
   },
