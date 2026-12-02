@@ -44,6 +44,7 @@ import qrAuthRoutes from './routes/qrAuth';
 import pushRoutes from './routes/push';
 import { publicRegRouter, registrationAuthRouter } from './routes/registrations';
 import { publicWidgetRouter, widgetAuthRouter } from './routes/widgets';
+import ny2027Routes, { publicRouter as publicNy2027Router } from './routes/ny2027';
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { errorHandler } from './middleware/errorHandler';
@@ -52,9 +53,25 @@ const app = express();
 const PORT: number = Number(process.env.PORT) || 8080;
 
 // Middleware
-app.use(cors({
-  origin: process.env.ALLOWED_ORIGIN || true,
-  credentials: true,
+// CORS: ALLOWED_ORIGIN — разрешённые домены (можно несколько через запятую).
+// /api/ny2027/* — публичный конкурсный API: игра встраивается на сторонние сайты
+// (Тильда) через <script src>, поэтому этим путям разрешены любые origin.
+const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(cors((req, callback) => {
+  const origin = req.headers.origin;
+  const isPublicContest = (req.path || '').startsWith('/api/ny2027/');
+  const allowed = !origin
+    || isPublicContest
+    || allowedOrigins.length === 0
+    || allowedOrigins.includes(origin);
+  callback(null, {
+    origin: allowed ? (origin || true) : false,
+    credentials: true,
+  });
 }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
@@ -147,6 +164,8 @@ app.use('/api/links', linksRoutes);
 app.use('/api/collage', collageRoutes);
 app.use('/api', publicSurveyRouter);
 app.use('/api/surveys', surveyRoutes);
+app.use('/api/ny2027', ny2027Routes);
+app.use('/api', publicNy2027Router);
 
 // Public short-link redirect (no auth — anyone with the link opens it)
 app.get('/s/:code', redirectLink);

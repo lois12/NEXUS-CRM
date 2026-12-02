@@ -37,11 +37,14 @@
     emoji: null,            // напр. '🍊' — заменяет нарисованный мандарин
     showCounter: true,
     allowReset: true,
-    pageMap: null           // { '/snow': 2, '/gifts': 3 } — авто-определение страницы по URL
+    pageMap: null,          // { '/snow': 2, '/gifts': 3 } — авто-определение страницы по URL
+    apiBase: 'https://nexus-liberty.online', // сервер NEXUS CRM для отправки результатов
+    showForm: true          // форма «Имя + Телефон» рядом с мешком
   };
 
   var KEY_CONFIG = 'ny2027.config';
   var KEY_CAUGHT = 'ny2027.caught';
+  var KEY_SUBMITTED = 'ny2027.submitted';   // одна попытка: блокировка после отправки
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // вечером и ночью мандарины светятся, как гирлянда
@@ -390,6 +393,22 @@
     '@keyframes ny2027-bagglow{0%,100%{filter:drop-shadow(0 3px 5px rgba(0,0,0,.28))}45%{filter:drop-shadow(0 0 14px rgba(255,200,80,.95))}}',
     '.ny2027-roll{overflow:hidden;display:inline-block;vertical-align:middle;height:24px}',
     '.ny2027-count{display:inline-block;font-size:21px;line-height:24px;font-variant-numeric:tabular-nums}',
+    // форма результата (Имя + Телефон) рядом с мешком
+    '.ny2027-form{position:fixed;right:16px;bottom:96px;z-index:2147483642;width:min(262px,calc(100vw - 32px));',
+    'padding:12px 14px 13px;border-radius:16px;background:rgba(28,12,12,.96);color:#fff;',
+    'font:500 13px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
+    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto;display:flex;flex-direction:column;gap:8px}',
+    '.ny2027-form-title{font:700 13.5px/1.3 inherit;opacity:.95}',
+    '.ny2027-form-title b{color:#ffd97a}',
+    '.ny2027-input{width:100%;padding:9px 11px;border:1px solid rgba(255,255,255,.16);border-radius:10px;',
+    'background:rgba(255,255,255,.08);color:#fff;font:500 13.5px/1.2 inherit;outline:none;box-sizing:border-box}',
+    '.ny2027-input::placeholder{color:rgba(255,255,255,.45)}',
+    '.ny2027-input:focus{border-color:rgba(255,213,79,.7);background:rgba(255,255,255,.12)}',
+    '.ny2027-form button{width:100%;padding:10px 12px;border:0;border-radius:10px;font:700 13px/1 inherit;cursor:pointer}',
+    '.ny2027-form button:disabled{opacity:.55;cursor:default}',
+    '.ny2027-form-msg{min-height:14px;font-size:11.5px;font-weight:600;color:#ffd97a}',
+    '.ny2027-form-msg.err{color:#ff8a80}',
+    '.ny2027-form-done{text-align:center;padding:6px 0 2px;font:700 13.5px/1.4 inherit;color:#9ee493}',
     // панель
     '.ny2027-panel{position:fixed;right:16px;bottom:96px;z-index:2147483641;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
     'background:rgba(28,12,12,.96);color:#fff;font:500 13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
@@ -417,6 +436,7 @@
   var fixedLayer = null;   // fixed-слой (падающие, частицы, +1)
   var counterEl = null;
   var panelEl = null;
+  var formEl = null;
   var scrollable = 1;
 
   function measure() {
@@ -831,7 +851,11 @@
       '<div class="ny2027-roll"><span class="ny2027-count">' + caughtCount + '</span></div>';
     document.body.appendChild(counterEl);
     counterEl.addEventListener('click', function () {
-      if (panelEl) panelEl.classList.toggle('open');
+      if (!panelEl) return;
+      var open = panelEl.classList.toggle('open');
+      if (open && formEl) {
+        panelEl.style.bottom = (96 + formEl.offsetHeight + 10) + 'px';
+      }
     });
 
     panelEl = document.createElement('div');
@@ -896,11 +920,98 @@
     }
     var ps = panelEl && panelEl.querySelector('.ny2027-panel-score');
     if (ps) ps.textContent = String(caughtCount);
+    var fs = formEl && formEl.querySelector('.ny2027-form-score');
+    if (fs) fs.textContent = caughtCount + ' 🍊';
     if (bump) {
       counterEl.classList.remove('ny2027-bump');
       void counterEl.offsetWidth;
       counterEl.classList.add('ny2027-bump');
     }
+  }
+
+  /* ---------------- форма результата (Имя + Телефон) ---------------- */
+
+  function loadSubmitted() {
+    try {
+      var raw = localStorage.getItem(KEY_SUBMITTED);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function buildForm() {
+    if (!cfg.showForm) return;
+    formEl = document.createElement('div');
+    formEl.className = 'ny2027-form';
+    if (loadSubmitted()) {
+      // одна попытка: результат уже записан с этого устройства
+      formEl.innerHTML = '<div class="ny2027-form-done">✓ Результат записан</div>';
+    } else {
+      formEl.innerHTML =
+        '<div class="ny2027-form-title">Записать результат: <b class="ny2027-form-score">' + caughtCount + ' 🍊</b></div>' +
+        '<input class="ny2027-input ny2027-name" type="text" placeholder="Имя" maxlength="60" autocomplete="name">' +
+        '<input class="ny2027-input ny2027-phone" type="tel" placeholder="Телефон" maxlength="20" autocomplete="tel">' +
+        '<button type="button" class="ny2027-btn-gold ny2027-submit">Записать</button>' +
+        '<div class="ny2027-form-msg"></div>';
+      formEl.querySelector('.ny2027-submit').addEventListener('click', submitResult);
+    }
+    document.body.appendChild(formEl);
+  }
+
+  function submitResult() {
+    if (!formEl || loadSubmitted()) return;
+    var nameEl = formEl.querySelector('.ny2027-name');
+    var phoneEl = formEl.querySelector('.ny2027-phone');
+    var msg = formEl.querySelector('.ny2027-form-msg');
+    var btn = formEl.querySelector('.ny2027-submit');
+    var name = (nameEl.value || '').trim().slice(0, 60);
+    var phoneRaw = (phoneEl.value || '').trim();
+    var digits = phoneRaw.replace(/\D/g, '');
+    msg.className = 'ny2027-form-msg';
+    if (name.length < 2) {
+      msg.className = 'ny2027-form-msg err';
+      msg.textContent = 'Укажите имя';
+      return;
+    }
+    if (digits.length < 10 || digits.length > 15) {
+      msg.className = 'ny2027-form-msg err';
+      msg.textContent = 'Укажите телефон';
+      return;
+    }
+    btn.disabled = true;
+    msg.textContent = 'Отправляем…';
+    var base = String(cfg.apiBase || '').replace(/\/+$/, '');
+    fetch(base + '/api/ny2027/results', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, phone: digits, score: caughtCount })
+    })
+      .then(function (r) {
+        return r.json()
+          .catch(function () { return {}; })
+          .then(function (j) { return { ok: r.ok, j: j }; });
+      })
+      .then(function (res) {
+        if (res.ok && res.j && res.j.success) {
+          try {
+            localStorage.setItem(KEY_SUBMITTED, JSON.stringify({
+              name: name, phone: digits, score: caughtCount, at: new Date().toISOString()
+            }));
+          } catch (e) {}
+          formEl.innerHTML = '<div class="ny2027-form-done">✓ Результат записан</div>';
+          return;
+        }
+        var code = res.j && (res.j.code || res.j.errorCode);
+        var errMsg = (res.j && (res.j.error || res.j.message)) || 'Не удалось записать результат';
+        if (code === 'PHONE_EXISTS') errMsg = 'Этот телефон уже записан';
+        msg.className = 'ny2027-form-msg err';
+        msg.textContent = errMsg;
+        btn.disabled = false;
+      })
+      .catch(function () {
+        msg.className = 'ny2027-form-msg err';
+        msg.textContent = 'Нет связи с сервером — попробуйте позже';
+        btn.disabled = false;
+      });
   }
 
   /* ---------------- init ---------------- */
@@ -917,6 +1028,7 @@
       injectStyles();
       createLayers();
       buildCounter();
+      buildForm();
       initFalls();
       syncPlaced();
       startFalling();

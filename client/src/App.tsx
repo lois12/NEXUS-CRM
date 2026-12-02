@@ -62,6 +62,7 @@ const PublicSurveyStats = lazyPage(() => import('./pages/PublicSurveyStats'));
 const PublicPdRequest = lazyPage(() => import('./pages/PublicPdRequest'));
 const Quizzes = lazyPage(() => import('./pages/Quizzes'));
 const PublicQuiz = lazyPage(() => import('./pages/PublicQuiz'));
+const NY2027Results = lazyPage(() => import('./pages/NY2027Results'));
 
 function PageWrapper({ children }: { children: ReactNode }) {
   return <ErrorBoundary><Suspense fallback={<LoadingScreen />}>{children}</Suspense></ErrorBoundary>;
@@ -167,6 +168,7 @@ function AppRoutes() {
         <Route path="lists" element={<PageWrapper><Lists /></PageWrapper>} />
         <Route path="surveys" element={<PageWrapper><Surveys /></PageWrapper>} />
         <Route path="quizzes" element={<PageWrapper><Quizzes /></PageWrapper>} />
+        <Route path="ny2027" element={<PageWrapper><NY2027Results /></PageWrapper>} />
         <Route path="checkin-scanner" element={<PageWrapper><CheckinScanner /></PageWrapper>} />
         <Route path="registrations/:id/participants" element={<PageWrapper><ParticipantsList /></PageWrapper>} />
         <Route path="profile" element={<PageWrapper><Profile /></PageWrapper>} />

@@ -90,6 +90,7 @@ export const navGroups: NavGroup[] = [
       { to: '/registrations', label: 'Регистрация', roles: ALL },
       { to: '/quizzes', label: 'Квизы', roles: ['super_admin', 'руководитель', 'информационный', 'туризм', 'редактор', 'smm', 'документовед'] },
       { to: '/surveys', label: 'Опросы', roles: ALL },
+      { to: '/ny2027', label: 'NY2027 результаты', roles: ALL },
     ],
   },
   {

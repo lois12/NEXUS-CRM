@@ -191,6 +191,13 @@ export const quizzesApi = {
     api.delete(`/quizzes/${id}/results/${participantId}`).then((res) => res.data),
 };
 
+// NY2027 — результаты новогодней игры (приходят с сайтов, куда встроен скрипт)
+export const ny2027Api = {
+  getResults: (): Promise<ApiResponse<any[]>> => api.get('/ny2027/results').then((res) => res.data),
+  deleteResult: (id: string): Promise<ApiResponse<void>> =>
+    api.delete(`/ny2027/results/${id}`).then((res) => res.data),
+};
+
 // Materials API
 export const materialsApi = {
   getAll: (params?: { folder?: string; type?: string }): Promise<ApiResponse<Material[]>> =>
