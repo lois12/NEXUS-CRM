@@ -424,16 +424,6 @@
     '.ny2027-form-msg{min-height:14px;font-size:11.5px;font-weight:600;color:#ffd97a}',
     '.ny2027-form-msg.err{color:#ff8a80}',
     '.ny2027-form-done{text-align:center;padding:2px 0;color:#9ee493;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1.4;white-space:nowrap}',
-    // панель
-    '.ny2027-panel{display:none;width:min(300px,calc(100vw - 32px));padding:16px;border-radius:18px;',
-    'background:rgba(28,12,12,.96);color:#fff;font:500 13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,system-ui,sans-serif;',
-    'box-shadow:0 18px 50px rgba(0,0,0,.45);pointer-events:auto}',
-    '.ny2027-panel.open{display:block;animation:ny2027-pop .35s ease both}',
-    '.ny2027-panel h3{margin:0 0 8px;font-size:15px}',
-    '.ny2027-panel code{display:block;margin:8px 0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.08);font:11px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}',
-    '.ny2027-panel button{margin-top:10px;padding:8px 12px;border:0;border-radius:10px;cursor:pointer;',
-    'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;font-size:12.5px;font-weight:700;line-height:1;',
-    'appearance:none;-webkit-appearance:none}',
     '.ny2027-btn-gold{background:linear-gradient(145deg,#ffd54f,#ff9800);color:#5d2c00}',
     '.ny2027-btn-ghost{background:rgba(255,255,255,.12);color:#fff}',
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
@@ -453,10 +443,9 @@
 
   var layer = null;        // абсолютный слой в документе (статичные/скролловые)
   var fixedLayer = null;   // fixed-слой (падающие, частицы, +1)
-  var dockEl = null;       // док внизу справа: панель, форма, ряд [кнопка+счётчик]
+  var dockEl = null;       // док внизу справа: форма и ряд [кнопка+счётчик]
   var rowEl = null;
   var counterEl = null;
-  var panelEl = null;
   var formEl = null;
   var scrollable = 1;
 
@@ -880,31 +869,40 @@
       '<div class="ny2027-bag">' + bagSVG() + '</div>' +
       '<div class="ny2027-roll"><span class="ny2027-count">' + caughtCount + '</span></div>';
     rowEl.appendChild(counterEl);
-    counterEl.addEventListener('click', function () {
-      if (panelEl) panelEl.classList.toggle('open');
-    });
-
-    panelEl = document.createElement('div');
-    panelEl.className = 'ny2027-panel';
-    panelEl.innerHTML =
-      '<h3>Новогодние мандарины</h3>' +
-      '<div>Поймано: <b class="ny2027-panel-score">0</b>. Статистика ведётся отдельно для каждого посетителя и сохраняется в localStorage — счёт не сбрасывается между визитами.</div>' +
-      '<code>ny2027.caught — ваш прогресс\nny2027.config — настройки (заменить мандарины)</code>' +
-      '<div>Пример замены мандаринов в консоли:</div>' +
-      "<code>localStorage.setItem('ny2027.config',\n  JSON.stringify({ emoji: '⛄', scale: 1.2 }));\nlocation.reload();</code>" +
-      (cfg.allowReset
-        ? '<button type="button" class="ny2027-btn-gold ny2027-reset">Сбросить мой счёт</button>'
-        : '');
-    dockEl.insertBefore(panelEl, rowEl);
-
-    if (cfg.allowReset) {
-      panelEl.querySelector('.ny2027-reset').addEventListener('click', function () {
-        if (!window.confirm('Сбросить пойманные мандарины? Действие необратимо.')) return;
-        try { localStorage.removeItem(KEY_CAUGHT); } catch (e) {}
-        location.reload();
-      });
-    }
+    // клик по мешку — лёгкая тряска, без подсказок
+    counterEl.addEventListener('click', shakeCounter);
     updateCounter(false);
+  }
+
+  function shakeCounter() {
+    if (!counterEl || reduced) return;
+    try {
+      counterEl.animate(
+        [
+          { transform: 'translate(0,0) rotate(0deg)' },
+          { transform: 'translate(-3px,1px) rotate(-3deg)' },
+          { transform: 'translate(3px,-1px) rotate(3deg)' },
+          { transform: 'translate(-2px,1px) rotate(-2deg)' },
+          { transform: 'translate(2px,-1px) rotate(2deg)' },
+          { transform: 'translate(0,0) rotate(0deg)' }
+        ],
+        { duration: 420, easing: 'ease-in-out' }
+      );
+      var bag = counterEl.querySelector('.ny2027-bag');
+      if (bag) {
+        bag.animate(
+          [
+            { transform: 'rotate(0deg)' },
+            { transform: 'rotate(-8deg)' },
+            { transform: 'rotate(8deg)' },
+            { transform: 'rotate(-5deg)' },
+            { transform: 'rotate(5deg)' },
+            { transform: 'rotate(0deg)' }
+          ],
+          { duration: 460, easing: 'ease-in-out' }
+        );
+      }
+    } catch (e) {}
   }
 
   function updateCounter(bump) {
@@ -944,8 +942,6 @@
         }
       }
     }
-    var ps = panelEl && panelEl.querySelector('.ny2027-panel-score');
-    if (ps) ps.textContent = String(caughtCount);
     var fs = formEl && formEl.querySelector('.ny2027-form-score');
     if (fs) fs.textContent = caughtCount + ' 🍊';
     if (bump) {
