@@ -548,7 +548,7 @@ export default function NY2027Results() {
               onChange={(e) => setEnabledFlag(e.target.checked)}
               className="w-4 h-4 accent-current"
             />
-            <span className="font-mono text-xs text-gray-300">МАНДАРИНЫ ВКЛЮЧЕНЫ</span>
+            <span className="font-mono text-xs text-gray-300">ВСЕГДА ВКЛЮЧЕНЫ (если нет дат)</span>
           </label>
           <label className="flex flex-col gap-1">
             <span className="font-mono text-xs text-gray-400">ВКЛЮЧИТЬ С</span>
@@ -597,7 +597,8 @@ export default function NY2027Results() {
           </div>
         </div>
         <div className="font-mono text-xs text-gray-500">
-          // мандарины появятся на сайте в указанное окно и пропадут после финиша ·
+          // если заданы даты — игра сама включается в указанное окно и выключается после финиша
+          (рубильник «всегда» действует только когда даты пустые) ·
           «перезапустить» сбрасывает прогресс всех игроков (новый раунд) ·
           «очистить» удаляет таблицу, чтобы игроки записались заново
         </div>

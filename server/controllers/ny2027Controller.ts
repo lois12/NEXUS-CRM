@@ -138,17 +138,23 @@ function getSettingsRow(): Ny2027SettingsRow {
 }
 
 function isActiveRow(row: Ny2027SettingsRow): boolean {
-  if (!row.enabled) return false;
   const now = Date.now();
-  if (row.startsAt) {
-    const t = Date.parse(row.startsAt);
-    if (Number.isFinite(t) && now < t) return false;
+  // если задано окно (даты старта/финиша) — оно главный распорядитель:
+  // в окне игра идёт, вне окна — нет. Рубильник enabled действует,
+  // только когда даты не заданы (режим «всегда включены»).
+  const hasWindow = !!(row.startsAt || row.endsAt);
+  if (hasWindow) {
+    if (row.startsAt) {
+      const t = Date.parse(row.startsAt);
+      if (Number.isFinite(t) && now < t) return false;
+    }
+    if (row.endsAt) {
+      const t = Date.parse(row.endsAt);
+      if (Number.isFinite(t) && now > t) return false;
+    }
+    return true;
   }
-  if (row.endsAt) {
-    const t = Date.parse(row.endsAt);
-    if (Number.isFinite(t) && now > t) return false;
-  }
-  return true;
+  return !!row.enabled;
 }
 
 /** Публичное состояние игры: мандарины активны сейчас или нет + номер раунда */
