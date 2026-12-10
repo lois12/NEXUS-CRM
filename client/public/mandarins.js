@@ -528,14 +528,14 @@
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
     '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form .ny2027-submit{min-height:44px}.ny2027-toggle{min-height:44px;font-size:12.5px;padding:12px}.ny2027-counter{padding:12px 18px 12px 12px}}',
     // ── новогодний декор (некликабельный): светящиеся ассеты ──
-    '.ny-decor{position:fixed;inset:0;z-index:2147481500;pointer-events:none;overflow:hidden}',
+    '.ny-decor{position:absolute;left:0;top:0;width:100%;z-index:2147481500;pointer-events:none;overflow:visible}',
     '.ny-decor img{display:block;pointer-events:none}',
-    '.ny-decor-tree{position:absolute;right:10px;bottom:0;width:212px;height:auto;',
-    'filter:drop-shadow(0 0 26px rgba(255,190,90,.32));animation:ny-decor-breathe 7s cubic-bezier(.45,0,.55,1) infinite}',
-    '.ny-decor-hang{position:absolute;top:-8px;transform-origin:top center;animation:ny-decor-sway 6.5s cubic-bezier(.45,0,.55,1) infinite}',
-    '.ny-decor-fly{position:absolute;filter:drop-shadow(0 0 22px rgba(255,190,90,.3))}',
-    '.ny-decor-ice{filter:drop-shadow(0 0 22px rgba(120,200,255,.38)) !important}',
-    '@keyframes ny-decor-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-8px) scale(1.02)}}',
+    '.ny-decor-tree{position:absolute;right:12px;bottom:28px;width:106px;height:auto;',
+    'filter:drop-shadow(0 0 18px rgba(255,190,90,.32));animation:ny-decor-breathe 7s cubic-bezier(.45,0,.55,1) infinite}',
+    '.ny-decor-hang{position:fixed;top:-8px;transform-origin:top center;animation:ny-decor-sway 6.5s cubic-bezier(.45,0,.55,1) infinite}',
+    '.ny-decor-fly{position:absolute;filter:drop-shadow(0 0 14px rgba(255,190,90,.28))}',
+    '.ny-decor-ice{filter:drop-shadow(0 0 14px rgba(120,200,255,.34)) !important}',
+    '@keyframes ny-decor-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.02)}}',
     '@keyframes ny-decor-sway{0%,100%{transform:rotate(-3.5deg)}50%{transform:rotate(3.5deg)}}',
     '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}.ny2027-rock{animation:none}.ny2027-inner--spin{animation:none}}'
   ].join('');
@@ -1705,14 +1705,14 @@
 
   /* ================= НОВОГОДНИЙ ДЕКОР (отдельно от игры) ================= */
 
-  // светящиеся ассеты: подарки, ёлочка, звёзды, колокольчики, игрушки
+  // светящиеся ассеты: подарки, ёлочка, звёзды, колокольчики, гирлянда игрушек
   var DECOR_DEFAULTS = {
     enabled: true,
-    gifts: true,   // 6 подарков медленно летают по всей странице
-    tree: true,    // ёлочка — одна, в правом нижнем углу
-    stars: true,   // 6 звёзд-снежинок по всему экрану
-    bells: true,   // 6 колокольчиков летают по экрану
-    balls: true    // 5 ёлочных игрушек в хедере
+    gifts: true,   // 6 подарков — по всей длине страницы
+    tree: true,    // ёлочка — в правом нижнем углу страницы
+    stars: true,   // 6 звёзд-снежинок — по всей длине
+    bells: true,   // 6 колокольчиков — по всей длине
+    balls: true    // 5 игрушек-гирлянда — в хедере (закреплены)
   };
 
   var decorLayer = null;
@@ -1739,6 +1739,23 @@
     return SCRIPT_BASE + 'glow-' + name + '.png';
   }
 
+  // стабильный генератор от адреса: у каждой страницы своя раскладка
+  function decorRnd() {
+    var h = 5381;
+    var s = location.pathname + location.search;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return mulberry32(h >>> 0);
+  }
+
+  function measureDecor() {
+    if (!decorLayer) return;
+    var h = Math.max(
+      document.documentElement.scrollHeight,
+      document.body ? document.body.scrollHeight : 0
+    );
+    decorLayer.style.height = h + 'px';
+  }
+
   // пересобирает декор; при старте и при изменении настроек из CRM
   function buildDecor() {
     var d = mergeDecor();
@@ -1747,22 +1764,28 @@
       decorLayer.remove();
       decorLayer = null;
     }
-    decorGen++; // гасим анимации старого слоя
+    decorGen++;
     if (!d.enabled) return;
     if (isExcludedPage()) return;
 
+    var gen = decorGen;
+    var rnd = decorRnd();
     decorLayer = document.createElement('div');
     decorLayer.className = 'ny-decor';
     document.body.appendChild(decorLayer);
+    measureDecor();
+    window.addEventListener('resize', function () {
+      if (gen === decorGen) measureDecor();
+    });
 
-    if (d.tree) decorTree();
     if (d.balls) decorBalls();
-    if (d.gifts) decorFloaters('gift', 6, false);
-    if (d.bells) decorFloaters('bell', 6, false);
-    if (d.stars) decorFloaters('snow', 6, true);
+    if (d.tree) decorTree();
+    if (d.gifts) decorFloaters('gift', 6, false, rnd);
+    if (d.bells) decorFloaters('bell', 6, false, rnd);
+    if (d.stars) decorFloaters('snow', 6, true, rnd);
   }
 
-  // ёлочка — одна, в правом нижнем углу
+  // ёлочка — одна, в правом нижнем углу страницы (у самого низа)
   function decorTree() {
     var img = document.createElement('img');
     img.className = 'ny-decor-tree';
@@ -1771,7 +1794,7 @@
     decorLayer.appendChild(img);
   }
 
-  // ёлочные игрушки — 5 штук свисают в хедере и покачиваются
+  // гирлянда игрушек — 5 штук в хедере, закреплены у верха экрана
   function decorBalls() {
     var xs = [9, 27, 48, 69, 88];
     for (var i = 0; i < 5; i++) {
@@ -1786,29 +1809,31 @@
     }
   }
 
-  // летающие элементы: медленно дрейфуют по всему экрану
-  function decorFloaters(kind, count, ice) {
+  // летающие элементы: разбросаны по всей длине страницы, мягко дрейфуют
+  function decorFloaters(kind, count, ice, rnd) {
     for (var i = 0; i < count; i++) {
       var img = document.createElement('img');
       img.className = 'ny-decor-fly' + (ice ? ' ny-decor-ice' : '');
       img.alt = '';
       img.src = decorSrc(kind);
-      var size = kind === 'gift' ? 74 + Math.random() * 56
-        : kind === 'bell' ? 62 + Math.random() * 42
-        : 50 + Math.random() * 40;
+      // размеры уменьшены вдвое
+      var size = kind === 'gift' ? 37 + rnd() * 28
+        : kind === 'bell' ? 31 + rnd() * 21
+        : 25 + rnd() * 20;
       img.style.width = size + 'px';
-      img.style.left = (2 + Math.random() * 88) + '%';
-      img.style.top = (5 + Math.random() * 78) + '%';
+      img.style.left = (4 + rnd() * 88) + '%';
+      // равномерно по всей высоте документа, с лёгким смещением
+      img.style.top = (3 + ((i + rnd() * 0.8) / count) * 92) + '%';
       decorLayer.appendChild(img);
       if (reduced) continue;
-      var dx = Math.random() * 240 - 120;
-      var dy = Math.random() * 300 - 150;
-      var endRot = kind === 'snow' ? 320 + Math.random() * 160 : (kind === 'bell' ? -7 : 12);
+      var dx = rnd() * 130 - 65;
+      var dy = rnd() * 150 - 75;
+      var endRot = kind === 'snow' ? 320 + rnd() * 160 : (kind === 'bell' ? -7 : 12);
       img.animate([
         { transform: 'translate(0,0) rotate(' + (kind === 'bell' ? -7 : 0) + 'deg)' },
         { transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (endRot / 2) + 'deg)', offset: 0.5 },
         { transform: 'translate(0,0) rotate(' + endRot + 'deg)' }
-      ], { duration: 24000 + Math.random() * 18000, iterations: Infinity, easing: 'cubic-bezier(.45,0,.55,1)' });
+      ], { duration: 24000 + rnd() * 18000, iterations: Infinity, easing: 'cubic-bezier(.45,0,.55,1)' });
     }
   }
 
