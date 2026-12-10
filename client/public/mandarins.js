@@ -2132,6 +2132,10 @@
         if (state.round != null) {
           try { localStorage.setItem(KEY_ROUND, String(state.round)); } catch (e) {}
         }
+        // общее количество мандаринов задаётся из CRM
+        if (state.total != null && Number(state.total) > 0) {
+          cfg.total = Math.floor(Number(state.total));
+        }
         gameActive = state.active !== false;
       }
       loadRun();
@@ -2170,6 +2174,11 @@
           return;
         }
         serverState = state;
+        // изменилось общее количество мандаринов — пересоберём раздачу
+        if (state.total != null && Number(state.total) > 0 && cfg.total !== Math.floor(Number(state.total))) {
+          location.reload();
+          return;
+        }
         syncRunWithWindow();
         // настройки декора из CRM применяем на лету — без обновления страницы
         if (JSON.stringify(mergeDecor()) !== lastDecorSig) {

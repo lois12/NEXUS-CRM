@@ -117,6 +117,7 @@ interface Ny2027SettingsRow {
   round: number;
   updatedAt: string;
   decor: string | null;
+  mandarinsTotal: number | null;
 }
 
 function parseDecor(raw: string | null): Record<string, boolean> | null {
@@ -170,6 +171,7 @@ export const getNy2027State = (req: Request, res: Response) => {
         round: row.round,
         active: isActiveRow(row),
         decor: parseDecor(row.decor),
+        total: row.mandarinsTotal,
       },
     });
   } catch (error) {
@@ -206,6 +208,7 @@ export const getNy2027Settings = (req: AuthRequest, res: Response) => {
         round: row.round,
         active: isActiveRow(row),
         decor: parseDecor(row.decor),
+        total: row.mandarinsTotal,
         updatedAt: row.updatedAt,
       },
     });
@@ -237,13 +240,27 @@ export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
       nextDecor = body.decor == null ? null : JSON.stringify(body.decor);
     }
 
+    // сколько мандаринов всего на сайте (null = стандартные 2027 в скрипте)
+    let nextTotal = row.mandarinsTotal;
+    if (body.total !== undefined) {
+      if (body.total == null || body.total === '') {
+        nextTotal = null;
+      } else {
+        const t = Math.floor(Number(body.total));
+        if (!Number.isFinite(t) || t < 1 || t > 100000) {
+          return res.status(400).json({ success: false, error: 'Количество мандаринов: от 1 до 100000' });
+        }
+        nextTotal = t;
+      }
+    }
+
     if (nextStart && nextEnd && Date.parse(nextStart) > Date.parse(nextEnd)) {
       return res.status(400).json({ success: false, error: 'Время старта позже времени финиша' });
     }
 
     run(
-      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, updatedAt = datetime('now') WHERE id = 'default'`,
-      [nextEnabled, nextStart, nextEnd, nextDecor]
+      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, mandarinsTotal = ?, updatedAt = datetime('now') WHERE id = 'default'`,
+      [nextEnabled, nextStart, nextEnd, nextDecor, nextTotal]
     );
     res.json({ success: true, data: getSettingsRow() });
   } catch (error) {

@@ -282,6 +282,7 @@ export default function NY2027Results() {
   const [settings, setSettings] = useState<Ny2027Settings | null>(null);
   const [startInput, setStartInput] = useState('');
   const [endInput, setEndInput] = useState('');
+  const [totalInput, setTotalInput] = useState('');
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -309,6 +310,7 @@ export default function NY2027Results() {
         setEnabledFlag(!!res.data.enabled);
         setStartInput(toLocalInput(res.data.startsAt));
         setEndInput(toLocalInput(res.data.endsAt));
+        setTotalInput(res.data.total != null && res.data.total !== '' ? String(res.data.total) : '');
         if (res.data.decor && typeof res.data.decor === 'object') {
           setDecorCfg((prev) => ({ ...prev, ...res.data.decor }));
         }
@@ -328,6 +330,7 @@ export default function NY2027Results() {
         startsAt: startInput ? new Date(startInput).toISOString() : null,
         endsAt: endInput ? new Date(endInput).toISOString() : null,
         decor: decorCfg,
+        total: totalInput === '' ? null : Number(totalInput),
       });
       if (res?.success) {
         setSettings(res.data);
@@ -540,7 +543,7 @@ export default function NY2027Results() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <label className="flex items-center gap-3 cursor-pointer">
             <input
               type="checkbox"
@@ -565,6 +568,18 @@ export default function NY2027Results() {
               type="datetime-local"
               value={endInput}
               onChange={(e) => setEndInput(e.target.value)}
+              className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-xs text-gray-400">ВСЕГО МАНДАРИНОВ</span>
+            <input
+              type="number"
+              min={1}
+              max={100000}
+              placeholder="2027"
+              value={totalInput}
+              onChange={(e) => setTotalInput(e.target.value.replace(/[^\d]/g, ''))}
               className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
             />
           </label>
@@ -599,6 +614,8 @@ export default function NY2027Results() {
         <div className="font-mono text-xs text-gray-500">
           // если заданы даты — игра сама включается в указанное окно и выключается после финиша
           (рубильник «всегда» действует только когда даты пустые) ·
+          количество мандаринов делится поровну между всеми страницами сайта,
+          кроме страниц из списка исключений · пустое поле = стандартные 2027 ·
           «перезапустить» сбрасывает прогресс всех игроков (новый раунд) ·
           «очистить» удаляет таблицу, чтобы игроки записались заново
         </div>
