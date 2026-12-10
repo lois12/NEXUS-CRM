@@ -447,10 +447,14 @@
     'padding:10px 18px;border-radius:999px;background:rgba(20,10,10,.92);color:#fff;',
     'font:700 13.5px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;',
     'box-shadow:0 12px 34px rgba(0,0,0,.4);white-space:nowrap}',
-    '.ny2027-timers{align-self:flex-end;max-width:min(320px,calc(100vw - 32px));padding:5px 11px;border-radius:10px;',
-    'background:rgba(0,0,0,.42);color:rgba(255,255,255,.92);',
-    'font:600 11px/1.35 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;',
-    'pointer-events:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ny2027-timers{display:flex;gap:8px;align-self:flex-end;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}',
+    '.ny2027-chip{display:flex;align-items:baseline;gap:7px;padding:8px 14px;border-radius:12px;',
+    'background:rgba(20,10,10,.74);border:1px solid rgba(255,215,140,.3);',
+    'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,system-ui,sans-serif;',
+    'box-shadow:0 6px 18px rgba(0,0,0,.3);white-space:nowrap}',
+    '.ny2027-chip i{font-style:normal;font-size:15px;line-height:1}',
+    '.ny2027-chip u{text-decoration:none;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,230,190,.72)}',
+    '.ny2027-chip b{font-size:15px;font-weight:800;color:#ffe6b8;font-variant-numeric:tabular-nums;letter-spacing:.01em}',
     // снежная пыль за курсором и снежинки при поимке
     '.ny2027-trail{position:fixed;border-radius:50%;background:#eef7ff;pointer-events:none;z-index:2147483602;box-shadow:0 0 6px rgba(200,230,255,.9)}',
     '.ny2027-flake{position:fixed;font:400 14px/1 sans-serif;color:#eaf6ff;pointer-events:none;z-index:2147483612;text-shadow:0 0 6px rgba(160,210,255,.9)}',
@@ -964,6 +968,18 @@
     } catch (e) {}
   }
 
+  // если таймер охоты «старше» текущего окна конкурса — он мусорный, сбрасываем
+  function syncRunWithWindow() {
+    if (!serverState || !serverState.startsAt) return;
+    var w = Date.parse(serverState.startsAt);
+    if (!Number.isFinite(w)) return;
+    if (run.startedAt && run.startedAt < w) {
+      run.startedAt = 0;
+      run.finishedAt = 0;
+      saveRun();
+    }
+  }
+
   function saveRun() {
     try {
       localStorage.setItem(KEY_RUN, JSON.stringify({ startedAt: run.startedAt, finishedAt: run.finishedAt }));
@@ -997,25 +1013,29 @@
     var h = Math.floor((s % 86400) / 3600);
     var m = Math.floor((s % 3600) / 60);
     var sec = s % 60;
-    var pad = function (n) { return n < 10 ? '0' + n : String(n); };
-    if (d) return d + 'д ' + pad(h) + ':' + pad(m);
-    if (h) return h + ':' + pad(m) + ':' + pad(sec);
-    return m + ':' + pad(sec);
+    if (d) return d + ' д ' + h + ' ч';
+    if (h) return h + ' ч ' + m + ' мин';
+    if (m) return m + ' мин ' + sec + ' сек';
+    return sec + ' сек';
+  }
+
+  function timerChip(icon, label, value) {
+    return '<span class="ny2027-chip"><i>' + icon + '</i><u>' + label + '</u><b>' + value + '</b></span>';
   }
 
   function updateTimers() {
     if (!timersEl) return;
-    var parts = [];
+    var html = '';
     if (run.startedAt) {
       var end = run.finishedAt || Date.now();
-      parts.push((run.finishedAt ? '🏁 сбор: ' : '⏱ охота: ') + fmtDur(end - run.startedAt));
+      html += timerChip(run.finishedAt ? '🏁' : '⏱', run.finishedAt ? 'сбор' : 'охота', fmtDur(end - run.startedAt));
     }
     if (serverState && serverState.endsAt) {
       var left = Date.parse(serverState.endsAt) - Date.now();
-      if (left > 0) parts.push('⏳ до конца: ' + fmtDur(left));
+      if (left > 0) html += timerChip('⏳', 'до конца', fmtDur(left));
     }
-    if (parts.length) {
-      timersEl.textContent = parts.join('   ·   ');
+    if (html) {
+      timersEl.innerHTML = html;
       timersEl.style.display = '';
     } else {
       timersEl.style.display = 'none';
@@ -2115,6 +2135,7 @@
         gameActive = state.active !== false;
       }
       loadRun();
+      syncRunWithWindow();
       // если админ удалил результат — даём пройти заново (видно после обновления страницы)
       var submitted = loadSubmitted();
       if (submitted && submitted.phone) {
@@ -2149,6 +2170,7 @@
           return;
         }
         serverState = state;
+        syncRunWithWindow();
         // настройки декора из CRM применяем на лету — без обновления страницы
         if (JSON.stringify(mergeDecor()) !== lastDecorSig) {
           buildDecor();
