@@ -526,6 +526,8 @@
     '.ny-decor-ice{filter:drop-shadow(0 0 14px rgba(120,200,255,.34)) !important}',
     '@keyframes ny-decor-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.02)}}',
     '@keyframes ny-decor-sway{0%,100%{transform:rotate(-3.5deg)}50%{transform:rotate(3.5deg)}}',
+    // на телефонах декор в хедере и футере компактнее
+    '@media (max-width:768px){.ny-decor-tree{width:74px}.ny-decor-hang{width:40px !important}}',
     '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}.ny2027-rock{animation:none}.ny2027-inner--spin{animation:none}}'
   ].join('');
 
