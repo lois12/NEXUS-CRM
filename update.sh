@@ -50,7 +50,7 @@ else
 fi
 
 # ── VERIFY .gitignore PROTECTS *.db ──
-if ! grep -q '^\*\.db$' "$APP_DIR/.gitignore" 2>/dev/null; then
+if ! tr -d '\r' < "$APP_DIR/.gitignore" | grep -q '^\*\.db$' 2>/dev/null; then
     if [ -f "$BACKUP_FILE" ]; then
         fail "DANGER: .gitignore does NOT contain *.db! Git could overwrite DB on pull. Deploy aborted. Backup is safe at $BACKUP_FILE"
     else
