@@ -84,13 +84,17 @@ export const submitNy2027Result = (req: Request, res: Response) => {
 /** Админский рейтинг: количество ↓, затем время прохождения ↑ (кто быстрее — тот выше) */
 export const listNy2027Results = (req: AuthRequest, res: Response) => {
   try {
-    const rows = query(
+    const { total, flagMinutes } = flagLimits();
+    const rows = query<{ score: number; durationMs: number | null }>(
       `SELECT id, name, phone, score, submittedAt, durationMs, startedAt, finishedAt
        FROM ny2027_results
        ORDER BY score DESC, (durationMs IS NULL) ASC, durationMs ASC, submittedAt ASC
        LIMIT 1000`
     );
-    res.json({ success: true, data: rows });
+    res.json({
+      success: true,
+      data: rows.map((r) => ({ ...r, flag: flagReasonFor(r, total, flagMinutes) })),
+    });
   } catch (error) {
     console.error('listNy2027Results error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -118,6 +122,7 @@ interface Ny2027SettingsRow {
   updatedAt: string;
   decor: string | null;
   mandarinsTotal: number | null;
+  flagMinutes: number | null;
 }
 
 function parseDecor(raw: string | null): Record<string, boolean> | null {
@@ -136,6 +141,38 @@ function getSettingsRow(): Ny2027SettingsRow {
   run(`INSERT OR IGNORE INTO ny2027_settings (id, enabled, startsAt, endsAt, round)
        VALUES ('default', 1, NULL, NULL, 1)`, [], true);
   return get<Ny2027SettingsRow>(`SELECT * FROM ny2027_settings WHERE id = 'default'`)!;
+}
+
+const DEFAULT_FLAG_MINUTES = 30;
+const DEFAULT_TOTAL = 2027;
+
+/**
+ * Подозрительный результат для ручной проверки перед вручением призов:
+ * счёт больше лимита, либо полный сбор быстрее N минут.
+ */
+export function flagReasonFor(
+  row: { score: number; durationMs: number | null },
+  total: number,
+  flagMinutes: number
+): string | null {
+  if (row.score > total) return 'счёт больше лимита';
+  if (
+    row.score > 0 &&
+    row.score >= total &&
+    row.durationMs != null &&
+    row.durationMs < flagMinutes * 60000
+  ) {
+    return 'полный сбор за ' + Math.max(1, Math.round(row.durationMs / 60000)) + ' мин';
+  }
+  return null;
+}
+
+function flagLimits(): { total: number; flagMinutes: number } {
+  const s = getSettingsRow();
+  return {
+    total: s.mandarinsTotal != null && s.mandarinsTotal > 0 ? s.mandarinsTotal : DEFAULT_TOTAL,
+    flagMinutes: s.flagMinutes != null && s.flagMinutes > 0 ? s.flagMinutes : DEFAULT_FLAG_MINUTES,
+  };
 }
 
 function isActiveRow(row: Ny2027SettingsRow): boolean {
@@ -205,6 +242,7 @@ export const getNy2027Settings = (req: AuthRequest, res: Response) => {
         active: isActiveRow(row),
         decor: parseDecor(row.decor),
         total: row.mandarinsTotal,
+        flagMinutes: row.flagMinutes,
         updatedAt: row.updatedAt,
       },
     });
@@ -250,13 +288,26 @@ export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
       }
     }
 
+    let nextFlagMinutes = row.flagMinutes;
+    if (body.flagMinutes !== undefined) {
+      if (body.flagMinutes == null || body.flagMinutes === '') {
+        nextFlagMinutes = null;
+      } else {
+        const f = Math.floor(Number(body.flagMinutes));
+        if (!Number.isFinite(f) || f < 1 || f > 1440) {
+          return res.status(400).json({ success: false, error: 'Порог проверки: от 1 до 1440 минут' });
+        }
+        nextFlagMinutes = f;
+      }
+    }
+
     if (nextStart && nextEnd && Date.parse(nextStart) > Date.parse(nextEnd)) {
       return res.status(400).json({ success: false, error: 'Время старта позже времени финиша' });
     }
 
     run(
-      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, mandarinsTotal = ?, updatedAt = datetime('now') WHERE id = 'default'`,
-      [nextEnabled, nextStart, nextEnd, nextDecor, nextTotal]
+      `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, mandarinsTotal = ?, flagMinutes = ?, updatedAt = datetime('now') WHERE id = 'default'`,
+      [nextEnabled, nextStart, nextEnd, nextDecor, nextTotal, nextFlagMinutes]
     );
     res.json({ success: true, data: getSettingsRow() });
   } catch (error) {

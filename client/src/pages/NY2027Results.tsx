@@ -13,6 +13,7 @@ interface Ny2027Result {
   durationMs: number | null;
   startedAt: string | null;
   finishedAt: string | null;
+  flag?: string | null;
 }
 
 interface Ny2027Settings {
@@ -21,6 +22,9 @@ interface Ny2027Settings {
   endsAt: string | null;
   round: number;
   active: boolean;
+  total?: number | null;
+  decor?: Record<string, boolean> | null;
+  flagMinutes?: number | null;
 }
 
 const MEDAL_COLORS = ['#ffd54f', '#cfd8dc', '#d7a86e'];
@@ -214,7 +218,7 @@ function drawProtocolPage(
 
     ctx.fillStyle = '#fff';
     ctx.font = '23px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(clip(ctx, r.name, nameW), colName, y + rowH / 2 + 8);
+    ctx.fillText(clip(ctx, (r.flag ? '⚠ ' : '') + r.name, nameW), colName, y + rowH / 2 + 8);
     ctx.fillStyle = '#ffd97a';
     ctx.font = '21px "Segoe UI", Arial, sans-serif';
     ctx.fillText(masked ? maskPhone(r.phone) : '+' + r.phone, colPhone, y + rowH / 2 + 8);
@@ -280,6 +284,7 @@ export default function NY2027Results() {
   const [startInput, setStartInput] = useState('');
   const [endInput, setEndInput] = useState('');
   const [totalInput, setTotalInput] = useState('');
+  const [flagInput, setFlagInput] = useState('');
   const [enabledFlag, setEnabledFlag] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -307,6 +312,7 @@ export default function NY2027Results() {
         setStartInput(toLocalInput(res.data.startsAt));
         setEndInput(toLocalInput(res.data.endsAt));
         setTotalInput(res.data.total != null && res.data.total !== '' ? String(res.data.total) : '');
+        setFlagInput(res.data.flagMinutes != null && res.data.flagMinutes !== '' ? String(res.data.flagMinutes) : '');
         if (res.data.decor && typeof res.data.decor === 'object') {
           setDecorCfg((prev) => ({ ...prev, ...res.data.decor }));
         }
@@ -327,6 +333,7 @@ export default function NY2027Results() {
         endsAt: endInput ? new Date(endInput).toISOString() : null,
         decor: decorCfg,
         total: totalInput === '' ? null : Number(totalInput),
+        flagMinutes: flagInput === '' ? null : Number(flagInput),
       });
       if (res?.success) {
         setSettings(res.data);
@@ -427,10 +434,10 @@ export default function NY2027Results() {
 
   const handleExport = () => {
     const rows = [
-      ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время сбора', 'Время отправки'],
+      ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время сбора', 'Время отправки', 'Пометка'],
       ...filtered.map((r, i) => [
         String(i + 1), r.name, maskPhone(r.phone), String(r.score),
-        formatDuration(r.durationMs), formatTime(r.submittedAt),
+        formatDuration(r.durationMs), formatTime(r.submittedAt), r.flag || '',
       ]),
     ];
     const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
@@ -539,7 +546,7 @@ export default function NY2027Results() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <label className="flex items-center gap-3 cursor-pointer">
             <input
               type="checkbox"
@@ -579,6 +586,18 @@ export default function NY2027Results() {
               className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
             />
           </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-mono text-xs text-gray-400">ПОДОЗРИТЕЛЬНО БЫСТРЕЕ (МИН)</span>
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              placeholder="30"
+              value={flagInput}
+              onChange={(e) => setFlagInput(e.target.value.replace(/[^\d]/g, ''))}
+              className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-white outline-none focus:border-white/30"
+            />
+          </label>
         </div>
 
         {/* Новогодний декор */}
@@ -613,7 +632,9 @@ export default function NY2027Results() {
           и выключается после финиша · декор: каждый эффект работает по своей галочке,
           «Все эффекты» — просто массовое вкл/выкл · количество мандаринов делится
           поровну между всеми страницами сайта, кроме списка исключений ·
-          пустое поле = стандартные 2027 · «перезапустить» сбрасывает прогресс всех
+          пустое поле = стандартные 2027 · строки с полным сбором быстрее порога
+          (или счётом больше лимита) помечаются ⚡ — проверяйте их глазами перед
+          вручением призов · «перезапустить» сбрасывает прогресс всех
           игроков (новый раунд) · «очистить» удаляет таблицу, чтобы игроки записались заново
         </div>
       </div>
@@ -698,7 +719,18 @@ export default function NY2027Results() {
                     {i + 1}
                   </span>
                 </td>
-                <td className="px-4 py-3 font-mono text-sm text-white">{r.name}</td>
+                <td className="px-4 py-3 font-mono text-sm text-white">
+                  {r.name}
+                  {r.flag && (
+                    <span
+                      title={r.flag}
+                      className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[10px] font-bold whitespace-nowrap"
+                      style={{ background: 'rgba(255,170,60,.18)', color: '#ffb74d', border: '1px solid rgba(255,170,60,.4)' }}
+                    >
+                      ⚡ {r.flag}
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3 font-mono text-sm text-gray-300">+{r.phone}</td>
                 <td
                   className="px-4 py-3 text-right font-mono text-sm font-bold"
