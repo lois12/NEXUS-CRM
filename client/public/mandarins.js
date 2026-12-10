@@ -281,17 +281,19 @@
       var t = rng();
       // семейства поведения; суммарно всегда 2027 штук
       var type;
-      if (t < 0.20) type = 'static';        // неподвижные
-      else if (t < 0.40) type = 'scroll';   // после скролла
-      else if (t < 0.48) type = 'fall';     // падают сверху
-      else if (t < 0.58) type = 'runaway';  // убегают от мышки
-      else if (t < 0.64) type = 'teaser';   // дразнила: подлетает и уносится
-      else if (t < 0.70) type = 'snowball'; // снежный ком: катится и растёт
-      else if (t < 0.75) type = 'splitter'; // при поимке разлетается на части
-      else if (t < 0.81) type = 'teleporter'; // телепортируется по экрану
-      else if (t < 0.87) type = 'hopper';   // прыгает по дуге
-      else if (t < 0.93) type = 'meteor';   // метеор с шлейфом
-      else type = 'melting';                // тающий: исчезает и появляется вновь
+      if (t < 0.18) type = 'static';          // неподвижные
+      else if (t < 0.36) type = 'scroll';     // после скролла
+      else if (t < 0.43) type = 'fall';       // падают сверху
+      else if (t < 0.52) type = 'runaway';    // убегают от мышки
+      else if (t < 0.57) type = 'teaser';     // дразнила: подлетает и уносится
+      else if (t < 0.62) type = 'snowball';   // снежный ком: катится и растёт
+      else if (t < 0.67) type = 'splitter';   // при поимке разлетается на части
+      else if (t < 0.72) type = 'teleporter'; // телепортируется по экрану
+      else if (t < 0.77) type = 'hopper';     // прыгает по дуге
+      else if (t < 0.82) type = 'meteor';     // метеор с шлейфом
+      else if (t < 0.88) type = 'melting';    // тающий: исчезает и появляется вновь
+      else if (t < 0.95) type = 'spinner';    // качающаяся юла: вращается и покачивается
+      else type = 'shy';                      // испуг: вздрагивает при наведении
       var hard = rng() < 0.10;          // сложные: крошечные, быстрые, в два клика
       items.push({
         id: id,
@@ -409,8 +411,10 @@
     } else {
       inner = mandarinSVG(item.variant);
     }
-    // мишура (variant 4) медленно вращается
-    var rot = (!img && !cfg.emoji && item.variant % 6 === 4) ? ' ny2027-rot' : '';
+    // мишура (variant 4) медленно вращается; «юла» крутится всегда
+    var rot = '';
+    if (item.type === 'spinner') rot = ' ny2027-inner--spin';
+    else if (!img && !cfg.emoji && item.variant % 6 === 4) rot = ' ny2027-rot';
     return '<div class="ny2027-inner' + rot + '">' + inner + '</div>';
   }
 
@@ -437,6 +441,13 @@
     '.ny2027-frozen .ny2027-item{pointer-events:none;cursor:default}',
     // «убегающие» мандарины: резво отпрыгивают от курсора
     '.ny2027-runaway{transition:transform .38s cubic-bezier(.25,.9,.3,1)}',
+    // качающаяся юла: внешний блок качается, внутренний крутится
+    '.ny2027-rock{animation:ny2027-rock 2.9s cubic-bezier(.45,0,.55,1) infinite}',
+    '@keyframes ny2027-rock{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}',
+    '.ny2027-inner--spin{animation:ny2027-topsin 7s linear infinite}',
+    '@keyframes ny2027-topsin{to{transform:rotate(360deg)}}',
+    // испуг: чуть заметная «вздрагивающая» зона на наведении
+    '.ny2027-shy{transition:transform .12s ease}',
     // новые типы
     '.ny2027-meteor{filter:drop-shadow(0 0 14px rgba(255,150,40,.95))}',
     '.ny2027-snowball{filter:drop-shadow(0 4px 8px rgba(120,170,255,.55))}',
@@ -557,7 +568,7 @@
     '.ny-decor-actor--bunny{color:rgba(242,216,190,.85)}',
     '.ny-decor-stardust{position:absolute;width:3px;height:3px;border-radius:50%;pointer-events:none;',
     'background:#ffe9bd;box-shadow:0 0 8px 2px rgba(255,220,150,.75)}',
-    '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}}'
+    '@media (prefers-reduced-motion: reduce){.ny2027-item:hover{transform:none}.ny2027-pop{animation:none}.ny2027-counter:hover{transform:none}.ny2027-rot{animation:none}.ny2027-rock{animation:none}.ny2027-inner--spin{animation:none}}'
   ].join('');
 
   function injectStyles() {
@@ -624,6 +635,8 @@
     var el = document.createElement('div');
     el.className = 'ny2027-item ny2027-item--placed'
       + (item.type === 'runaway' ? ' ny2027-runaway' : '')
+      + (item.type === 'spinner' ? ' ny2027-rock' : '')
+      + (item.type === 'shy' ? ' ny2027-shy' : '')
       + (item.ghost ? ' ny2027-ghost' : '')
       + (pop && !reduced ? ' ny2027-pop' : '');
     el.style.width = item.size + 'px';
@@ -642,6 +655,23 @@
       e.stopPropagation();
       catchItem(item, el);
     });
+    // «испуг»: вздрагивает при наведении, но остаётся на месте
+    if (item.type === 'shy') {
+      el.addEventListener('mouseenter', function () {
+        if (reduced || item.done) return;
+        var b = el.style.transform || '';
+        el.animate(
+          [
+            { transform: b + ' translate(0,0) rotate(0deg)' },
+            { transform: b + ' translate(-8px,3px) rotate(-7deg)' },
+            { transform: b + ' translate(7px,-3px) rotate(6deg)' },
+            { transform: b + ' translate(-4px,2px) rotate(-3deg)' },
+            { transform: b + ' translate(0,0) rotate(0deg)' }
+          ],
+          { duration: 420, easing: 'cubic-bezier(.36,.07,.19,.97)' }
+        );
+      });
+    }
     layer.appendChild(el);
     item.el = el;
     return el;
