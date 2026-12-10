@@ -295,6 +295,8 @@
       else if (t < 0.95) type = 'spinner';    // качающаяся юла: вращается и покачивается
       else type = 'shy';                      // испуг: вздрагивает при наведении
       var hard = rng() < 0.10;          // сложные: крошечные, быстрые, в два клика
+      // варианты разной частоты: классических оранжевых меньше, остальные заметно отличаются
+      var variant = Math.floor(rng() * 17); // 17 стилей из витрины
       items.push({
         id: id,
         page: ((id - 1) % pageCount) + 1,
@@ -302,7 +304,7 @@
         x: rng(),                       // 0..1 по ширине
         y: rng(),                       // 0..1 по высоте документа
         size: (26 + rng() * 26) * cfg.scale * (hard ? 0.55 : 1),
-        variant: Math.floor(rng() * 6),
+        variant: variant,
         ghost: id % 2 === 0,           // половина мандаринов полупрозрачные
         huge: false,                   // 4 огромных на страницу (см. collectPageItems)
         hard: hard,
@@ -345,60 +347,30 @@
 
   /* ---------------- новогодний мандарин (SVG) ---------------- */
 
+  // 17 стилей из витрины (без плоского минимализма) — у каждого мандарина свой вид
+  var MANDARIN_STYLES = [
+    '<svg viewBox="0 0 128 128"><ellipse cx="64" cy="112" rx="30" ry="7" fill="rgba(20,10,0,.22)"/> <circle cx="64" cy="68" r="42" fill="#ff8a1f"/><circle cx="64" cy="68" r="42" fill="none" stroke="#df6d00" stroke-width="3" opacity=".5"/> <path d="M64 27 C57 45 57 91 64 109 M64 27 C71 45 71 91 64 109" fill="none" stroke="#f07c10" stroke-width="2.4" opacity=".8"/> <ellipse cx="47" cy="50" rx="13" ry="9" fill="#ffdfb0" opacity=".5" transform="rotate(-28 47 50)"/> <path d="M64 29 L64 17" stroke="#7a4a1c" stroke-width="6" stroke-linecap="round"/> <path d="M66 18 C79 5 100 8 100 19 C91 27 76 27 66 18 Z" fill="#3fa34d"/> <path d="M32 43 C40 24 54 18 64 20 C72 16 87 24 93 40 C79 34 48 34 32 43 Z" fill="#fff" opacity=".94"/> <circle cx="46" cy="36" r="4.4" fill="#fff"/><circle cx="61" cy="30" r="5.2" fill="#fff"/><circle cx="77" cy="34" r="4.4" fill="#fff"/> </svg>', // classic
+    '<svg viewBox="0 0 128 128"><defs><radialGradient id="g2" cx="34%" cy="28%" r="80%"> <stop offset="0%" stop-color="#ffc266"/><stop offset="55%" stop-color="#ff8a1f"/><stop offset="100%" stop-color="#c85a08"/></radialGradient></defs> <ellipse cx="64" cy="112" rx="28" ry="6" fill="rgba(20,10,0,.24)"/> <circle cx="64" cy="66" r="42" fill="url(#g2)"/> <ellipse cx="47" cy="46" rx="13" ry="9" fill="#fff" opacity=".55" transform="rotate(-25 47 46)"/> <ellipse cx="84" cy="92" rx="16" ry="10" fill="#8a3c00" opacity=".28" transform="rotate(-20 84 92)"/> <path d="M64 25 L64 14" stroke="#7a4a1c" stroke-width="5.5" stroke-linecap="round"/> <path d="M66 15 C78 3 97 6 97 16 C88 24 75 23 66 15 Z" fill="#4cb25c"/> </svg>', // soft3d
+    '<svg viewBox="0 0 128 128"><defs> <radialGradient id="g3a" cx="35%" cy="30%" r="85%"><stop offset="0%" stop-color="#ffb24d"/><stop offset="60%" stop-color="#f97316"/><stop offset="100%" stop-color="#a34500"/></radialGradient> <radialGradient id="g3b" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff" stop-opacity=".85"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient></defs> <circle cx="64" cy="66" r="42" fill="url(#g3a)"/> <circle cx="64" cy="66" r="42" fill="none" stroke="#7c3300" stroke-width="2" opacity=".35"/> <circle cx="52" cy="52" r="18" fill="url(#g3b)"/> <ellipse cx="45" cy="44" rx="8" ry="5.5" fill="#fff" opacity=".75" transform="rotate(-24 45 44)"/> <circle cx="80" cy="82" r="1.6" fill="#d2691e" opacity=".55"/><circle cx="55" cy="88" r="1.4" fill="#d2691e" opacity=".5"/> <circle cx="86" cy="55" r="1.5" fill="#d2691e" opacity=".45"/><circle cx="48" cy="70" r="1.3" fill="#d2691e" opacity=".45"/> <path d="M64 25 L64 13" stroke="#6b4226" stroke-width="5" stroke-linecap="round"/> <path d="M66 14 C77 2 96 5 96 15 C88 23 75 22 66 14 Z" fill="#3d9142"/> </svg>', // photo
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="41" fill="#ff8a1f"/> <ellipse cx="47" cy="55" rx="7" ry="8" fill="#fff"/><circle cx="47" cy="56" r="3.4" fill="#2b1a0e"/> <ellipse cx="81" cy="55" rx="7" ry="8" fill="#fff"/><circle cx="81" cy="56" r="3.4" fill="#2b1a0e"/> <circle cx="43" cy="49" r="1.8" fill="#fff"/><circle cx="77" cy="49" r="1.8" fill="#fff"/> <path d="M52 78 Q64 90 76 78" fill="none" stroke="#5b2c0c" stroke-width="4.5" stroke-linecap="round"/> <circle cx="40" cy="70" r="6.5" fill="#ff5f6d" opacity=".45"/><circle cx="88" cy="70" r="6.5" fill="#ff5f6d" opacity=".45"/> <path d="M64 27 L64 16" stroke="#7a4a1c" stroke-width="5.5" stroke-linecap="round"/> <path d="M66 17 C78 5 96 8 96 17 C88 24 75 23 66 17 Z" fill="#3fa34d"/> </svg>', // cartoon
+    '<svg viewBox="0 0 128 128"> <path d="M64 4 L64 26" stroke="#e8c268" stroke-width="3"/> <rect x="52" y="24" width="24" height="12" rx="3" fill="#d4a24e"/> <path d="M58 24 h12 l-2 -7 h-8 z" fill="#e8c268"/> <circle cx="64" cy="72" r="38" fill="#ff8a1f"/> <circle cx="64" cy="72" r="38" fill="none" stroke="#df6d00" stroke-width="2.6" opacity=".55"/> <ellipse cx="48" cy="56" rx="11" ry="8" fill="#fff" opacity=".5" transform="rotate(-25 48 56)"/> <path d="M64 36 C58 50 58 88 64 104" fill="none" stroke="#f07c10" stroke-width="2" opacity=".7"/> </svg>', // ornament
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="40" fill="#bfe3ff" opacity=".38"/> <circle cx="64" cy="68" r="40" fill="none" stroke="#dff1ff" stroke-width="3" opacity=".8"/> <path d="M42 46 Q38 66 46 88" fill="none" stroke="#fff" stroke-width="5" opacity=".65" stroke-linecap="round"/> <circle cx="52" cy="52" r="8" fill="#fff" opacity=".35"/> <circle cx="78" cy="84" r="4" fill="#fff" opacity=".3"/> <path d="M64 28 L64 17" stroke="#8a6a3c" stroke-width="5" stroke-linecap="round"/> <path d="M66 18 C78 6 96 9 96 18 C88 25 75 24 66 18 Z" fill="#79c98a" opacity=".85"/> </svg>', // glass
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="39" fill="#221005" stroke="#ff9a3c" stroke-width="4" style="filter:drop-shadow(0 0 12px rgba(255,154,60,.95))"/> <path d="M64 32 C58 48 58 86 64 102" fill="none" stroke="#ffc069" stroke-width="3" style="filter:drop-shadow(0 0 8px rgba(255,180,90,.9))"/> <path d="M66 16 C78 4 96 7 96 16 C88 23 75 22 66 16 Z" fill="none" stroke="#8dff9e" stroke-width="3" style="filter:drop-shadow(0 0 9px rgba(120,255,150,.9))"/> <circle cx="88" cy="40" r="3" fill="#ffe9bd" style="filter:drop-shadow(0 0 8px rgba(255,220,150,.95))"/> </svg>', // neon
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="40" fill="#d97b3f" stroke="#8c4a22" stroke-width="3"/> <path d="M34 48 C44 30 58 24 64 26 C72 22 84 30 92 46 C76 39 50 39 34 48 Z" fill="#efe2c2"/> <path d="M64 30 L64 19" stroke="#7a5230" stroke-width="5" stroke-linecap="round"/> <path d="M66 19 C76 9 92 11 92 19 C85 26 74 25 66 19 Z" fill="#7d9b5f"/> <circle cx="50" cy="60" r="1.4" fill="#a5673c"/><circle cx="72" cy="76" r="1.2" fill="#a5673c"/><circle cx="84" cy="58" r="1.3" fill="#a5673c"/><circle cx="58" cy="92" r="1.1" fill="#a5673c"/><circle cx="88" cy="84" r="1.2" fill="#a5673c"/> </svg>', // vintage
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="40" fill="#e8823c"/> <circle cx="64" cy="68" r="34" fill="none" stroke="#fff" stroke-width="2.4" stroke-dasharray="5 6" opacity=".8"/> <path d="M64 30 L64 18" stroke="#c96a2f" stroke-width="6" stroke-linecap="round"/> <path d="M66 18 C77 7 94 9 94 18 C86 25 75 24 66 18 Z" fill="#7bb87b" stroke="#4e834e" stroke-width="1.6"/> <circle cx="64" cy="92" r="3.6" fill="#fff"/><rect x="62.2" y="90.2" width="3.6" height="3.6" rx="1.2" fill="#e8823c" opacity=".35"/> <circle cx="46" cy="52" r="2.2" fill="#fff" opacity=".8"/><circle cx="82" cy="58" r="2.2" fill="#fff" opacity=".8"/> </svg>', // felt
+    '<svg viewBox="0 0 128 128" shape-rendering="crispEdges"> <rect x="52" y="12" width="8" height="8" fill="#7a4a1c"/><rect x="52" y="20" width="8" height="8" fill="#3fa34d"/><rect x="60" y="12" width="8" height="8" fill="#3fa34d"/> <rect x="40" y="28" width="40" height="8" fill="#fff"/><rect x="32" y="36" width="56" height="8" fill="#fff"/> <rect x="32" y="44" width="56" height="32" fill="#ff8a1f"/><rect x="40" y="76" width="40" height="8" fill="#ff8a1f"/> <rect x="36" y="44" width="8" height="8" fill="#ffb74d"/><rect x="32" y="52" width="8" height="8" fill="#ffb74d"/> <rect x="72" y="68" width="8" height="8" fill="#e0691a"/><rect x="64" y="76" width="8" height="8" fill="#e0691a"/> </svg>', // pixel
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="68" r="40" fill="none" stroke="#f2e6d0" stroke-width="3"/> <circle cx="64" cy="68" r="44" fill="none" stroke="#f2e6d0" stroke-width="1.4" opacity=".5"/> <path d="M64 30 C56 48 56 86 64 104 M50 36 C42 52 42 82 50 98 M78 36 C86 52 86 82 78 98" fill="none" stroke="#f2e6d0" stroke-width="1.6" opacity=".7"/> <path d="M64 28 L64 15 M66 16 C78 5 96 8 96 16 C88 23 75 22 66 16" fill="none" stroke="#f2e6d0" stroke-width="2.6" stroke-linecap="round"/> <path d="M38 44 L44 38 M86 44 L92 38 M64 96 L64 102" stroke="#f2e6d0" stroke-width="1.4" opacity=".6" stroke-linecap="round"/> </svg>', // sketch
+    '<svg viewBox="0 0 128 128"><defs> <linearGradient id="g13" x1="20%" y1="0%" x2="80%" y2="100%"> <stop offset="0%" stop-color="#fff3c4"/><stop offset="35%" stop-color="#e8c268"/> <stop offset="65%" stop-color="#b8860b"/><stop offset="100%" stop-color="#8a6508"/></linearGradient></defs> <circle cx="64" cy="68" r="41" fill="url(#g13)"/> <ellipse cx="48" cy="50" rx="12" ry="8" fill="#fff" opacity=".8" transform="rotate(-25 48 50)"/> <path d="M64 28 C58 46 58 88 64 106" fill="none" stroke="#8a6508" stroke-width="2" opacity=".6"/> <path d="M66 17 C78 5 96 8 96 17 C88 24 75 23 66 17 Z" fill="url(#g13)"/> <path d="M100 30 l2 4.6 5 .6 -3.7 3.4 1 4.9 -4.3 -2.5 -4.3 2.5 1 -4.9 -3.7 -3.4 5 -.6 z" fill="#fff" opacity=".9"/> </svg>', // gold
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="74" r="38" fill="#ff8a1f"/> <ellipse cx="50" cy="60" rx="10" ry="7" fill="#ffdfb0" opacity=".5" transform="rotate(-25 50 60)"/> <path d="M34 46 C42 26 56 18 66 20 C80 12 96 24 96 40 C82 33 50 36 34 46 Z" fill="#e53935"/> <path d="M34 46 C48 38 82 36 96 40 C86 50 48 52 34 46 Z" fill="#fff"/> <circle cx="93" cy="22" r="8" fill="#fff"/> <path d="M52 88 Q64 98 76 88" fill="none" stroke="#5b2c0c" stroke-width="4" stroke-linecap="round" opacity=".7"/> </svg>', // santahat
+    '<svg viewBox="0 0 128 128"><defs><filter id="f15" x="-20%" y="-20%" width="140%" height="140%"> <feGaussianBlur stdDeviation="3.2"/></filter></defs> <circle cx="64" cy="68" r="38" fill="#ff9a4d" opacity=".6" filter="url(#f15)"/> <circle cx="72" cy="60" r="30" fill="#ff7a1a" opacity=".55" filter="url(#f15)"/> <circle cx="55" cy="76" r="26" fill="#e85d04" opacity=".5" filter="url(#f15)"/> <path d="M64 30 C56 50 56 86 64 102" fill="none" stroke="#fff" stroke-width="2" opacity=".4"/> <path d="M66 18 C78 6 96 9 96 18 C88 25 75 24 66 18 Z" fill="#6faf6f" opacity=".65" filter="url(#f15)"/> <circle cx="86" cy="88" r="5" fill="#ff7a1a" opacity=".4" filter="url(#f15)"/> </svg>', // watercolor
+    '<svg viewBox="0 0 128 128"><defs> <radialGradient id="g16" cx="32%" cy="24%" r="85%"> <stop offset="0%" stop-color="#fff6ea"/><stop offset="30%" stop-color="#ffd9a8"/> <stop offset="70%" stop-color="#ff9a3c"/><stop offset="100%" stop-color="#c25e12"/></radialGradient></defs> <circle cx="64" cy="68" r="41" fill="url(#g16)"/> <path d="M40 44 Q36 64 44 92" fill="none" stroke="#fff" stroke-width="7" opacity=".55" stroke-linecap="round"/> <ellipse cx="52" cy="44" rx="10" ry="6" fill="#fff" opacity=".85" transform="rotate(-22 52 44)"/> <path d="M64 28 C58 46 58 88 64 104" fill="none" stroke="#c25e12" stroke-width="1.6" opacity=".45"/> <path d="M66 17 C78 5 96 8 96 17 C88 24 75 23 66 17 Z" fill="#69b06f"/> <circle cx="88" cy="90" r="2" fill="#fff" opacity=".7"/><circle cx="46" cy="96" r="1.6" fill="#fff" opacity=".6"/> </svg>', // ceramic
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="66" r="42" fill="rgba(190,225,255,.16)" stroke="#dff1ff" stroke-width="3"/> <ellipse cx="48" cy="44" rx="12" ry="7" fill="#fff" opacity=".4" transform="rotate(-25 48 44)"/> <circle cx="64" cy="70" r="16" fill="#ff8a1f"/> <circle cx="59" cy="65" r="3.2" fill="#ffdfb0" opacity=".6"/> <rect x="38" y="52" width="7" height="3.2" rx="1.2" fill="#e53935" transform="rotate(-18 38 52)"/> <rect x="82" y="58" width="7" height="3.2" rx="1.2" fill="#ffd54f" transform="rotate(24 82 58)"/> <rect x="44" y="88" width="7" height="3.2" rx="1.2" fill="#42a5f5" transform="rotate(12 44 88)"/> <rect x="80" y="84" width="7" height="3.2" rx="1.2" fill="#8bc34a" transform="rotate(-22 80 84)"/> <circle cx="72" cy="42" r="2.4" fill="#e53935"/><circle cx="50" cy="76" r="2.2" fill="#ffd54f"/> </svg>', // confetti
+    '<svg viewBox="0 0 128 128"> <circle cx="64" cy="70" r="40" fill="#ff8a1f"/> <ellipse cx="64" cy="62" rx="26" ry="22" fill="#fff" opacity=".92"/> <circle cx="55" cy="58" r="3.2" fill="#2b1a0e"/><circle cx="73" cy="58" r="3.2" fill="#2b1a0e"/> <path d="M64 64 L64 72" stroke="#ff7a00" stroke-width="5" stroke-linecap="round"/> <path d="M48 82 Q64 94 80 82 L80 90 Q64 100 48 90 Z" fill="#e53935"/> <path d="M42 46 C50 28 60 22 68 24 C78 20 88 28 92 42 C76 36 56 36 42 46 Z" fill="#fff" opacity=".92"/> <path d="M64 36 L64 25" stroke="#7a4a1c" stroke-width="5" stroke-linecap="round"/> <path d="M66 26 C77 15 94 17 94 26 C86 32 75 31 66 26 Z" fill="#3fa34d"/> </svg>', // snowman
+  ];
+
   function mandarinSVG(variant) {
-    var v = variant % 6;
-    var ice = v === 5;
-    var s = '<svg viewBox="0 0 64 64" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">';
-    s += '<ellipse cx="32" cy="58" rx="15" ry="3.6" fill="rgba(20,10,0,.18)"/>';
-    // тело
-    s += '<circle cx="32" cy="36" r="21" fill="' + (ice ? '#a9dcf4' : '#ff8a1f') + '"/>';
-    s += '<circle cx="32" cy="36" r="21" fill="none" stroke="' + (ice ? '#5db4e0' : '#df6d00') + '" stroke-width="1.6" opacity=".5"/>';
-    // дольки
-    var seg = ice ? '#7fc6e8' : '#f07c10';
-    s += '<path d="M32 15 C28.5 24 28.5 48 32 57" fill="none" stroke="' + seg + '" stroke-width="1.3" opacity=".8"/>';
-    s += '<path d="M32 15 C35.5 24 35.5 48 32 57" fill="none" stroke="' + seg + '" stroke-width="1.3" opacity=".8"/>';
-    s += '<path d="M32 15 C23 21 19 43 25 55" fill="none" stroke="' + seg + '" stroke-width="1.1" opacity=".55"/>';
-    s += '<path d="M32 15 C41 21 45 43 39 55" fill="none" stroke="' + seg + '" stroke-width="1.1" opacity=".55"/>';
-    // блик
-    s += '<ellipse cx="23.5" cy="27" rx="7" ry="5" fill="' + (ice ? '#ffffff' : '#ffdfb0') + '" opacity=".5" transform="rotate(-28 23.5 27)"/>';
-    if (!ice) {
-      // веточка и лист
-      s += '<path d="M32 16.5 L32 10.5" stroke="#7a4a1c" stroke-width="3.2" stroke-linecap="round"/>';
-      s += '<path d="M33 11.5 C40 4.5 50.5 6 50.5 12 C46 16.5 38 16.5 33 11.5 Z" fill="#3fa34d"/>';
-      s += '<path d="M34.5 11.5 C40 8.5 46 9 48.5 12" fill="none" stroke="#2c7c38" stroke-width="1.1"/>';
-    }
-    // снежная шапка
-    s += '<path d="M17.5 22.5 C21.5 12.5 29 9 32 10 C36 8 43.5 12 47 20.5 C40 17.5 25.5 17.5 17.5 22.5 Z" fill="#ffffff" opacity=".94"/>';
-    s += '<circle cx="23.5" cy="19" r="2.3" fill="#fff"/><circle cx="31" cy="15.8" r="2.7" fill="#fff"/><circle cx="39" cy="17.6" r="2.3" fill="#fff"/>';
-    s += '<circle cx="44" cy="21.5" r="1.7" fill="#eef5ff"/><circle cx="19" cy="23.5" r="1.6" fill="#eef5ff"/>';
-    if (v === 1) {
-      // бант
-      s += '<path d="M20.5 13 L11 6.5 L9 14 L11 21.5 L20.5 16.5 Z" fill="#e53935"/>';
-      s += '<path d="M20.5 13 L30 8.5 L33.5 15 L29 21 L20.5 16.5 Z" fill="#ef5350"/>';
-      s += '<circle cx="21" cy="14.8" r="3.2" fill="#c62828"/>';
-    } else if (v === 2) {
-      // золотая звёздочка и искры
-      s += '<path d="M53 11 l1.6 3.6 3.9 .4 -2.9 2.6 .8 3.8 -3.4 -1.9 -3.4 1.9 .8 -3.8 -2.9 -2.6 3.9 -.4 z" fill="#ffd54f"/>';
-      s += '<circle cx="12" cy="31" r="1.7" fill="#fff" opacity=".9"/><circle cx="55" cy="41" r="1.5" fill="#ffe082"/>';
-    } else if (v === 3) {
-      // снежинки-искры
-      s += '<path d="M13.5 30.5 h4 M15.5 28.5 v4" stroke="#e8f4ff" stroke-width="1.6" stroke-linecap="round"/>';
-      s += '<path d="M50 26 h3.6 M51.8 24.2 v3.6" stroke="#e8f4ff" stroke-width="1.5" stroke-linecap="round"/>';
-      s += '<path d="M15 45 h3 M16.5 43.5 v3" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>';
-    } else if (v === 4) {
-      // мишура (вращается — см. класс ny2027-rot)
-      s += '<path d="M10 36 C18 28 26 42 34 34 C42 26 50 40 58 32" fill="none" stroke="#ffd54f" stroke-width="2.6" stroke-linecap="round"/>';
-      s += '<path d="M10 36 C18 28 26 42 34 34 C42 26 50 40 58 32" fill="none" stroke="#e53935" stroke-width="1" stroke-dasharray="3 4"/>';
-      s += '<circle cx="18" cy="33" r="1.8" fill="#e53935"/><circle cx="34" cy="34" r="1.8" fill="#c62828"/><circle cx="50" cy="34" r="1.8" fill="#e53935"/>';
-    } else if (v === 5) {
-      // ледяной кристалл
-      s += '<path d="M32 20 L34 30 L44 26 L36 34 L46 40 L35 39 L36 50 L31 40 L22 46 L28 36 L18 33 L29 31 Z" fill="#ffffff" opacity=".35"/>';
-      s += '<path d="M20 28 l3 0 m-1.5 -1.5 l0 3" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>';
-      s += '<path d="M48 44 l3 0 m-1.5 -1.5 l0 3" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>';
-      s += '<circle cx="46" cy="22" r="1.6" fill="#fff"/><circle cx="18" cy="44" r="1.4" fill="#fff"/>';
-    }
-    s += '</svg>';
-    return s;
+    var i = Math.abs(variant || 0) % MANDARIN_STYLES.length;
+    return MANDARIN_STYLES[i];
   }
 
   function markupFor(item) {
@@ -414,7 +386,6 @@
     // мишура (variant 4) медленно вращается; «юла» крутится всегда
     var rot = '';
     if (item.type === 'spinner') rot = ' ny2027-inner--spin';
-    else if (!img && !cfg.emoji && item.variant % 6 === 4) rot = ' ny2027-rot';
     return '<div class="ny2027-inner' + rot + '">' + inner + '</div>';
   }
 
