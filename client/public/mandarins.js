@@ -517,7 +517,7 @@
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
     '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form .ny2027-submit{min-height:44px}.ny2027-toggle{min-height:44px;font-size:12.5px;padding:12px}.ny2027-counter{padding:12px 18px 12px 12px}}',
     // ── новогодний декор (некликабельный): светящиеся ассеты ──
-    '.ny-decor{position:absolute;left:0;top:0;width:100%;z-index:2147481500;pointer-events:none;overflow:visible}',
+    '.ny-decor{position:absolute;left:0;top:0;width:100%;z-index:2147481500;pointer-events:none;overflow:hidden}',
     '.ny-decor img{display:block;pointer-events:none}',
     '.ny-decor-tree{position:absolute;right:12px;bottom:28px;width:106px;height:auto;',
     'filter:drop-shadow(0 0 18px rgba(255,190,90,.32));animation:ny-decor-breathe 7s cubic-bezier(.45,0,.55,1) infinite}',
@@ -1764,15 +1764,16 @@
     decorLayer.className = 'ny-decor';
     document.body.appendChild(decorLayer);
     measureDecor();
+    var layerH = parseFloat(decorLayer.style.height) || (window.innerHeight * 3);
     window.addEventListener('resize', function () {
       if (gen === decorGen) measureDecor();
     });
 
     if (d.balls) decorBalls();
     if (d.tree) decorTree();
-    if (d.gifts) decorFloaters('gift', 6, false, rnd);
-    if (d.bells) decorFloaters('bell', 6, false, rnd);
-    if (d.stars) decorFloaters('snow', 6, true, rnd);
+    if (d.gifts) decorFloaters('gift', 6, false, rnd, layerH);
+    if (d.bells) decorFloaters('bell', 6, false, rnd, layerH);
+    if (d.stars) decorFloaters('snow', 6, true, rnd, layerH);
   }
 
   // ёлочка — одна, в правом нижнем углу страницы (у самого низа)
@@ -1800,7 +1801,7 @@
   }
 
   // летающие элементы: разбросаны по всей длине страницы, мягко дрейфуют
-  function decorFloaters(kind, count, ice, rnd) {
+  function decorFloaters(kind, count, ice, rnd, layerH) {
     for (var i = 0; i < count; i++) {
       var img = document.createElement('img');
       img.className = 'ny-decor-fly' + (ice ? ' ny-decor-ice' : '');
@@ -1812,8 +1813,9 @@
         : 25 + rnd() * 20;
       img.style.width = size + 'px';
       img.style.left = (4 + rnd() * 88) + '%';
-      // равномерно по всей высоте документа, с лёгким смещением
-      img.style.top = (3 + ((i + rnd() * 0.8) / count) * 92) + '%';
+      // пиксели, а не проценты: проценты «уезжают» при росте слоя и растягивают страницу
+      var frac = (3 + ((i + rnd() * 0.8) / count) * 88) / 100;
+      img.style.top = (frac * Math.max(0, layerH - 200)) + 'px';
       decorLayer.appendChild(img);
       if (reduced) continue;
       var dx = rnd() * 130 - 65;
