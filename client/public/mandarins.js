@@ -948,7 +948,7 @@
 
   /* ---------------- таймер охоты: старт от первого мандарина ---------------- */
 
-  var run = { startedAt: 0, finishedAt: 0 };
+  var run = { startedAt: 0, finishedAt: 0, token: null };
 
   function loadRun() {
     try {
@@ -957,6 +957,7 @@
         var r = JSON.parse(raw);
         run.startedAt = r.startedAt || 0;
         run.finishedAt = r.finishedAt || 0;
+        run.token = r.token || null;
       }
     } catch (e) {}
   }
@@ -969,32 +970,58 @@
     if (run.startedAt && run.startedAt < w) {
       run.startedAt = 0;
       run.finishedAt = 0;
+      run.token = null;
+      tokenTries = 0;
       saveRun();
     }
   }
 
   function saveRun() {
     try {
-      localStorage.setItem(KEY_RUN, JSON.stringify({ startedAt: run.startedAt, finishedAt: run.finishedAt }));
+      localStorage.setItem(KEY_RUN, JSON.stringify({ startedAt: run.startedAt, finishedAt: run.finishedAt, token: run.token }));
     } catch (e) {}
   }
 
+  // подписанный токен старта с сервера: без него результат не примут
+  var tokenTries = 0;
+  function ensureRunToken() {
+    if (run.token || tokenTries >= 5) return;
+    tokenTries++;
+    var base = String(cfg.apiBase || '').replace(/\/+$/, '');
+    if (!base || typeof fetch !== 'function') return;
+    fetch(base + '/api/ny2027/run/start', { method: 'POST', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (j && j.success && j.data && j.data.token) {
+          run.token = j.data.token;
+          saveRun();
+        } else {
+          setTimeout(ensureRunToken, 4000);
+        }
+      })
+      .catch(function () { setTimeout(ensureRunToken, 4000); });
+  }
+
   function noteRunCatch() {
-    if (run.startedAt) return;
-    run.startedAt = Date.now();
-    saveRun();
-    toast('⏱ Время старта зафиксировано');
-    updateTimers();
+    if (!run.startedAt) {
+      run.startedAt = Date.now();
+      saveRun();
+      toast('⏱ Время старта зафиксировано');
+      updateTimers();
+    }
+    ensureRunToken();
   }
 
   function finishRun() {
     if (!run.startedAt) {
       run.startedAt = Date.now();
+      saveRun();
     }
     if (!run.finishedAt) {
       run.finishedAt = Date.now();
       saveRun();
     }
+    ensureRunToken();
     finaleFx();
     toast('🏁 Финиш зафиксирован: ' + fmtDur(run.finishedAt - run.startedAt));
     updateTimers();
@@ -1651,7 +1678,8 @@
         score: caughtCount,
         durationMs: run.startedAt ? (run.finishedAt || Date.now()) - run.startedAt : null,
         startedAt: run.startedAt ? new Date(run.startedAt).toISOString() : null,
-        finishedAt: run.finishedAt ? new Date(run.finishedAt).toISOString() : null
+        finishedAt: run.finishedAt ? new Date(run.finishedAt).toISOString() : null,
+        token: run.token || null
       })
     })
       .then(function (r) {
@@ -1687,6 +1715,13 @@
         var code = res.j && (res.j.code || res.j.errorCode);
         var errMsg = (res.j && (res.j.error || res.j.message)) || 'Не удалось записать результат';
         if (code === 'PHONE_EXISTS') errMsg = 'Этот телефон уже записан';
+        if (code === 'NEED_TOKEN' || code === 'BAD_TOKEN' || code === 'TIME_MISMATCH') {
+          errMsg = 'Не удалось подтвердить время — обновите страницу и отправьте результат ещё раз';
+          tokenTries = 0;
+          run.token = null;
+          saveRun();
+          ensureRunToken();
+        }
         msg.className = 'ny2027-form-msg err';
         msg.textContent = errMsg;
         btn.disabled = false;

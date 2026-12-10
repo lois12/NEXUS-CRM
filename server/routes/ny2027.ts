@@ -11,6 +11,7 @@ import {
   getNy2027Settings,
   updateNy2027Settings,
   restartNy2027,
+  startNy2027Run,
 } from '../controllers/ny2027Controller';
 
 // Админская часть — только для авторизованных.
@@ -27,6 +28,7 @@ router.post('/ny2027/restart', authenticateToken, restartNy2027);
 // Публичная часть — игра на сайтах (Тильда) без логина
 const publicRouter = Router();
 publicRouter.get('/ny2027/state', getNy2027State);
+publicRouter.post('/ny2027/run/start', rateLimitSubmit, startNy2027Run);
 publicRouter.get('/ny2027/results/check', checkNy2027Result);
 publicRouter.post('/ny2027/results', rateLimitSubmit, submitNy2027Result);
 

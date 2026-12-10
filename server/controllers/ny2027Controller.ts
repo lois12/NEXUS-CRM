@@ -1,7 +1,52 @@
+import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { JWT_SECRET } from '../config';
+
+/* ---- подписанный токен старта охоты: nonce + время, HMAC от JWT_SECRET ---- */
+
+const TOKEN_MAX_AGE_MS = 86400000 * 30;
+const TOKEN_FUTURE_SLACK_MS = 120000;
+const TIME_SLACK_MS = 60000;
+const LATE_CREDIT_MAX_MS = 15 * 60000;
+
+function runTokenKey(): Buffer {
+  return crypto.createHash('sha256').update('ny2027-run-token:' + JWT_SECRET).digest();
+}
+
+export function issueRunToken(now: number = Date.now()): { token: string; issuedAt: number } {
+  const nonce = crypto.randomBytes(8).toString('hex');
+  const body = now + '.' + nonce;
+  const sig = crypto.createHmac('sha256', runTokenKey()).update(body).digest('base64url');
+  return { token: 'v1.' + body + '.' + sig, issuedAt: now };
+}
+
+export function verifyRunToken(token: unknown, now: number = Date.now()): { issuedAt: number } | null {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 200) return null;
+  const parts = token.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  const issuedAt = Number(parts[1]);
+  if (!Number.isFinite(issuedAt) || !/^[0-9a-f]{8,32}$/.test(parts[2])) return null;
+  const expected = crypto.createHmac('sha256', runTokenKey()).update(parts[1] + '.' + parts[2]).digest('base64url');
+  const a = Buffer.from(parts[3]);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (issuedAt > now + TOKEN_FUTURE_SLACK_MS) return null;
+  if (now - issuedAt > TOKEN_MAX_AGE_MS) return null;
+  return { issuedAt };
+}
+
+/** Публично: выдаёт подписанный токен старта охоты */
+export const startNy2027Run = (req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: issueRunToken() });
+  } catch (error) {
+    console.error('startNy2027Run error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
 
 /**
  * NY2027 — результаты новогодней игры «поймай мандарин».
@@ -48,10 +93,33 @@ export const submitNy2027Result = (req: Request, res: Response) => {
       });
     }
 
+    // подписанный токен старта: подлог времени через прямой API закрывается
+    const verified = verifyRunToken(req.body?.token);
+    if (!verified) {
+      return res.status(400).json({
+        success: false,
+        code: 'NEED_TOKEN',
+        error: 'Не подтверждено время старта — обновите страницу и попробуйте снова',
+      });
+    }
+    const elapsed = Date.now() - verified.issuedAt;
+    const startedMs = startedAt ? Date.parse(startedAt) : NaN;
+    const lateCredit = Number.isFinite(startedMs)
+      ? Math.min(Math.max(0, verified.issuedAt - startedMs), LATE_CREDIT_MAX_MS)
+      : 0;
+    if (durationMs != null && durationMs > elapsed + lateCredit + TIME_SLACK_MS) {
+      return res.status(400).json({
+        success: false,
+        code: 'TIME_MISMATCH',
+        error: 'Время прохождения не сходится с временем старта',
+      });
+    }
+    const tokenIssuedAt = new Date(verified.issuedAt).toISOString();
+
     const id = uuidv4();
     run(
-      `INSERT INTO ny2027_results (id, name, phone, score, ip, userAgent, durationMs, startedAt, finishedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ny2027_results (id, name, phone, score, ip, userAgent, durationMs, startedAt, finishedAt, tokenIssuedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         name,
@@ -62,6 +130,7 @@ export const submitNy2027Result = (req: Request, res: Response) => {
         durationMs,
         startedAt,
         finishedAt,
+        tokenIssuedAt,
       ]
     );
 
@@ -85,8 +154,8 @@ export const submitNy2027Result = (req: Request, res: Response) => {
 export const listNy2027Results = (req: AuthRequest, res: Response) => {
   try {
     const { total, flagMinutes } = flagLimits();
-    const rows = query<{ score: number; durationMs: number | null }>(
-      `SELECT id, name, phone, score, submittedAt, durationMs, startedAt, finishedAt
+    const rows = query<{ score: number; durationMs: number | null; tokenIssuedAt: string | null; submittedAt: string }>(
+      `SELECT id, name, phone, score, submittedAt, durationMs, startedAt, finishedAt, tokenIssuedAt
        FROM ny2027_results
        ORDER BY score DESC, (durationMs IS NULL) ASC, durationMs ASC, submittedAt ASC
        LIMIT 1000`
@@ -151,19 +220,27 @@ const DEFAULT_TOTAL = 2027;
  * счёт больше лимита, либо полный сбор быстрее N минут.
  */
 export function flagReasonFor(
-  row: { score: number; durationMs: number | null },
+  row: {
+    score: number;
+    durationMs: number | null;
+    tokenIssuedAt?: string | null;
+    submittedAt?: string | null;
+  },
   total: number,
   flagMinutes: number
 ): string | null {
   if (row.score > total) return 'счёт больше лимита';
-  if (
-    row.score > 0 &&
-    row.score >= total &&
-    row.durationMs != null &&
-    row.durationMs < flagMinutes * 60000
-  ) {
-    return 'полный сбор за ' + Math.max(1, Math.round(row.durationMs / 60000)) + ' мин';
+  const limit = flagMinutes * 60000;
+  const spans: number[] = [];
+  if (row.durationMs != null) spans.push(row.durationMs);
+  if (row.tokenIssuedAt && row.submittedAt) {
+    const real = Date.parse(row.submittedAt) - Date.parse(row.tokenIssuedAt);
+    if (Number.isFinite(real) && real >= 0) spans.push(real);
   }
+  if (row.score > 0 && row.score >= total && spans.length && Math.min(...spans) < limit) {
+    return 'полный сбор за ' + Math.max(1, Math.round(Math.min(...spans) / 60000)) + ' мин';
+  }
+  if (row.score > 0 && !row.tokenIssuedAt) return 'время не подтверждено';
   return null;
 }
 
