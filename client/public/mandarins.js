@@ -517,11 +517,13 @@
     // мобильные/тач: без авто-зума iOS на инпутах, крупнее зоны нажатия
     '@media (pointer:coarse){.ny2027-input{font-size:16px;min-height:44px}.ny2027-form .ny2027-submit{min-height:44px}.ny2027-toggle{min-height:44px;font-size:12.5px;padding:12px}.ny2027-counter{padding:12px 18px 12px 12px}}',
     // ── новогодний декор (некликабельный): светящиеся ассеты ──
-    '.ny-decor{position:absolute;left:0;top:0;width:100%;z-index:2147481500;pointer-events:none;overflow:hidden}',
+    '.ny-decor{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147481500;pointer-events:none;overflow:hidden}',
+    '.ny-decor-world{position:absolute;left:0;top:0;width:100%;height:0}',
     '.ny-decor img{display:block;pointer-events:none}',
-    '.ny-decor-tree{position:absolute;right:12px;bottom:28px;width:106px;height:auto;',
+    '.ny-decor-tree-wrap{position:absolute;right:12px;transform:translateY(-100%)}',
+    '.ny-decor-tree{display:block;width:106px;height:auto;',
     'filter:drop-shadow(0 0 18px rgba(255,190,90,.32));animation:ny-decor-breathe 7s cubic-bezier(.45,0,.55,1) infinite}',
-    '.ny-decor-hang{position:fixed;top:-8px;transform-origin:top center;animation:ny-decor-sway 6.5s cubic-bezier(.45,0,.55,1) infinite}',
+    '.ny-decor-hang{position:absolute;top:-8px;transform-origin:top center;animation:ny-decor-sway 6.5s cubic-bezier(.45,0,.55,1) infinite}',
     '.ny-decor-fly{position:absolute;filter:drop-shadow(0 0 14px rgba(255,190,90,.28))}',
     '.ny-decor-ice{filter:drop-shadow(0 0 14px rgba(120,200,255,.34)) !important}',
     '@keyframes ny-decor-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.02)}}',
@@ -570,7 +572,8 @@
   function measure() {
     var doc = document.documentElement;
     scrollable = Math.max(1, doc.scrollHeight - window.innerHeight);
-    if (layer) layer.style.height = doc.scrollHeight + 'px';
+    // слою намеренно не задаём height = scrollHeight: такая высота «пинает»
+    // страницу и оставляет пустой кусок внизу, когда контент усаживается
   }
 
   function docYFor(item) {
@@ -1030,6 +1033,7 @@
     } else {
       timersEl.style.display = 'none';
     }
+    placeDecorTree();
   }
 
   function toast(text) {
@@ -1707,7 +1711,10 @@
   };
 
   var decorLayer = null;
-  var decorGen = 0;
+  var decorWorld = null;
+  var decorTreeWrap = null;
+  var decorScrollBound = false;
+  var decorScrollRaf = 0;
   var lastDecorSig = '';
 
   function mergeDecor() {
@@ -1738,13 +1745,41 @@
     return mulberry32(h >>> 0);
   }
 
-  function measureDecor() {
-    if (!decorLayer) return;
-    var h = Math.max(
+  function contentHeight() {
+    return Math.max(
       document.documentElement.scrollHeight,
       document.body ? document.body.scrollHeight : 0
     );
-    decorLayer.style.height = h + 'px';
+  }
+
+  // слой декора fixed: мир внутри сдвигается на -scrollY,
+  // поэтому декор не участвует в высоте страницы
+  function syncDecorWorld() {
+    if (!decorWorld) return;
+    var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+    decorWorld.style.transform = 'translate3d(0,' + (-sy) + 'px,0)';
+  }
+
+  function queueDecorWorld() {
+    if (decorScrollRaf) return;
+    decorScrollRaf = requestAnimationFrame(function () {
+      decorScrollRaf = 0;
+      syncDecorWorld();
+    });
+  }
+
+  function placeDecorTree() {
+    if (!decorTreeWrap) return;
+    // низ ёлки — над доком (кнопка + счётчик + чипы), иначе её перекрывает
+    // счётчик-мешок и она выглядит обрезанной; открытая форма — по делу
+    var dockH = 0;
+    var row = document.querySelector('.ny2027-row');
+    var timers = document.querySelector('.ny2027-timers');
+    if (row) dockH += row.getBoundingClientRect().height;
+    if (timers && timers.style.display !== 'none') {
+      dockH += 8 + timers.getBoundingClientRect().height;
+    }
+    decorTreeWrap.style.top = Math.max(0, contentHeight() - (dockH + 46)) + 'px';
   }
 
   // пересобирает декор; при старте и при изменении настроек из CRM
@@ -1754,37 +1789,49 @@
     if (decorLayer) {
       decorLayer.remove();
       decorLayer = null;
+      decorWorld = null;
+      decorTreeWrap = null;
     }
-    decorGen++;
     if (isExcludedPage()) return;
     // каждый эффект управляется своей галочкой; enabled — просто общий
     // переключатель в CRM (массовое вкл/выкл), но не блокирует выбор
 
-    var gen = decorGen;
     var rnd = decorRnd();
     decorLayer = document.createElement('div');
     decorLayer.className = 'ny-decor';
+    decorWorld = document.createElement('div');
+    decorWorld.className = 'ny-decor-world';
+    decorLayer.appendChild(decorWorld);
     document.body.appendChild(decorLayer);
-    measureDecor();
-    var layerH = parseFloat(decorLayer.style.height) || (window.innerHeight * 3);
-    window.addEventListener('resize', function () {
-      if (gen === decorGen) measureDecor();
-    });
+    if (!decorScrollBound) {
+      decorScrollBound = true;
+      window.addEventListener('scroll', queueDecorWorld, { passive: true });
+      window.addEventListener('resize', function () {
+        placeDecorTree();
+        syncDecorWorld();
+      });
+    }
+    syncDecorWorld();
 
     if (d.balls) decorBalls();
     if (d.tree) decorTree();
-    if (d.gifts) decorFloaters('gift', 6, false, rnd, layerH);
-    if (d.bells) decorFloaters('bell', 6, false, rnd, layerH);
-    if (d.stars) decorFloaters('snow', 6, true, rnd, layerH);
+    if (d.gifts) decorFloaters('gift', 6, false, rnd);
+    if (d.bells) decorFloaters('bell', 6, false, rnd);
+    if (d.stars) decorFloaters('snow', 6, true, rnd);
   }
 
   // ёлочка — одна, в правом нижнем углу страницы (у самого низа)
   function decorTree() {
+    var wrap = document.createElement('div');
+    wrap.className = 'ny-decor-tree-wrap';
     var img = document.createElement('img');
     img.className = 'ny-decor-tree';
     img.alt = '';
     img.src = decorSrc('tree');
-    decorLayer.appendChild(img);
+    wrap.appendChild(img);
+    decorWorld.appendChild(wrap);
+    decorTreeWrap = wrap;
+    placeDecorTree();
   }
 
   // гирлянда игрушек — 5 штук в хедере, закреплены у верха экрана
@@ -1803,7 +1850,8 @@
   }
 
   // летающие элементы: разбросаны по всей длине страницы, мягко дрейфуют
-  function decorFloaters(kind, count, ice, rnd, layerH) {
+  function decorFloaters(kind, count, ice, rnd) {
+    var layerH = contentHeight();
     for (var i = 0; i < count; i++) {
       var img = document.createElement('img');
       img.className = 'ny-decor-fly' + (ice ? ' ny-decor-ice' : '');
@@ -1818,7 +1866,7 @@
       // пиксели, а не проценты: проценты «уезжают» при росте слоя и растягивают страницу
       var frac = (3 + ((i + rnd() * 0.8) / count) * 88) / 100;
       img.style.top = (frac * Math.max(0, layerH - 200)) + 'px';
-      decorLayer.appendChild(img);
+      decorWorld.appendChild(img);
       if (reduced) continue;
       var dx = rnd() * 130 - 65;
       var dy = rnd() * 150 - 75;
