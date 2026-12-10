@@ -26,14 +26,11 @@ interface Ny2027Settings {
 const MEDAL_COLORS = ['#ffd54f', '#cfd8dc', '#d7a86e'];
 
 const DECOR_ITEMS: Array<{ key: string; label: string }> = [
-  { key: 'blizzard', label: 'Метель с ветром' },
-  { key: 'drift', label: 'Позёмка внизу' },
-  { key: 'garland', label: 'Гирлянда сверху' },
-  { key: 'lanterns', label: 'Фонарики по бокам' },
-  { key: 'sleigh', label: 'Сани с оленями' },
-  { key: 'moroz', label: 'Дед Мороз' },
-  { key: 'bunny', label: 'Зайчик с конфеткой' },
-  { key: 'cat', label: 'Спящий котик' },
+  { key: 'gifts', label: 'Подарки · 6 летают' },
+  { key: 'tree', label: 'Ёлочка в углу' },
+  { key: 'stars', label: 'Звёзды · 6 летают' },
+  { key: 'bells', label: 'Колокольчики · 6 летают' },
+  { key: 'balls', label: 'Игрушки в хедере · 5' },
 ];
 
 function toLocalInput(iso: string | null): string {
@@ -287,8 +284,7 @@ export default function NY2027Results() {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [decorCfg, setDecorCfg] = useState<Record<string, boolean>>({
-    enabled: true, blizzard: true, drift: true, garland: true,
-    lanterns: true, sleigh: true, moroz: true, bunny: true, cat: true,
+    enabled: true, gifts: true, tree: true, stars: true, bells: true, balls: true,
   });
 
   const refresh = useCallback(async () => {
