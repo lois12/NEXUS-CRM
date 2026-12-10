@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticateToken } from '../middleware/auth';
-import { rateLimitRegistration } from '../middleware/rateLimit';
+import { rateLimitSubmit } from '../middleware/rateLimit';
 import {
   submitNy2027Result,
   listNy2027Results,
@@ -28,7 +28,7 @@ router.post('/ny2027/restart', authenticateToken, restartNy2027);
 const publicRouter = Router();
 publicRouter.get('/ny2027/state', getNy2027State);
 publicRouter.get('/ny2027/results/check', checkNy2027Result);
-publicRouter.post('/ny2027/results', rateLimitRegistration, submitNy2027Result);
+publicRouter.post('/ny2027/results', rateLimitSubmit, submitNy2027Result);
 
 export { publicRouter };
 export default router;

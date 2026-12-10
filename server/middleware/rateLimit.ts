@@ -109,6 +109,35 @@ export function rateLimitRegistration(req: Request, res: Response, next: NextFun
   next();
 }
 
+// ── Submit contest result: 60 attempts per IP per hour ──
+// (один IP = один Wi-Fi мероприятия; телефон и так уникален, лимит — страховка от мусора)
+
+const submitAttempts = new Map<string, { count: number; windowStart: number }>();
+const SUBMIT_MAX = 60;
+const SUBMIT_WINDOW = 60 * 60 * 1000; // 1 hour
+
+export function rateLimitSubmit(req: Request, res: Response, next: NextFunction) {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+
+  let entry = submitAttempts.get(ip);
+  if (!entry || (now - entry.windowStart > SUBMIT_WINDOW)) {
+    entry = { count: 0, windowStart: now };
+    submitAttempts.set(ip, entry);
+  }
+
+  if (entry.count >= SUBMIT_MAX) {
+    const retryMin = Math.ceil((SUBMIT_WINDOW - (now - entry.windowStart)) / 60000);
+    return res.status(429).json({
+      success: false,
+      error: `Слишком много отправок с одного адреса. Попробуйте через ${retryMin} мин.`,
+    });
+  }
+
+  entry.count++;
+  next();
+}
+
 // ── Checkin rate limit: 20 attempts per IP per 10 minutes ──
 
 const checkinAttempts = new Map<string, { count: number; windowStart: number }>();
