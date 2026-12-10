@@ -242,28 +242,46 @@
 
   function resolvePageNumber(cb) {
     var explicit = detectPageSync();
-    function done(list) {
-      if (list && list.length) {
-        // исключённые страницы не участвуют в дележе — их доля достаётся остальным
-        var playable = [];
-        for (var i = 0; i < list.length; i++) {
-          if (!isExcludedUrl(list[i])) playable.push(list[i]);
-        }
-        if (playable.length) {
-          pagesList = playable;
-          pageCount = playable.length;
-          if (!explicit) {
-            var idx = indexOfPath(playable);
-            if (idx >= 0) { cb(idx + 1); return; }
-          }
+    var resolved = false;
+    var pending = 2;
+    var listA = null;
+    var listB = null;
+
+    function finish(pageNum) {
+      if (resolved) return;
+      resolved = true;
+      cb(pageNum);
+    }
+
+    function applyList(list) {
+      if (!list || !list.length) return false;
+      var playable = [];
+      for (var i = 0; i < list.length; i++) {
+        if (!isExcludedUrl(list[i])) playable.push(list[i]);
+      }
+      if (!playable.length) return false;
+      pagesList = playable;
+      pageCount = playable.length;
+      if (!explicit) {
+        var idx = indexOfPath(playable);
+        if (idx >= 0) {
+          finish(idx + 1);
+          return true;
         }
       }
-      cb(explicit || hashPage(location.pathname));
+      return false;
     }
-    loadPagesList(function (list) {
-      if (list) { done(list); return; }
-      loadSitemap(done);
-    });
+
+    function settle() {
+      if (--pending > 0) return;
+      // приоритет у ручного списка; оба источника уже получены параллельно
+      var list = listA && listA.length ? listA : listB;
+      if (applyList(list)) return;
+      finish(explicit || hashPage(location.pathname));
+    }
+
+    loadPagesList(function (list) { listA = list; settle(); });
+    loadSitemap(function (list) { listB = list; settle(); });
   }
 
   var currentPage = 1;
@@ -1936,13 +1954,27 @@
     }
     if (isExcludedPage()) return; // на этих страницах мандаринов нет
     injectStyles();
+    initDecor(); // декор стартует сразу, настройки из CRM догонят его фоном
+
+    // состояние и номер страницы тянем параллельно — игра стартует,
+    // когда оба готовы (раньше запросы шли цепочкой и тормозили старт)
+    var stateReady = false;
+    var pageReady = false;
+    var page = 1;
+    function launch() {
+      if (!stateReady || !pageReady) return;
+      currentPage = page;
+      if (gameActive) startGame();
+      startStatePoll();
+    }
     syncWithServer(function () {
-      initDecor();
-      resolvePageNumber(function (page) {
-        currentPage = page;
-        if (gameActive) startGame();
-        startStatePoll();
-      });
+      stateReady = true;
+      launch();
+    });
+    resolvePageNumber(function (p) {
+      page = p;
+      pageReady = true;
+      launch();
     });
   }
 
