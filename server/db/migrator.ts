@@ -47,6 +47,7 @@ import './migrations/031_ny2027_settings';
 import './migrations/032_ny2027_results_time';
 import './migrations/033_ny2027_settings_decor';
 import './migrations/034_ny2027_settings_total';
+import './migrations/035_ny2027_settings_flag';
 
 export function runMigrations(): void {
   run(`CREATE TABLE IF NOT EXISTS schema_migrations (
