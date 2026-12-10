@@ -1765,8 +1765,9 @@
       decorLayer = null;
     }
     decorGen++;
-    if (!d.enabled) return;
     if (isExcludedPage()) return;
+    // каждый эффект управляется своей галочкой; enabled — просто общий
+    // переключатель в CRM (массовое вкл/выкл), но не блокирует выбор
 
     var gen = decorGen;
     var rnd = decorRnd();
