@@ -141,11 +141,19 @@ app.use(express.static(CLIENT_DIST, {
     if (filePath.endsWith('.html') || filePath.endsWith('mandarins.js')) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     }
+    // ES-модули (например, ort-wasm-simd-threaded.mjs) требуют корректного JS MIME-типа
+    if (filePath.endsWith('.mjs')) {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    }
   },
 }));
 
 // Serve ML models (cache 30 days — large files)
 app.use('/models', express.static(MODELS_DIR, { maxAge: '30d', etag: true }));
+// Missing /models/* must return 404, never fall through to SPA index.html (which breaks ONNX parsing)
+app.use('/models', (_req, res) => {
+  res.status(404).json({ error: 'Model not found' });
+});
 
 // API Routes
 app.use('/api/auth', authRoutes);

@@ -1,459 +1,1107 @@
-import { useState, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, Download, Trash2, Image as ImageIcon, Loader2, Sliders, Paintbrush, Eye, EyeOff, Zap } from 'lucide-react';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import {
+  Upload,
+  Download,
+  Trash2,
+  Image as ImageIcon,
+  Loader2,
+  Paintbrush,
+  Eye,
+  EyeOff,
+  Zap,
+  Undo2,
+  Pipette,
+  Copy,
+  RefreshCw,
+  Check,
+  Eraser,
+  RotateCcw,
+} from 'lucide-react';
+import { showToast } from '../components/ui/NexusModal';
+import {
+  type RemoveMode,
+  type BrushMode,
+  type WorkingImage,
+  type MaskModel,
+  type SeedColor,
+  isAiModelReady,
+  loadWorkingImage,
+  samplePixelColor,
+  runLocalU2NetP,
+  runFloodFill,
+  buildEffectiveAlpha,
+  applyAlphaToImageData,
+  drawMaskOverlay,
+  createEmptyMask,
+  createMaskFromAlpha,
+  paintBrushStroke,
+  computeRemovedPercent,
+  imageDataToPngBlob,
+} from '../utils/bgRemoverEngine';
 
-// U2Net preprocessing: resize to 320x320, normalize to [0,1], CHW format
-function preprocess(canvas: HTMLCanvasElement): Float32Array {
-  const size = 320;
-  const temp = document.createElement('canvas');
-  temp.width = size;
-  temp.height = size;
-  const ctx = temp.getContext('2d')!;
-  ctx.drawImage(canvas, 0, 0, size, size);
-  const data = ctx.getImageData(0, 0, size, size).data;
+type PreviewBg = 'checker' | 'white' | 'dark';
 
-  const input = new Float32Array(3 * size * size);
-  for (let i = 0; i < size * size; i++) {
-    input[i] = data[i * 4] / 255;           // R
-    input[size * size + i] = data[i * 4 + 1] / 255; // G
-    input[2 * size * size + i] = data[i * 4 + 2] / 255; // B
-  }
-  return input;
-}
-
-// Post-process: resize mask back to original size
-function postprocess(maskData: Float32Array, origW: number, origH: number): Uint8Array {
-  const size = 320;
-  const temp = document.createElement('canvas');
-  temp.width = size;
-  temp.height = size;
-  const ctx = temp.getContext('2d')!;
-  const imgData = ctx.createImageData(size, size);
-
-  for (let i = 0; i < size * size; i++) {
-    const v = Math.max(0, Math.min(1, maskData[i])) * 255;
-    imgData.data[i * 4] = v;
-    imgData.data[i * 4 + 1] = v;
-    imgData.data[i * 4 + 2] = v;
-    imgData.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(imgData, 0, 0);
-
-  // Scale mask to original size
-  const out = document.createElement('canvas');
-  out.width = origW;
-  out.height = origH;
-  const outCtx = out.getContext('2d')!;
-  outCtx.drawImage(temp, 0, 0, origW, origH);
-  const scaled = outCtx.getImageData(0, 0, origW, origH).data;
-
-  const mask = new Uint8Array(origW * origH);
-  for (let i = 0; i < origW * origH; i++) {
-    // U2Net: high value = foreground (keep), low value = background (remove)
-    mask[i] = scaled[i * 4] > 128 ? 0 : 1;
-  }
-  return mask;
-}
-
-async function runU2Net(imageData: ImageData, w: number, h: number): Promise<Uint8Array> {
-  const ort = await import('onnxruntime-web');
-  ort.env.wasm.numThreads = 1;
-
-  // Preprocess
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.putImageData(imageData, 0, 0);
-  const input = preprocess(canvas);
-
-  // Create tensor
-  const tensor = new ort.Tensor('float32', input, [1, 3, 320, 320]);
-
-  // Load model
-  const session = await ort.InferenceSession.create('/models/RMBG-2.0/model.onnx', {
-    executionProviders: ['wasm'],
-  });
-
-  // Run inference
-  const feeds: Record<string, any> = {};
-  feeds[session.inputNames[0]] = tensor;
-  const results = await session.run(feeds);
-  const output = results[session.outputNames[0]].data as Float32Array;
-
-  // Post-process
-  return postprocess(output, w, h);
-}
-
-// Canvas-based fallback (flood-fill)
-function removeBgCanvas(imageData: ImageData, tolerance: number): Uint8Array {
-  const { width, height, data } = imageData;
-  const visited = new Uint8Array(width * height);
-  const mask = new Uint8Array(width * height);
-
-  const samples: [number, number, number][] = [];
-  for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 20))) {
-    samples.push([data[x * 4], data[x * 4 + 1], data[x * 4 + 2]]);
-    const bi = ((height - 1) * width + x) * 4;
-    samples.push([data[bi], data[bi + 1], data[bi + 2]]);
-  }
-  for (let y = 0; y < height; y += Math.max(1, Math.floor(height / 20))) {
-    samples.push([data[y * width * 4], data[y * width * 4 + 1], data[y * width * 4 + 2]]);
-    const ri = (y * width + width - 1) * 4;
-    samples.push([data[ri], data[ri + 1], data[ri + 2]]);
-  }
-
-  const bgR = samples.reduce((s, c) => s + c[0], 0) / samples.length;
-  const bgG = samples.reduce((s, c) => s + c[1], 0) / samples.length;
-  const bgB = samples.reduce((s, c) => s + c[2], 0) / samples.length;
-  const bg: [number, number, number] = [bgR, bgG, bgB];
-
-  const dist = (a: [number, number, number]) => Math.sqrt((a[0] - bg[0]) ** 2 + (a[1] - bg[1]) ** 2 + (a[2] - bg[2]) ** 2);
-
-  const queue: number[] = [];
-  for (let x = 0; x < width; x++) { queue.push(x, (height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y++) { queue.push(y * width, y * width + width - 1); }
-
-  for (const idx of queue) {
-    if (!visited[idx]) {
-      visited[idx] = 1;
-      const i = idx * 4;
-      if (dist([data[i], data[i + 1], data[i + 2]]) <= tolerance) mask[idx] = 1;
-    }
-  }
-
-  let head = 0;
-  while (head < queue.length) {
-    const idx = queue[head++];
-    if (!mask[idx]) continue;
-    const px = idx % width;
-    const py = Math.floor(idx / width);
-    for (const ni of [px > 0 ? idx - 1 : -1, px < width - 1 ? idx + 1 : -1, py > 0 ? idx - width : -1, py < height - 1 ? idx + width : -1]) {
-      if (ni >= 0 && !visited[ni]) {
-        visited[ni] = 1;
-        const ni4 = ni * 4;
-        if (dist([data[ni4], data[ni4 + 1], data[ni4 + 2]]) <= tolerance) {
-          mask[ni] = 1;
-          queue.push(ni);
-        }
-      }
-    }
-  }
-  return mask;
-}
-
-function applyMask(sourceData: ImageData, mask: Uint8Array): ImageData {
-  const out = new Uint8ClampedArray(sourceData.data);
-  for (let i = 0; i < mask.length; i++) {
-    if (mask[i] === 1) out[i * 4 + 3] = 0;
-  }
-  return new ImageData(out, sourceData.width, sourceData.height);
-}
-
-type BrushMode = 'erase' | 'restore';
-type Mode = 'ai' | 'canvas';
+const MAX_BRUSH_HISTORY = 12;
 
 export default function BackgroundRemover() {
   const [original, setOriginal] = useState<string | null>(null);
+  const [fileName, setFileName] = useState('image');
   const [result, setResult] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState('');
-  const [mode, setMode] = useState<Mode>('ai');
-  const [tolerance, setTolerance] = useState(30);
+  const [mode, setMode] = useState<RemoveMode>('ai');
+  const [aiReady, setAiReady] = useState(() => isAiModelReady());
   const [error, setError] = useState('');
   const [dragOver, setDragOver] = useState(false);
-  const [showMask, setShowMask] = useState(false);
+
+  // Fine-tuning params
+  const [tolerance, setTolerance] = useState(30);
+  const [threshold, setThreshold] = useState(50);
+  const [feather, setFeather] = useState(30);
+  const [edgeBlur, setEdgeBlur] = useState(true);
+  const [pickedColor, setPickedColor] = useState<SeedColor | null>(null);
+  const [eyedropperActive, setEyedropperActive] = useState(false);
+
+  // Brush state
   const [brushMode, setBrushMode] = useState<BrushMode>('erase');
-  const [brushSize, setBrushSize] = useState(20);
-  const [isPainting, setIsPainting] = useState(false);
-  const [maskData, setMaskData] = useState<Uint8Array | null>(null);
-  const [imgSize, setImgSize] = useState({ w: 0, h: 0 });
+  const [brushSize, setBrushSize] = useState(28);
+  const [showMask, setShowMask] = useState(false);
+  const [hasMask, setHasMask] = useState(false);
+  const [canUndoBrush, setCanUndoBrush] = useState(false);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number; visible: boolean }>({ x: 0, y: 0, visible: false });
+  const [removedPct, setRemovedPct] = useState(0);
+  const [copied, setCopied] = useState(false);
+
+  // Preview background
+  const [previewBg, setPreviewBg] = useState<PreviewBg>('checker');
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const sourceDataRef = useRef<ImageData | null>(null);
+  const originalUrlRef = useRef<string | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
+  const workingRef = useRef<WorkingImage | null>(null);
+  const maskModelRef = useRef<MaskModel | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement>(null);
+  const imgDisplayRef = useRef<HTMLImageElement>(null);
+  const brushHistoryRef = useRef<Uint8Array[]>([]);
+  const isPaintingRef = useRef(false);
+  const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const rafPreviewRef = useRef<number | null>(null);
+  const floodTimerRef = useRef<number | null>(null);
 
-  const updateMaskPreview = (mask: Uint8Array, w: number, h: number) => {
-    const canvas = maskCanvasRef.current;
-    if (!canvas) return;
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
-    const imgData = ctx.createImageData(w, h);
-    for (let i = 0; i < mask.length; i++) {
-      if (mask[i] === 1) {
-        imgData.data[i * 4] = 255;
-        imgData.data[i * 4 + 3] = 120;
+  // Revoke blob URLs cleanly on unmount
+  useEffect(() => {
+    return () => {
+      if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
+      if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+      if (rafPreviewRef.current) cancelAnimationFrame(rafPreviewRef.current);
+      if (floodTimerRef.current) window.clearTimeout(floodTimerRef.current);
+    };
+  }, []);
+
+  const setResultUrl = useCallback((blob: Blob) => {
+    const nextUrl = URL.createObjectURL(blob);
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    resultUrlRef.current = nextUrl;
+    setResult(nextUrl);
+  }, []);
+
+  // Recompute cutout PNG & optional red mask overlay from current maskModelRef + slider params
+  const renderFromMask = useCallback(
+    (opts: { threshold: number; feather: number; edgeBlur: boolean; showMask: boolean }) => {
+      const working = workingRef.current;
+      const mask = maskModelRef.current;
+      if (!working || !mask) return;
+
+      const effective = buildEffectiveAlpha(mask, opts.threshold, opts.feather, opts.edgeBlur ? 1 : 0);
+      setRemovedPct(computeRemovedPercent(effective));
+
+      if (maskCanvasRef.current) {
+        drawMaskOverlay(maskCanvasRef.current, effective, mask.width, mask.height);
+      }
+
+      const cutoutData = applyAlphaToImageData(working.sourceData, effective);
+      imageDataToPngBlob(cutoutData).then((blob) => {
+        if (blob) setResultUrl(blob);
+      });
+    },
+    [setResultUrl]
+  );
+
+  // Ensure mask overlay canvas redraws whenever showMask turns on or result img mounts
+  useEffect(() => {
+    if (!showMask) {
+      const canvas = maskCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      return;
+    }
+    const mask = maskModelRef.current;
+    const working = workingRef.current;
+    if (!mask || !working || !maskCanvasRef.current) return;
+    const effective = buildEffectiveAlpha(mask, threshold, feather, edgeBlur ? 1 : 0);
+    drawMaskOverlay(maskCanvasRef.current, effective, mask.width, mask.height);
+  }, [showMask, hasMask, result, threshold, feather, edgeBlur]);
+
+  const runModeOnWorking = useCallback(
+    async (
+      working: WorkingImage,
+      targetMode: RemoveMode,
+      opts?: { tolerance?: number; seedColor?: SeedColor | null }
+    ) => {
+      setError('');
+      setProcessing(true);
+      brushHistoryRef.current = [];
+      setCanUndoBrush(false);
+
+      const tol = opts?.tolerance ?? tolerance;
+      const seed = opts?.seedColor !== undefined ? opts.seedColor : pickedColor;
+
+      try {
+        if (targetMode === 'ai') {
+          setProgress(aiReady ? 'Анализ изображения...' : 'Подготовка нейросети...');
+          const rawAlpha = await runLocalU2NetP(working, (msg) => setProgress(msg));
+          setAiReady(true);
+          const mask = createMaskFromAlpha(rawAlpha, working.width, working.height, 'ai');
+          maskModelRef.current = mask;
+          setHasMask(true);
+          setProgress('');
+          renderFromMask({ threshold, feather, edgeBlur, showMask });
+        } else if (targetMode === 'flood') {
+          setProgress('Удаление фона (Flood-fill)...');
+          await new Promise((r) => setTimeout(r, 16));
+          const rawAlpha = runFloodFill(working, tol, seed);
+          const mask = createMaskFromAlpha(rawAlpha, working.width, working.height, 'flood');
+          maskModelRef.current = mask;
+          setHasMask(true);
+          setProgress('');
+          renderFromMask({ threshold, feather, edgeBlur, showMask });
+        } else {
+          const mask = createEmptyMask(working.width, working.height);
+          maskModelRef.current = mask;
+          setHasMask(true);
+          setProgress('');
+          renderFromMask({ threshold: 50, feather, edgeBlur: false, showMask });
+          setShowMask(true);
+        }
+      } catch (err: any) {
+        const msg = err?.message || 'Не удалось обработать изображение';
+        setError(msg);
+        setProgress('');
+      } finally {
+        setProcessing(false);
+      }
+    },
+    [aiReady, tolerance, pickedColor, threshold, feather, edgeBlur, showMask, renderFromMask]
+  );
+
+  const processFile = useCallback(
+    async (file: File) => {
+      if (!file.type.startsWith('image/')) {
+        setError('Выберите изображение (PNG, JPG, WebP)');
+        return;
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        setError('Файл слишком большой (максимум 25 МБ)');
+        return;
+      }
+
+      setError('');
+      setResult(null);
+      setHasMask(false);
+      setPickedColor(null);
+      setEyedropperActive(false);
+      setShowMask(false);
+      setRemovedPct(0);
+      brushHistoryRef.current = [];
+      setCanUndoBrush(false);
+      maskModelRef.current = null;
+
+      const cleanName = file.name.replace(/\.[^/.]+$/, '') || 'image';
+      setFileName(cleanName);
+
+      if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
+      const origUrl = URL.createObjectURL(file);
+      originalUrlRef.current = origUrl;
+      setOriginal(origUrl);
+
+      try {
+        setProcessing(true);
+        setProgress('Чтение изображения...');
+        const working = await loadWorkingImage(file);
+        workingRef.current = working;
+        await runModeOnWorking(working, mode, { seedColor: null });
+      } catch (err: any) {
+        setError(err?.message || 'Ошибка загрузки файла');
+        setProgress('');
+        setProcessing(false);
+      }
+    },
+    [mode, runModeOnWorking]
+  );
+
+  // Ctrl+V image paste support
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            e.preventDefault();
+            processFile(f);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [processFile]);
+
+  // Re-run when user switches mode AFTER loading an image
+  const handleSwitchMode = (nextMode: RemoveMode) => {
+    setMode(nextMode);
+    setError('');
+    setEyedropperActive(false);
+    if (workingRef.current) {
+      if (nextMode === 'brush') {
+        if (!maskModelRef.current) {
+          const mask = createEmptyMask(workingRef.current.width, workingRef.current.height);
+          maskModelRef.current = mask;
+          setHasMask(true);
+        }
+        setShowMask(true);
+        renderFromMask({ threshold: 50, feather, edgeBlur: false, showMask: true });
+      } else {
+        runModeOnWorking(workingRef.current, nextMode);
       }
     }
-    ctx.putImageData(imgData, 0, 0);
   };
 
-  const maskToResult = useCallback((mask: Uint8Array, src: ImageData) => {
-    const resultData = applyMask(src, mask);
-    const c = document.createElement('canvas');
-    c.width = src.width;
-    c.height = src.height;
-    c.getContext('2d')!.putImageData(resultData, 0, 0);
-    c.toBlob((blob) => {
-      if (blob) {
-        if (result) URL.revokeObjectURL(result);
-        setResult(URL.createObjectURL(blob));
+  // Live threshold / feather / edgeBlur update (instant ~5ms, no re-running neural net!)
+  const handleThresholdChange = (val: number) => {
+    setThreshold(val);
+    if (maskModelRef.current && maskModelRef.current.modeUsed !== 'brush') {
+      renderFromMask({ threshold: val, feather, edgeBlur, showMask });
+    }
+  };
+
+  const handleFeatherChange = (val: number) => {
+    setFeather(val);
+    if (maskModelRef.current && maskModelRef.current.modeUsed !== 'brush') {
+      renderFromMask({ threshold, feather: val, edgeBlur, showMask });
+    }
+  };
+
+  const handleEdgeBlurToggle = () => {
+    const next = !edgeBlur;
+    setEdgeBlur(next);
+    if (maskModelRef.current && maskModelRef.current.modeUsed !== 'brush') {
+      renderFromMask({ threshold, feather, edgeBlur: next, showMask });
+    }
+  };
+
+  // Debounced live Flood-fill tolerance update
+  const handleToleranceChange = (val: number) => {
+    setTolerance(val);
+    if (floodTimerRef.current) window.clearTimeout(floodTimerRef.current);
+    if (workingRef.current && mode === 'flood') {
+      floodTimerRef.current = window.setTimeout(() => {
+        if (!workingRef.current) return;
+        const rawAlpha = runFloodFill(workingRef.current, val, pickedColor);
+        const mask = createMaskFromAlpha(rawAlpha, workingRef.current.width, workingRef.current.height, 'flood');
+        maskModelRef.current = mask;
+        setHasMask(true);
+        renderFromMask({ threshold, feather, edgeBlur, showMask });
+      }, 140);
+    }
+  };
+
+  // Eyedropper click on Original image
+  const handleOriginalClick = (e: React.MouseEvent<HTMLImageElement>) => {
+    if (!eyedropperActive || !workingRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const u = (e.clientX - rect.left) / rect.width;
+    const v = (e.clientY - rect.top) / rect.height;
+    const seed = samplePixelColor(workingRef.current, u, v);
+    setPickedColor(seed);
+    setEyedropperActive(false);
+    // Switch to flood mode automatically if user picks a color
+    if (mode !== 'flood') setMode('flood');
+    const rawAlpha = runFloodFill(workingRef.current, tolerance, seed);
+    const mask = createMaskFromAlpha(rawAlpha, workingRef.current.width, workingRef.current.height, 'flood');
+    maskModelRef.current = mask;
+    setHasMask(true);
+    renderFromMask({ threshold, feather, edgeBlur, showMask });
+  };
+
+  // ── Brush painting (smooth interpolated strokes + pointer capture + undo) ──
+  const clientToImageCoords = useCallback((clientX: number, clientY: number) => {
+    const canvas = maskCanvasRef.current;
+    const working = workingRef.current;
+    if (!canvas || !working) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.round(((clientX - rect.left) / rect.width) * working.width);
+    const y = Math.round(((clientY - rect.top) / rect.height) * working.height);
+    return { x, y, scale: working.width / rect.width };
+  }, []);
+
+  const scheduleLiveBrushRender = useCallback(() => {
+    if (rafPreviewRef.current !== null) return;
+    rafPreviewRef.current = requestAnimationFrame(() => {
+      rafPreviewRef.current = null;
+      renderFromMask({ threshold, feather, edgeBlur, showMask });
+    });
+  }, [threshold, feather, edgeBlur, showMask, renderFromMask]);
+
+  const ensureMaskForBrush = useCallback((): MaskModel | null => {
+    const working = workingRef.current;
+    if (!working) return null;
+    if (!maskModelRef.current) {
+      const empty = createEmptyMask(working.width, working.height);
+      maskModelRef.current = empty;
+      setHasMask(true);
+    }
+    return maskModelRef.current;
+  }, []);
+
+  const pushBrushUndo = useCallback(() => {
+    const mask = maskModelRef.current;
+    if (!mask) return;
+    brushHistoryRef.current.push(new Uint8Array(mask.brushOverride));
+    if (brushHistoryRef.current.length > MAX_BRUSH_HISTORY) {
+      brushHistoryRef.current.shift();
+    }
+    setCanUndoBrush(true);
+  }, []);
+
+  const paintSegment = useCallback(
+    (x0: number, y0: number, x1: number, y1: number, radius: number) => {
+      const mask = maskModelRef.current;
+      if (!mask) return;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const dist = Math.hypot(dx, dy);
+      const steps = Math.max(1, Math.ceil(dist / Math.max(1, radius * 0.35)));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const px = Math.round(x0 + dx * t);
+        const py = Math.round(y0 + dy * t);
+        paintBrushStroke(mask.brushOverride, mask.width, mask.height, px, py, radius, brushMode);
       }
-    }, 'image/png');
-    setMaskData(mask);
-    updateMaskPreview(mask, src.width, src.height);
+    },
+    [brushMode]
+  );
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (processing) return;
+      const mask = ensureMaskForBrush();
+      if (!mask) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pushBrushUndo();
+      isPaintingRef.current = true;
+      const pt = clientToImageCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      const r = Math.max(2, Math.round((brushSize * pt.scale) / 2));
+      paintBrushStroke(mask.brushOverride, mask.width, mask.height, pt.x, pt.y, r, brushMode);
+      lastPtRef.current = { x: pt.x, y: pt.y };
+      scheduleLiveBrushRender();
+    },
+    [processing, ensureMaskForBrush, pushBrushUndo, clientToImageCoords, brushSize, brushMode, scheduleLiveBrushRender]
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const canvas = maskCanvasRef.current;
+      if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        setCursorPos({ x: e.clientX - rect.left, y: e.clientY - rect.top, visible: true });
+      }
+      if (!isPaintingRef.current) return;
+      const pt = clientToImageCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      const r = Math.max(2, Math.round((brushSize * pt.scale) / 2));
+      const prev = lastPtRef.current || pt;
+      paintSegment(prev.x, prev.y, pt.x, pt.y, r);
+      lastPtRef.current = { x: pt.x, y: pt.y };
+      scheduleLiveBrushRender();
+    },
+    [clientToImageCoords, brushSize, paintSegment, scheduleLiveBrushRender]
+  );
+
+  const handlePointerUp = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!isPaintingRef.current) return;
+      isPaintingRef.current = false;
+      lastPtRef.current = null;
+      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      renderFromMask({ threshold, feather, edgeBlur, showMask });
+    },
+    [threshold, feather, edgeBlur, showMask, renderFromMask]
+  );
+
+  const handlePointerEnter = useCallback(() => {
+    setCursorPos((p) => ({ ...p, visible: true }));
+  }, []);
+
+  const handlePointerLeave = useCallback(() => {
+    setCursorPos((p) => ({ ...p, visible: false }));
+  }, []);
+
+  const handleUndoBrush = useCallback(() => {
+    const mask = maskModelRef.current;
+    const prev = brushHistoryRef.current.pop();
+    if (!mask || !prev) return;
+    mask.brushOverride = prev;
+    setCanUndoBrush(brushHistoryRef.current.length > 0);
+    renderFromMask({ threshold, feather, edgeBlur, showMask });
+  }, [threshold, feather, edgeBlur, showMask, renderFromMask]);
+
+  const handleResetBrush = useCallback(() => {
+    const mask = maskModelRef.current;
+    if (!mask) return;
+    brushHistoryRef.current = [];
+    setCanUndoBrush(false);
+    mask.brushOverride = new Uint8Array(mask.width * mask.height);
+    renderFromMask({ threshold, feather, edgeBlur, showMask });
+    showToast('Правки кистью сброшены', 'info');
+  }, [threshold, feather, edgeBlur, showMask, renderFromMask]);
+
+  // Hotkeys: E (erase), R (restore), M (toggle mask), Ctrl+Z / Cmd+Z (undo brush)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!hasMask) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z' && brushHistoryRef.current.length > 0) {
+        e.preventDefault();
+        handleUndoBrush();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (key === 'e' || key === 'у') setBrushMode('erase');
+      else if (key === 'r' || key === 'к') setBrushMode('restore');
+      else if (key === 'm' || key === 'ь') setShowMask((v) => !v);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasMask, handleUndoBrush]);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(false);
+      const f = e.dataTransfer.files?.[0];
+      if (f) processFile(f);
+    },
+    [processFile]
+  );
+
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const f = e.target.files?.[0];
+      if (f) processFile(f);
+      e.target.value = '';
+    },
+    [processFile]
+  );
+
+  const handleDownload = useCallback(() => {
+    if (!result) return;
+    const a = document.createElement('a');
+    a.href = result;
+    a.download = `${fileName}-no-bg.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, [result, fileName]);
+
+  const handleCopyPng = useCallback(async () => {
+    if (!result) return;
+    try {
+      const res = await fetch(result);
+      const blob = await res.blob();
+      if (navigator.clipboard && 'ClipboardItem' in window) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopied(true);
+        showToast('Изображение скопировано в буфер', 'success');
+        window.setTimeout(() => setCopied(false), 1600);
+      } else {
+        showToast('Браузер не поддерживает копирование PNG — скачайте файл', 'info');
+      }
+    } catch {
+      showToast('Не удалось скопировать в буфер', 'error');
+    }
   }, [result]);
 
-  const processFile = useCallback(async (file: File) => {
-    if (!file.type.startsWith('image/')) { setError('Загрузите изображение'); return; }
-    if (file.size > 20 * 1024 * 1024) { setError('Файл слишком большой'); return; }
-    setError('');
+  const handleClear = useCallback(() => {
+    if (originalUrlRef.current) {
+      URL.revokeObjectURL(originalUrlRef.current);
+      originalUrlRef.current = null;
+    }
+    if (resultUrlRef.current) {
+      URL.revokeObjectURL(resultUrlRef.current);
+      resultUrlRef.current = null;
+    }
+    setOriginal(null);
     setResult(null);
-    setMaskData(null);
+    setError('');
+    setHasMask(false);
+    setPickedColor(null);
+    setEyedropperActive(false);
     setShowMask(false);
+    setRemovedPct(0);
+    workingRef.current = null;
+    maskModelRef.current = null;
+    brushHistoryRef.current = [];
+    setCanUndoBrush(false);
+  }, []);
 
-    // объект-URL вместо base64 — большие файлы больше не фризят интерфейс
-    const dataUrl = URL.createObjectURL(file);
-    const onLoad = async () => {
-      setOriginal(dataUrl);
-
-      const img = new window.Image();
-      img.onload = async () => {
-        imgRef.current = img;
-        setImgSize({ w: img.width, h: img.height });
-
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
-        const srcData = ctx.getImageData(0, 0, img.width, img.height);
-        sourceDataRef.current = srcData;
-
-        if (mode === 'ai') {
-          setProcessing(true);
-          setProgress('Загрузка модели U2Net...');
-          try {
-            const mask = await runU2Net(srcData, img.width, img.height);
-            maskToResult(mask, srcData);
-            setProgress('');
-          } catch (err: any) {
-            setError('Ошибка нейросети: ' + (err?.message || 'Неизвестная') + '. Попробуйте режим "Кисть"');
-          }
-          setProcessing(false);
-        } else {
-          setProcessing(true);
-          setTimeout(() => {
-            const mask = removeBgCanvas(srcData, tolerance);
-            maskToResult(mask, srcData);
-            setProcessing(false);
-          }, 50);
-        }
-      };
-      img.src = dataUrl;
-    };
-    onLoad();
-  }, [mode, tolerance, maskToResult]);
-
-  const applyBrush = useCallback((clientX: number, clientY: number) => {
-    const canvas = maskCanvasRef.current;
-    if (!canvas || !maskData) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = imgSize.w / rect.width;
-    const scaleY = imgSize.h / rect.height;
-    const x = Math.round((clientX - rect.left) * scaleX);
-    const y = Math.round((clientY - rect.top) * scaleY);
-    const r = Math.round(brushSize * scaleX / 2);
-
-    const ctx = canvas.getContext('2d')!;
-    if (brushMode === 'erase') {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,0,0,120)';
-      ctx.fill();
-    } else {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,1)';
-      ctx.fill();
-    }
-    ctx.globalCompositeOperation = 'source-over';
-
-    const newMask = new Uint8Array(maskData);
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (dx * dx + dy * dy <= r * r) {
-          const px = x + dx;
-          const py = y + dy;
-          if (px >= 0 && px < imgSize.w && py >= 0 && py < imgSize.h) {
-            newMask[py * imgSize.w + px] = brushMode === 'erase' ? 1 : 0;
-          }
-        }
-      }
-    }
-    setMaskData(newMask);
-  }, [maskData, imgSize, brushSize, brushMode]);
-
-  const applyBrushResult = useCallback(() => {
-    if (!maskData || !sourceDataRef.current) return;
-    maskToResult(maskData, sourceDataRef.current);
-  }, [maskData, maskToResult]);
-
-  const handleDrop = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) processFile(f); }, [processFile]);
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (f) processFile(f); }, [processFile]);
-  const handleDownload = useCallback(() => { if (!result) return; const a = document.createElement('a'); a.href = result; a.download = 'no-bg.png'; document.body.appendChild(a); a.click(); document.body.removeChild(a); }, [result]);
-  const handleClear = useCallback(() => { if (result) URL.revokeObjectURL(result); setOriginal(null); setResult(null); setError(''); setMaskData(null); setShowMask(false); imgRef.current = null; sourceDataRef.current = null; if (inputRef.current) inputRef.current.value = ''; }, [result]);
-
-  const handlePointerDown = useCallback((e: React.PointerEvent) => { setIsPainting(true); applyBrush(e.clientX, e.clientY); }, [applyBrush]);
-  const handlePointerMove = useCallback((e: React.PointerEvent) => { if (isPainting) applyBrush(e.clientX, e.clientY); }, [isPainting, applyBrush]);
-  const handlePointerUp = useCallback(() => { if (isPainting) { setIsPainting(false); applyBrushResult(); } }, [isPainting, applyBrushResult]);
+  const bgPreviewStyle: React.CSSProperties =
+    previewBg === 'white'
+      ? { background: '#ffffff' }
+      : previewBg === 'dark'
+        ? { background: '#181820' }
+        : {};
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold font-mono" style={{ color: 'var(--color-primary)' }}>Удаление фона</h1>
-          <p className="text-sm font-mono mt-1" style={{ color: '#6b7280' }}>Нейросеть U2Net + ручная кисть для точной доработки</p>
+          <h1
+            className="text-2xl font-bold font-mono tracking-tight"
+            style={{ color: 'var(--color-text-primary)' }}
+          >
+            УДАЛЕНИЕ ФОНА
+          </h1>
+          <p className="text-xs sm:text-sm font-mono mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+            Локальная нейросеть U2Net-P (4.4 МБ) + Flood-fill с пипеткой + точная кисть
+          </p>
         </div>
+
         {original && (
-          <button onClick={handleClear} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-mono transition-colors hover:bg-white/5" style={{ color: '#ff6b6b', border: '1px solid rgba(255,107,107,0.2)' }}>
-            <Trash2 className="w-4 h-4" /> Очистить
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="cp-mini-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono nx-press"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Другое фото
+            </button>
+            <button
+              type="button"
+              onClick={handleClear}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono text-red-500 border border-red-500/25 hover:bg-red-500/10 transition-colors nx-press"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Очистить
+            </button>
+          </div>
         )}
       </div>
 
-      {!original && (
-        <>
-          {/* Mode selection */}
-          <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <span className="text-xs font-mono" style={{ color: '#8a8aa0' }}>РЕЖИМ</span>
-            <button onClick={() => setMode('ai')} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all"
-              style={mode === 'ai' ? { background: 'rgba(0,255,136,0.15)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.3)' } : { color: '#5a5a70', border: '1px solid transparent' }}>
-              <Zap className="w-3.5 h-3.5" /> Нейросеть
-            </button>
-            <button onClick={() => setMode('canvas')} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all"
-              style={mode === 'canvas' ? { background: 'rgba(0,212,255,0.15)', color: '#00d4ff', border: '1px solid rgba(0,212,255,0.3)' } : { color: '#5a5a70', border: '1px solid transparent' }}>
-              <Paintbrush className="w-3.5 h-3.5" /> Flood-fill
-            </button>
-            {mode === 'ai' && <span className="text-xs font-mono" style={{ color: '#5a5a70' }}>Лучшее для людей • первая загрузка ~15 сек</span>}
-            {mode === 'canvas' && <span className="text-xs font-mono" style={{ color: '#5a5a70' }}>Мгновенно • для однотонного фона</span>}
-          </div>
+      {/* Mode selector — ALWAYS visible (before and after upload!) */}
+      <div className="cp-toolbar rounded-2xl border p-3 flex flex-wrap items-center gap-2.5">
+        <span className="text-[11px] font-mono font-semibold uppercase tracking-wider mr-1" style={{ color: 'var(--color-text-tertiary)' }}>
+          РЕЖИМ
+        </span>
 
-          <div
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={handleDrop}
-            onClick={() => inputRef.current?.click()}
-            className="border-2 border-dashed rounded-2xl p-12 flex flex-col items-center justify-center cursor-pointer transition-all"
-            style={{ borderColor: dragOver ? 'var(--color-primary)' : 'rgba(255,255,255,0.1)', background: dragOver ? 'color-mix(in srgb, var(--color-primary) 5%, transparent)' : 'rgba(255,255,255,0.02)' }}
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl cp-segmented">
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('ai')}
+            disabled={processing}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-mono font-semibold transition-colors nx-press ${
+              mode === 'ai' ? 'is-active' : ''
+            }`}
           >
-            <Upload className="w-12 h-12 mb-4" style={{ color: dragOver ? 'var(--color-primary)' : '#4a4a60' }} />
-            <p className="text-sm font-mono mb-1" style={{ color: '#c0c0d0' }}>Перетащите изображение сюда</p>
-            <p className="text-xs font-mono" style={{ color: '#5a5a70' }}>PNG, JPG, WebP • до 20MB</p>
-            <input ref={inputRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
-          </div>
-        </>
+            <Zap className="w-3.5 h-3.5" />
+            <span>Нейросеть</span>
+            {aiReady && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Модель загружена в память" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('flood')}
+            disabled={processing}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-mono font-semibold transition-colors nx-press ${
+              mode === 'flood' ? 'is-active' : ''
+            }`}
+          >
+            <Pipette className="w-3.5 h-3.5" />
+            <span>Flood-fill</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('brush')}
+            disabled={processing}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-mono font-semibold transition-colors nx-press ${
+              mode === 'brush' ? 'is-active' : ''
+            }`}
+          >
+            <Paintbrush className="w-3.5 h-3.5" />
+            <span>Кисть</span>
+          </button>
+        </div>
+
+        <span className="text-xs font-mono ml-auto" style={{ color: 'var(--color-text-tertiary)' }}>
+          {mode === 'ai' && 'Локально в браузере · U2Net-P 4.4 МБ · люди, животные, предметы'}
+          {mode === 'flood' && 'Мгновенно · однотонный и градиентный фон + пипетка цвета'}
+          {mode === 'brush' && 'Ручное вырезание кистью — без автообработки'}
+        </span>
+      </div>
+
+      {/* Dropzone when no image */}
+      {!original && (
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handleDrop}
+          onClick={() => inputRef.current?.click()}
+          className="rounded-2xl border-2 border-dashed p-10 sm:p-14 flex flex-col items-center justify-center cursor-pointer transition-colors"
+          style={{
+            borderColor: dragOver ? 'var(--color-primary)' : 'color-mix(in srgb, var(--color-border) 65%, transparent)',
+            background: dragOver
+              ? 'color-mix(in srgb, var(--color-primary) 8%, transparent)'
+              : 'color-mix(in srgb, var(--color-card) 50%, transparent)',
+          }}
+        >
+          <Upload className="w-11 h-11 mb-3" style={{ color: dragOver ? 'var(--color-primary)' : 'var(--color-text-tertiary)' }} />
+          <p className="text-sm font-mono font-semibold mb-1" style={{ color: 'var(--color-text-primary)' }}>
+            Перетащите фото сюда, нажмите для выбора или вставьте Ctrl+V
+          </p>
+          <p className="text-xs font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+            PNG, JPG, WebP · до 25 МБ · обработка полностью на вашем устройстве
+          </p>
+        </div>
       )}
 
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* Error banner */}
       {error && (
-        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="p-3 rounded-xl" style={{ background: 'rgba(255,59,48,0.08)', border: '1px solid rgba(255,59,48,0.2)' }}>
-          <p className="text-sm font-mono" style={{ color: '#ff6b6b' }}>{error}</p>
-        </motion.div>
+        <div
+          className="p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--color-danger) 10%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--color-danger) 32%, transparent)',
+          }}
+        >
+          <p className="text-xs sm:text-sm font-mono" style={{ color: 'var(--color-danger)' }}>
+            {error}
+          </p>
+          {original && mode !== 'flood' && (
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('flood')}
+              className="cp-mini-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
+            >
+              Переключиться в Flood-fill
+            </button>
+          )}
+        </div>
       )}
 
-      {/* Controls */}
+      {/* Controls when image is loaded */}
       {original && (
-        <div className="space-y-3">
-          {mode === 'canvas' && (
-            <div className="flex items-center gap-4 p-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <Sliders className="w-4 h-4 flex-shrink-0" style={{ color: '#5a5a70' }} />
-              <span className="text-xs font-mono flex-shrink-0" style={{ color: '#8a8aa0' }}>ТОЧНОСТЬ</span>
-              <input type="range" min={5} max={100} value={tolerance} onChange={e => setTolerance(+e.target.value)} className="flex-1 accent-green-500" />
-              <span className="text-xs font-mono w-8 text-center" style={{ color: 'var(--color-primary)' }}>{tolerance}</span>
-              <button onClick={() => { if (sourceDataRef.current) { setProcessing(true); setTimeout(() => { const mask = removeBgCanvas(sourceDataRef.current!, tolerance); maskToResult(mask, sourceDataRef.current!); setProcessing(false); }, 50); } }}
-                className="px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all hover:scale-105"
-                style={{ background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))', color: '#000' }}>Применить</button>
+        <div className="space-y-2.5">
+          {/* Mode-specific parameter controls */}
+          {(mode === 'ai' || mode === 'flood') && (
+            <div className="cp-toolbar rounded-2xl border p-3.5 flex flex-wrap items-center gap-x-5 gap-y-3">
+              {mode === 'flood' && (
+                <>
+                  <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+                    <span className="text-[11px] font-mono font-semibold flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }}>
+                      ДОПУСК
+                    </span>
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      value={tolerance}
+                      onChange={(e) => handleToleranceChange(Number(e.target.value))}
+                      className="flex-1 accent-[var(--color-primary)]"
+                    />
+                    <span className="text-xs font-mono w-7 text-right" style={{ color: 'var(--color-primary)' }}>
+                      {tolerance}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEyedropperActive((v) => !v)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono border transition-colors nx-press ${
+                        eyedropperActive ? 'cp-on-accent' : 'cp-mini-btn'
+                      }`}
+                      style={
+                        eyedropperActive
+                          ? { backgroundColor: 'var(--color-primary)', borderColor: 'var(--color-primary)' }
+                          : undefined
+                      }
+                    >
+                      <Pipette className="w-3.5 h-3.5" />
+                      {eyedropperActive ? 'Кликните по фону слева' : 'Цвет фона (пипетка)'}
+                    </button>
+
+                    {pickedColor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPickedColor(null);
+                          if (workingRef.current) runModeOnWorking(workingRef.current, 'flood', { seedColor: null });
+                        }}
+                        className="cp-mini-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-mono"
+                        title="Сбросить выбранный цвет"
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded border border-white/30"
+                          style={{ backgroundColor: `rgb(${pickedColor.r},${pickedColor.g},${pickedColor.b})` }}
+                        />
+                        <span>Сбросить</span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {mode === 'ai' && (
+                <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+                  <span className="text-[11px] font-mono font-semibold flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }}>
+                    ПОРОГ ВЫРЕЗАНИЯ
+                  </span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={85}
+                    value={threshold}
+                    onChange={(e) => handleThresholdChange(Number(e.target.value))}
+                    className="flex-1 accent-[var(--color-primary)]"
+                  />
+                  <span className="text-xs font-mono w-8 text-right" style={{ color: 'var(--color-primary)' }}>
+                    {threshold}%
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 min-w-[180px]">
+                <span className="text-[11px] font-mono font-semibold flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }}>
+                  КРАЯ
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={feather}
+                  onChange={(e) => handleFeatherChange(Number(e.target.value))}
+                  className="w-24 accent-[var(--color-primary)]"
+                />
+                <span className="text-xs font-mono w-8 text-right" style={{ color: 'var(--color-primary)' }}>
+                  {feather}%
+                </span>
+              </div>
+
+              <label className="flex items-center gap-1.5 text-xs font-mono cursor-pointer select-none" style={{ color: 'var(--color-text-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={edgeBlur}
+                  onChange={handleEdgeBlurToggle}
+                  className="accent-[var(--color-primary)]"
+                />
+                Сгладить контур
+              </label>
             </div>
           )}
 
-          {/* Brush tools */}
-          {maskData && (
-            <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <Paintbrush className="w-4 h-4" style={{ color: '#5a5a70' }} />
-              <span className="text-xs font-mono" style={{ color: '#8a8aa0' }}>КИСТЬ</span>
-              <button onClick={() => setBrushMode('erase')} className="px-3 py-1.5 rounded-lg text-xs font-mono transition-all"
-                style={brushMode === 'erase' ? { background: 'rgba(255,59,48,0.2)', color: '#ff6b6b', border: '1px solid rgba(255,59,48,0.4)' } : { color: '#5a5a70', border: '1px solid transparent' }}>Стереть (E)</button>
-              <button onClick={() => setBrushMode('restore')} className="px-3 py-1.5 rounded-lg text-xs font-mono transition-all"
-                style={brushMode === 'restore' ? { background: 'rgba(0,255,136,0.2)', color: '#00ff88', border: '1px solid rgba(0,255,136,0.4)' } : { color: '#5a5a70', border: '1px solid transparent' }}>Восстановить (R)</button>
-              <span className="text-xs font-mono" style={{ color: '#5a5a70' }}>Размер</span>
-              <input type="range" min={5} max={100} value={brushSize} onChange={e => setBrushSize(+e.target.value)} className="w-24 accent-green-500" />
-              <span className="text-xs font-mono w-6 text-center" style={{ color: 'var(--color-primary)' }}>{brushSize}</span>
-              <div className="flex-1" />
-              <button onClick={() => setShowMask(!showMask)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-all"
-                style={showMask ? { background: 'rgba(255,0,0,0.15)', color: '#ff6b6b', border: '1px solid rgba(255,0,0,0.3)' } : { color: '#5a5a70', border: '1px solid rgba(255,255,255,0.06)' }}>
-                {showMask ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />} Маска
+          {/* Brush toolbar — available whenever mask exists (or in brush mode) */}
+          {(hasMask || mode === 'brush') && (
+            <div className="cp-toolbar rounded-2xl border p-3 flex flex-wrap items-center gap-2">
+              <Paintbrush className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--color-text-tertiary)' }} />
+              <span className="text-[11px] font-mono font-semibold mr-1" style={{ color: 'var(--color-text-secondary)' }}>
+                КИСТЬ
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setBrushMode('erase')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors nx-press"
+                style={
+                  brushMode === 'erase'
+                    ? {
+                        backgroundColor: 'color-mix(in srgb, var(--color-danger) 18%, transparent)',
+                        color: 'var(--color-danger)',
+                        borderColor: 'color-mix(in srgb, var(--color-danger) 42%, transparent)',
+                      }
+                    : {
+                        color: 'var(--color-text-secondary)',
+                        borderColor: 'transparent',
+                      }
+                }
+                title="Стереть область (E)"
+              >
+                <Eraser className="w-3.5 h-3.5" /> Стереть (E)
               </button>
+
+              <button
+                type="button"
+                onClick={() => setBrushMode('restore')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors nx-press"
+                style={
+                  brushMode === 'restore'
+                    ? {
+                        backgroundColor: 'rgba(22, 163, 74, 0.18)',
+                        color: '#16a34a',
+                        borderColor: 'rgba(22, 163, 74, 0.42)',
+                      }
+                    : {
+                        color: 'var(--color-text-secondary)',
+                        borderColor: 'transparent',
+                      }
+                }
+                title="Восстановить область (R)"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Вернуть (R)
+              </button>
+
+              <div className="flex items-center gap-2 ml-1">
+                <span className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+                  Размер
+                </span>
+                <input
+                  type="range"
+                  min={6}
+                  max={120}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  className="w-24 accent-[var(--color-primary)]"
+                />
+                <span className="text-xs font-mono w-7 text-right" style={{ color: 'var(--color-primary)' }}>
+                  {brushSize}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={handleUndoBrush}
+                  disabled={!canUndoBrush}
+                  className="cp-mini-btn flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono disabled:opacity-40"
+                  title="Отменить мазок (Ctrl+Z)"
+                >
+                  <Undo2 className="w-3.5 h-3.5" /> Отменить
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetBrush}
+                  disabled={!hasMask}
+                  className="cp-mini-btn px-2.5 py-1.5 rounded-lg text-xs font-mono disabled:opacity-40"
+                  title="Сбросить все правки кистью"
+                >
+                  Сброс
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMask((v) => !v)}
+                  className="cp-mini-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono"
+                  style={
+                    showMask
+                      ? {
+                          color: 'var(--color-danger)',
+                          borderColor: 'color-mix(in srgb, var(--color-danger) 38%, transparent)',
+                        }
+                      : undefined
+                  }
+                  title="Показать маску удаления (M)"
+                >
+                  {showMask ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  Маска (M)
+                </button>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      <AnimatePresence>
-        {original && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <div className="px-4 py-3 flex items-center gap-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                <ImageIcon className="w-4 h-4" style={{ color: '#5a5a70' }} />
-                <span className="text-xs font-mono" style={{ color: '#8a8aa0' }}>ОРИГИНАЛ</span>
+      {/* Side-by-side preview */}
+      {original && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
+          {/* Original */}
+          <div className="nx-panel rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b cp-subborder flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-4 h-4" style={{ color: 'var(--color-text-tertiary)' }} />
+                <span className="text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                  ОРИГИНАЛ
+                </span>
+                {workingRef.current && (
+                  <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+                    {workingRef.current.width}×{workingRef.current.height}
+                  </span>
+                )}
               </div>
-              <div className="p-4 flex items-center justify-center min-h-[300px]" style={{ background: 'repeating-conic-gradient(rgba(255,255,255,0.03) 0% 25%, transparent 0% 50%) 0 0 / 20px 20px' }}>
-                <img loading="lazy" decoding="async" src={original} alt="Original" className="max-w-full max-h-[400px] rounded-xl object-contain" />
-              </div>
+              {eyedropperActive && (
+                <span className="text-[10px] font-mono font-semibold" style={{ color: 'var(--color-primary)' }}>
+                  Кликните по цвету фона
+                </span>
+              )}
             </div>
+            <div className="p-4 flex items-center justify-center min-h-[300px] sm:min-h-[380px] overflow-hidden">
+              <img
+                loading="lazy"
+                decoding="async"
+                src={original}
+                alt="Оригинал"
+                onClick={handleOriginalClick}
+                className={`max-w-full max-h-[440px] rounded-xl object-contain select-none ${
+                  eyedropperActive ? 'cursor-crosshair ring-2 ring-[var(--color-primary)]' : ''
+                }`}
+              />
+            </div>
+          </div>
 
-            <div className="rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                <div className="flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  <span className="text-xs font-mono" style={{ color: 'var(--color-primary)' }}>РЕЗУЛЬТАТ</span>
-                </div>
-                {result && (
-                  <button onClick={handleDownload} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all hover:scale-105" style={{ background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))', color: '#000' }}>
+          {/* Result */}
+          <div className="nx-panel rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b cp-subborder flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+                <span className="text-xs font-mono font-semibold" style={{ color: 'var(--color-primary)' }}>
+                  РЕЗУЛЬТАТ
+                </span>
+                {result && !processing && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded cp-mini-btn">
+                    удалено ~{removedPct}%
+                  </span>
+                )}
+              </div>
+
+              {result && !processing && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Preview background switcher */}
+                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg cp-segmented mr-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewBg('checker')}
+                      className={`px-2 py-1 rounded-md text-[10px] font-mono ${previewBg === 'checker' ? 'is-active' : ''}`}
+                      title="Прозрачный фон (шахматка)"
+                    >
+                      Шахм.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewBg('white')}
+                      className={`px-2 py-1 rounded-md text-[10px] font-mono ${previewBg === 'white' ? 'is-active' : ''}`}
+                      title="На белом фоне"
+                    >
+                      Бел.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewBg('dark')}
+                      className={`px-2 py-1 rounded-md text-[10px] font-mono ${previewBg === 'dark' ? 'is-active' : ''}`}
+                      title="На тёмном фоне"
+                    >
+                      Тёмн.
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyPng}
+                    className="cp-mini-btn flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono nx-press"
+                    title="Скопировать PNG в буфер"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold nx-press"
+                  >
                     <Download className="w-3.5 h-3.5" /> PNG
                   </button>
-                )}
-              </div>
-              <div className="p-4 flex items-center justify-center min-h-[300px] relative"
-                style={{ background: 'repeating-conic-gradient(rgba(255,255,255,0.03) 0% 25%, transparent 0% 50%) 0 0 / 20px 20px', cursor: maskData ? 'crosshair' : 'default' }}
-                onPointerDown={maskData ? handlePointerDown : undefined}
-                onPointerMove={maskData ? handlePointerMove : undefined}
-                onPointerUp={handlePointerUp}
-                onPointerLeave={handlePointerUp}>
-                {processing ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <Loader2 className="w-10 h-10 animate-spin" style={{ color: 'var(--color-primary)' }} />
-                    <p className="text-sm font-mono" style={{ color: '#8a8aa0' }}>{progress || 'Обработка...'}</p>
-                  </div>
-                ) : result ? (
-                  <div className="relative">
-                    <img loading="lazy" decoding="async" src={result} alt="Result" className="max-w-full max-h-[400px] rounded-xl object-contain" />
-                    {showMask && maskData && (
-                      <canvas ref={maskCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none rounded-xl" style={{ objectFit: 'contain' }} />
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-sm font-mono" style={{ color: '#5a5a70' }}>Результат появится здесь</p>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+
+            <div
+              className={`p-4 flex items-center justify-center min-h-[300px] sm:min-h-[380px] overflow-hidden ${
+                previewBg === 'checker' ? 'bg-remover-checker' : ''
+              }`}
+              style={bgPreviewStyle}
+            >
+              {processing ? (
+                <div className="flex flex-col items-center gap-3 text-center px-4">
+                  <Loader2 className="w-9 h-9 animate-spin" style={{ color: 'var(--color-primary)' }} />
+                  <p className="text-sm font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+                    {progress || 'Обработка...'}
+                  </p>
+                </div>
+              ) : result ? (
+                <div className="relative inline-block max-w-full">
+                  <img
+                    ref={imgDisplayRef}
+                    loading="lazy"
+                    decoding="async"
+                    src={result}
+                    alt="Результат"
+                    draggable={false}
+                    className="block max-w-full max-h-[440px] rounded-xl object-contain select-none"
+                  />
+                  {hasMask && (
+                    <>
+                      <canvas
+                        ref={maskCanvasRef}
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerUp}
+                        onPointerCancel={handlePointerUp}
+                        onPointerEnter={handlePointerEnter}
+                        onPointerLeave={handlePointerLeave}
+                        className="absolute inset-0 w-full h-full rounded-xl touch-none cursor-crosshair"
+                      />
+                      {/* Live brush cursor circle */}
+                      {cursorPos.visible && (
+                        <div
+                          className="pointer-events-none absolute rounded-full border-2"
+                          style={{
+                            width: brushSize,
+                            height: brushSize,
+                            left: cursorPos.x - brushSize / 2,
+                            top: cursorPos.y - brushSize / 2,
+                            borderColor: brushMode === 'erase' ? '#ef4444' : '#22c55e',
+                            backgroundColor: brushMode === 'erase' ? 'rgba(239,68,68,0.15)' : 'rgba(34,197,94,0.15)',
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm font-mono text-center" style={{ color: 'var(--color-text-tertiary)' }}>
+                  {error ? 'Выберите режим выше или загрузите другое фото' : 'Результат появится здесь'}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,6 +16,10 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      '/models': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
   },
   build: {
@@ -30,6 +34,8 @@ export default defineConfig({
           // lib chunk (e.g. vendor-docs) and force that chunk to preload at startup.
           if (id.includes('vite/preload-helper') || id.includes('preload-helper')) return 'vendor'
           if (!id.includes('node_modules')) return
+          // onnxruntime-web — lazy chunk, WASM/MJS assets served from /ort/
+          if (id.includes('node_modules/onnxruntime-web')) return 'vendor-ort'
           // three core + examples/jsm — shared by Dashboard, IdeaGraph and vanta effects
           if (id.includes('node_modules/three/')) return 'three'
           // force-graph 3D stack — only pulled in by IdeaGraph (lazy page)

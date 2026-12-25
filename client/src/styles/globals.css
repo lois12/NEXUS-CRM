@@ -2492,6 +2492,26 @@ html.low-fx .cp-status-menu {
 }
   
 
+/* ===== Удаление фона — контрастная шахматка прозрачности ===== */
+.bg-remover-checker {
+  background-color: #181822;
+  background-image:
+    linear-gradient(45deg, #262638 25%, transparent 25%),
+    linear-gradient(-45deg, #262638 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #262638 75%),
+    linear-gradient(-45deg, transparent 75%, #262638 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+.theme-light .bg-remover-checker {
+  background-color: #f3f5f8;
+  background-image:
+    linear-gradient(45deg, #dde3ec 25%, transparent 25%),
+    linear-gradient(-45deg, #dde3ec 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #dde3ec 75%),
+    linear-gradient(-45deg, transparent 75%, #dde3ec 75%);
+}
+
 /* ===== SmartImage — скелет + спиннер пока картинка грузится ===== */
 .smart-image-skeleton {
   position: absolute;
