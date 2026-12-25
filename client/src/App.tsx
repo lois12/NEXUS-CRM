@@ -12,6 +12,7 @@ import { NexusToasts } from './components/ui/NexusModal';
 import { LoadingScreen } from './components/ui/LoadingScreen';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import MaintenanceOverlay from './components/ui/MaintenanceOverlay';
+import SiteEffectsLayer from './components/effects/SiteEffectsLayer';
 const ChatWidget = lazyPage(() => import('./components/chat/ChatWidget'));
 const CommandPalette = lazyPage(() => import('./components/common/CommandPalette'));
 const Onboarding = lazyPage(() => import('./components/common/Onboarding'));
@@ -310,6 +311,7 @@ function App() {
           <CommandPaletteWrapper />
           <OnboardingWrapper />
           <MaintenanceOverlay />
+          <SiteEffectsLayer />
           <NexusToasts />
           <Toaster
             position="top-right"

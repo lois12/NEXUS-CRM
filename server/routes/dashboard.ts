@@ -13,6 +13,95 @@ const router = Router();
 // Per-page maintenance (paths). Public GET, super_admin write.
 // Persisted in app_settings so it survives restarts.
 const MAINT_KEY = 'maintenancePages';
+const EFFECTS_KEY = 'siteEffects';
+
+export type SiteEffectKind = 'none' | 'snow' | 'autumn' | 'spring' | 'summer' | 'newyear';
+export type SiteEffectIntensity = 'low' | 'medium' | 'high';
+
+const VALID_EFFECTS: SiteEffectKind[] = ['none', 'snow', 'autumn', 'spring', 'summer', 'newyear'];
+const VALID_INTENSITIES: SiteEffectIntensity[] = ['low', 'medium', 'high'];
+
+export interface SiteEffectsConfig {
+  effect: SiteEffectKind;
+  intensity: SiteEffectIntensity;
+  showOnPublic: boolean;
+  sunCorner: 'right' | 'left';
+  sunMotes: boolean;
+  newYear: {
+    tree: boolean;
+    gifts: boolean;
+    bells: boolean;
+    stars: boolean;
+    balls: boolean;
+    snow: boolean;
+  };
+  updatedAt?: string | null;
+}
+
+const DEFAULT_EFFECTS_CONFIG: SiteEffectsConfig = {
+  effect: 'none',
+  intensity: 'medium',
+  showOnPublic: true,
+  sunCorner: 'right',
+  sunMotes: true,
+  newYear: {
+    tree: true,
+    gifts: true,
+    bells: true,
+    stars: true,
+    balls: true,
+    snow: true,
+  },
+  updatedAt: null,
+};
+
+function normalizeEffectsConfig(raw: any): SiteEffectsConfig {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const effect: SiteEffectKind = VALID_EFFECTS.includes(src.effect) ? src.effect : 'none';
+  const intensity: SiteEffectIntensity = VALID_INTENSITIES.includes(src.intensity) ? src.intensity : 'medium';
+  const nySrc = src.newYear && typeof src.newYear === 'object' ? src.newYear : {};
+  return {
+    effect,
+    intensity,
+    showOnPublic: src.showOnPublic !== false,
+    sunCorner: src.sunCorner === 'left' ? 'left' : 'right',
+    sunMotes: src.sunMotes !== false,
+    newYear: {
+      tree: nySrc.tree !== false,
+      gifts: nySrc.gifts !== false,
+      bells: nySrc.bells !== false,
+      stars: nySrc.stars !== false,
+      balls: nySrc.balls !== false,
+      snow: nySrc.snow !== false,
+    },
+    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : null,
+  };
+}
+
+function readSiteEffects(): SiteEffectsConfig {
+  try {
+    const row = get('SELECT value, updatedAt FROM app_settings WHERE key = ?', [EFFECTS_KEY]);
+    if (!row?.value) return { ...DEFAULT_EFFECTS_CONFIG };
+    const parsed = JSON.parse(row.value);
+    const cfg = normalizeEffectsConfig(parsed);
+    if (!cfg.updatedAt && row.updatedAt) cfg.updatedAt = row.updatedAt;
+    return cfg;
+  } catch {
+    return { ...DEFAULT_EFFECTS_CONFIG };
+  }
+}
+
+function writeSiteEffects(cfg: SiteEffectsConfig): SiteEffectsConfig {
+  const updatedAt = new Date().toISOString();
+  const normalized: SiteEffectsConfig = { ...normalizeEffectsConfig(cfg), updatedAt };
+  const value = JSON.stringify(normalized);
+  run(
+    `INSERT INTO app_settings (key, value, updatedAt) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = datetime('now')`,
+    [EFFECTS_KEY, value],
+  );
+  return normalized;
+}
 
 function readMaintPages(): string[] {
   const row = get('SELECT value FROM app_settings WHERE key = ?', [MAINT_KEY]);
@@ -39,8 +128,30 @@ router.get('/maintenance', (req, res) => {
   res.json({ success: true, data: { pages: readMaintPages() } });
 });
 
+// Public: active global visual effects across the site
+router.get('/effects', (_req, res) => {
+  res.json({ success: true, data: readSiteEffects() });
+});
+
 // All other routes require auth
 router.use(authenticateToken);
+
+// Save global visual effects (super_admin only) + realtime broadcast via Socket.IO
+router.post('/effects', requireRole('super_admin'), (req: AuthRequest, res: Response) => {
+  const body = req.body as Partial<SiteEffectsConfig> | undefined;
+  if (!body || typeof body !== 'object' || !VALID_EFFECTS.includes(body.effect as SiteEffectKind)) {
+    return res.status(400).json({
+      success: false,
+      error: `Некорректный тип эффекта. Допустимо: ${VALID_EFFECTS.join(', ')}`,
+    });
+  }
+  const saved = writeSiteEffects(normalizeEffectsConfig(body));
+  const io = req.app.get('io');
+  if (io) {
+    io.emit('site:effects', saved);
+  }
+  res.json({ success: true, data: saved });
+});
 
 // Save maintenance pages (replace list)
 router.post('/maintenance', requireRole('super_admin'), (req: AuthRequest, res: Response) => {

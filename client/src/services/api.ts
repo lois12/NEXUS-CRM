@@ -256,6 +256,12 @@ export const dashboardApi = {
   toggleMaintenance: (): Promise<ApiResponse<{ pages: string[] }>> =>
     api.post('/dashboard/maintenance/toggle').then((res) => res.data),
 
+  getEffects: (): Promise<ApiResponse<import('../config/siteEffects').SiteEffectsConfig>> =>
+    api.get('/dashboard/effects').then((res) => res.data),
+
+  saveEffects: (config: import('../config/siteEffects').SiteEffectsConfig): Promise<ApiResponse<import('../config/siteEffects').SiteEffectsConfig>> =>
+    api.post('/dashboard/effects', config).then((res) => res.data),
+
   getPostsByDay: (): Promise<ApiResponse<{ date: string; count: number }[]>> =>
     api.get('/dashboard/analytics/posts-by-day').then((res) => res.data),
 

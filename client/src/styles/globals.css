@@ -2613,6 +2613,229 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   flex-shrink: 0;
 }
 
+/* ===== Глобальные эффекты сайта (снег, осень, весна, лето, Новый год) ===== */
+.site-effects-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 45;
+  contain: strict;
+}
+.site-effects-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Лето — тёплые солнечные лучи */
+.site-sun-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.site-sun-aura {
+  position: absolute;
+  top: -120px;
+  width: 560px;
+  height: 520px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.site-sun-wrap.corner-right .site-sun-aura {
+  right: -110px;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, rgba(245, 158, 11, 0.11) 40%, transparent 72%);
+}
+.site-sun-wrap.corner-left .site-sun-aura {
+  left: -110px;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, rgba(245, 158, 11, 0.1) 40%, transparent 72%);
+}
+.site-sun-beams {
+  position: absolute;
+  top: -40px;
+  width: 560px;
+  height: 720px;
+  pointer-events: none;
+}
+.site-sun-wrap.corner-right .site-sun-beams {
+  right: -90px;
+}
+.site-sun-wrap.corner-left .site-sun-beams {
+  left: -90px;
+  transform: scaleX(-1);
+}
+.site-sun-beam {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform-origin: 100% 0%;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(253, 224, 71, 0.22) 0%,
+    rgba(251, 191, 36, 0.09) 38%,
+    rgba(245, 158, 11, 0.02) 72%,
+    transparent 100%
+  );
+  filter: blur(10px);
+  animation: site-sun-sway 14s ease-in-out infinite;
+}
+.site-sun-beam.beam-1 {
+  width: 140px;
+  height: 640px;
+  transform: rotate(-26deg);
+  animation-duration: 15s;
+}
+.site-sun-beam.beam-2 {
+  width: 95px;
+  height: 560px;
+  transform: rotate(-39deg);
+  opacity: 0.85;
+  animation-duration: 19s;
+  animation-delay: -5s;
+}
+.site-sun-beam.beam-3 {
+  width: 170px;
+  height: 680px;
+  transform: rotate(-13deg);
+  opacity: 0.72;
+  animation-duration: 17s;
+  animation-delay: -9s;
+}
+.site-sun-beam.beam-4 {
+  width: 72px;
+  height: 500px;
+  transform: rotate(-51deg);
+  opacity: 0.65;
+  animation-duration: 21s;
+  animation-delay: -3s;
+}
+.site-sun-wrap.intensity-low .site-sun-beam { opacity: 0.55; }
+.site-sun-wrap.intensity-high .site-sun-beam { opacity: 1; }
+.site-effects-layer.is-light .site-sun-beam {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 158, 11, 0.2) 0%,
+    rgba(251, 191, 36, 0.09) 40%,
+    transparent 78%
+  );
+}
+.site-effects-layer.is-light .site-sun-aura {
+  opacity: 0.85;
+}
+@keyframes site-sun-sway {
+  0%, 100% { opacity: 0.72; filter: blur(10px); }
+  50% { opacity: 1; filter: blur(13px); }
+}
+.site-sun-wrap.is-reduced .site-sun-beam {
+  animation: none;
+  opacity: 0.8;
+}
+html.low-fx .site-sun-beam {
+  filter: none;
+  animation: none;
+  opacity: 0.65;
+}
+
+/* Новогодний декор — светящиеся загруженные PNG (glow-*.png) */
+.site-ny-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.site-ny-decor img {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.site-ny-garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 90px;
+  pointer-events: none;
+}
+.site-ny-ball {
+  position: absolute;
+  top: -8px;
+  height: auto;
+  transform-origin: top center;
+  filter: drop-shadow(0 0 14px rgba(120, 210, 255, 0.35));
+  animation: site-ny-sway 6.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.site-ny-floater {
+  position: absolute;
+  height: auto;
+  opacity: 0.78;
+  filter: drop-shadow(0 0 12px rgba(255, 195, 95, 0.3));
+  animation: site-ny-drift 13s ease-in-out infinite;
+}
+.site-ny-floater.site-ny-ice {
+  filter: drop-shadow(0 0 12px rgba(120, 210, 255, 0.36));
+}
+.site-ny-tree-wrap {
+  position: absolute;
+  right: 16px;
+  bottom: 76px; /* выше плавающей кнопки чата */
+  pointer-events: none;
+}
+.site-ny-tree {
+  width: 104px;
+  height: auto;
+  filter: drop-shadow(0 0 18px rgba(255, 195, 95, 0.34));
+  animation: site-ny-breathe 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.site-effects-layer.is-light .site-ny-ball,
+.site-effects-layer.is-light .site-ny-floater,
+.site-effects-layer.is-light .site-ny-tree {
+  filter: drop-shadow(0 3px 10px rgba(15, 23, 42, 0.14));
+}
+@keyframes site-ny-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes site-ny-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.02); }
+}
+@keyframes site-ny-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--ny-rot, 6deg)); }
+  50% { transform: translate3d(var(--ny-amp-x, 24px), var(--ny-amp-y, -20px), 0) rotate(var(--ny-rot-neg, -6deg)); }
+}
+@media (max-width: 768px) {
+  .site-ny-tree-wrap {
+    right: 10px;
+    bottom: 74px;
+  }
+  .site-ny-tree {
+    width: 68px;
+  }
+  .site-ny-ball {
+    width: 34px !important;
+  }
+  .site-sun-beams {
+    width: 340px;
+    height: 480px;
+  }
+}
+html.low-fx .site-ny-ball,
+html.low-fx .site-ny-floater,
+html.low-fx .site-ny-tree {
+  animation: none;
+  filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-ny-ball,
+  .site-ny-floater,
+  .site-ny-tree {
+    animation: none !important;
+  }
+}
+
 /* iOS Safari: нативные date/time игнорируют width/min-width и вылезают за блок.
    appearance:none делает контрол «обычным» по размеру, пикер по тапу сохраняется. */
 input[type="date"],

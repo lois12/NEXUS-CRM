@@ -4,13 +4,25 @@ import {
   Server, Cpu, HardDrive, Database, Clock, Activity,
   RefreshCw, MemoryStick, Globe, Zap, Wrench, AlertTriangle,
   CheckSquare, Square, Save, Download, Archive,
-  Signal,
+  Signal, Sparkles, Shield,
 } from 'lucide-react';
 import { dashboardApi } from '../services/api';
 import { MAINT_PAGES } from '../config/maintPages';
 import { showToast } from '../components/ui/NexusModal';
 import { formatLastSeenKR } from '../utils/timezone';
 import { FeedbackInbox, RoleMatrixEditor } from '../components/admin/RoleFeedbackPanels';
+import AdminEffectsPanel from '../components/admin/AdminEffectsPanel';
+import { getEffectMeta, readCachedSiteEffects } from '../config/siteEffects';
+
+type AdminTab = 'monitoring' | 'effects' | 'maintenance';
+
+function readInitialAdminTab(): AdminTab {
+  try {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'effects' || t === 'maintenance' || t === 'monitoring') return t;
+  } catch { /* ignore */ }
+  return 'monitoring';
+}
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -201,6 +213,8 @@ function TeamPulseCard({ pulse }: {
 }
 
 export default function AdminMonitoring() {
+  const [activeTab, setActiveTab] = useState<AdminTab>(readInitialAdminTab);
+  const [effectsSummary, setEffectsSummary] = useState(() => readCachedSiteEffects());
   const [health, setHealth] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -218,6 +232,21 @@ export default function AdminMonitoring() {
     totalUsers: number;
   } | null>(null);
 
+  const switchTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    try {
+      const url = new URL(window.location.href);
+      if (tab === 'monitoring') url.searchParams.delete('tab');
+      else url.searchParams.set('tab', tab);
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch { /* ignore */ }
+    if (tab !== 'effects') {
+      dashboardApi.getEffects().then((res) => {
+        if (res?.success && res.data) setEffectsSummary(res.data);
+      }).catch(() => {});
+    }
+  };
+
   const fetchHealth = async () => {
     try {
       setLoading(true);
@@ -232,9 +261,10 @@ export default function AdminMonitoring() {
         setMaintSaved(maintRes.data.pages || []);
       }
       try {
-        const [b, p] = await Promise.all([
+        const [b, p, fx] = await Promise.all([
           dashboardApi.listBackups(),
           dashboardApi.getOnline(),
+          dashboardApi.getEffects(),
         ]);
         if (b.success && b.data) {
           setBackups(b.data.files || []);
@@ -244,7 +274,10 @@ export default function AdminMonitoring() {
         if (p.success && p.data) {
           setPulse({ online: p.data.online || [], recent: p.data.recent || [], totalUsers: p.data.totalUsers || 0 });
         }
-      } catch { /* backup list + pulse are optional */ }
+        if (fx.success && fx.data) {
+          setEffectsSummary(fx.data);
+        }
+      } catch { /* backup list + pulse + effects are optional */ }
     } catch {
       setError('Нет доступа или сервер недоступен');
     } finally {
@@ -298,8 +331,16 @@ export default function AdminMonitoring() {
 
   useEffect(() => {
     fetchHealth();
+    const onSaved = (e: Event) => {
+      const detail = (e as CustomEvent<any>).detail;
+      if (detail) setEffectsSummary(detail);
+    };
+    window.addEventListener('nexus:effects-saved', onSaved as EventListener);
     const interval = setInterval(fetchHealth, 10000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('nexus:effects-saved', onSaved as EventListener);
+    };
   }, []);
 
   if (loading && !health) {
@@ -329,8 +370,10 @@ export default function AdminMonitoring() {
 
   if (!health) return null;
 
+  const activeEffectMeta = getEffectMeta(effectsSummary.effect);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -338,23 +381,140 @@ export default function AdminMonitoring() {
             <Activity className="w-7 h-7 md:w-8 md:h-8" />
             УПРАВЛЕНИЕ NEXUS
           </h1>
-          <p className="text-gray-400 mt-1 font-mono text-xs sm:text-sm">// МОНИТОРИНГ СЕРВЕРА И СИСТЕМЫ</p>
+          <p className="text-gray-400 mt-1 font-mono text-xs sm:text-sm">// МОНИТОРИНГ СЕРВЕРА, ЭФФЕКТЫ И СИСТЕМА</p>
         </div>
         <div className="flex gap-2 flex-shrink-0">
           <button
             onClick={fetchHealth}
             className="p-2 rounded-lg transition-colors"
             style={{ backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}
+            title="Обновить данные"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} style={{ color: 'var(--color-primary)' }} />
           </button>
         </div>
       </div>
 
-      {/* Team Pulse — live presence */}
-      <TeamPulseCard pulse={pulse} />
+      {/* Admin tabs bar */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl cp-segmented">
+        <button
+          type="button"
+          onClick={() => switchTab('monitoring')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-[10px] font-mono text-xs font-semibold transition-colors nx-press ${
+            activeTab === 'monitoring' ? 'is-active' : ''
+          }`}
+        >
+          <Server className="w-3.5 h-3.5" />
+          <span>МОНИТОРИНГ</span>
+        </button>
 
-      {/* Per-page maintenance */}
+        <button
+          type="button"
+          onClick={() => switchTab('effects')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-[10px] font-mono text-xs font-semibold transition-colors nx-press ${
+            activeTab === 'effects' ? 'is-active' : ''
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>ЭФФЕКТЫ</span>
+          {effectsSummary.effect !== 'none' && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${activeEffectMeta.accent} 18%, transparent)`,
+                color: activeEffectMeta.accent,
+              }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activeEffectMeta.accent }} />
+              {activeEffectMeta.badge}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab('maintenance')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-[10px] font-mono text-xs font-semibold transition-colors nx-press ${
+            activeTab === 'maintenance' ? 'is-active' : ''
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5" />
+          <span>ОБСЛУЖИВАНИЕ</span>
+          {maintSaved.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-400">
+              ТО: {maintSaved.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* TAB 1: МОНИТОРИНГ */}
+      {activeTab === 'monitoring' && (
+        <>
+          {/* Team Pulse — live presence */}
+          <TeamPulseCard pulse={pulse} />
+
+          {/* Stats grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <StatCard icon={Clock} label="Uptime" value={health.uptime.formatted} color="#00ff88" />
+            <StatCard icon={Cpu} label="CPU" value={`${health.cpu.cores} cores`} color="#00d4ff" />
+            <StatCard icon={MemoryStick} label="Heap" value={formatBytes(health.memory.heapUsed)} color="#bf00ff" />
+            <StatCard icon={Database} label="БД" value={formatBytes(health.database.size)} color="#eab308" />
+            <StatCard icon={HardDrive} label="Uploads" value={`${health.uploads.count} файлов`} color="#ff6b6b" />
+            <StatCard icon={Globe} label="ОС" value={`${health.platform.os} ${health.platform.arch}`} color="#6b7280" />
+            <StatCard icon={Server} label="Node.js" value={health.platform.nodeVersion} color="#3b82f6" />
+            <StatCard icon={Zap} label="Hostname" value={health.platform.hostname} color="#a78bfa" />
+          </div>
+
+          {/* Memory & CPU */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="glass rounded-xl p-4 space-y-3">
+              <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: '#6b7280' }}>ПАМЯТЬ</h3>
+              <ProgressBar value={health.memory.heapUsed} max={health.memory.heapTotal} color="#00ff88" label="Heap" />
+              <ProgressBar value={health.memory.systemUsed} max={health.memory.systemTotal} color="#00d4ff" label="Система" />
+              <div className="grid grid-cols-2 gap-2 text-[10px] font-mono" style={{ color: '#6b7280' }}>
+                <div>Heap: {formatBytes(health.memory.heapUsed)} / {formatBytes(health.memory.heapTotal)}</div>
+                <div>Система: {formatBytes(health.memory.systemUsed)} / {formatBytes(health.memory.systemTotal)}</div>
+              </div>
+            </div>
+
+            <div className="glass rounded-xl p-4 space-y-3">
+              <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: '#6b7280' }}>CPU</h3>
+              <div className="text-xs font-mono mb-2 truncate" style={{ color: '#4a4a60' }}>{health.cpu.model}</div>
+              {health.cpu.loadAvg.map((load: number, i: number) => (
+                <ProgressBar key={i} value={load} max={health.cpu.cores} color={i === 0 ? '#00ff88' : i === 1 ? '#eab308' : '#ff6b6b'} label={`Load ${i === 0 ? '1m' : i === 1 ? '5m' : '15m'}`} />
+              ))}
+            </div>
+          </div>
+
+          {/* Project grade + feedback */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <ProjectGradeCard />
+            <FeedbackInbox />
+          </div>
+
+          {/* Database tables */}
+          <div className="glass rounded-xl p-4">
+            <h3 className="font-mono text-xs font-bold tracking-wider mb-3" style={{ color: '#6b7280' }}>ТАБЛИЦЫ БАЗЫ ДАННЫХ</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2">
+              {Object.entries(health.database.tables).map(([table, count]) => (
+                <div key={table} className="rounded-lg p-2 text-center" style={{ backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div className="text-lg font-mono font-bold" style={{ color: 'var(--color-primary)' }}>{count as number}</div>
+                  <div className="text-[9px] font-mono truncate" style={{ color: '#6b7280' }}>{table}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* TAB 2: ЭФФЕКТЫ */}
+      {activeTab === 'effects' && <AdminEffectsPanel />}
+
+      {/* TAB 3: ОБСЛУЖИВАНИЕ И ДАННЫЕ */}
+      {activeTab === 'maintenance' && (
+        <>
+          {/* Per-page maintenance */}
       <div className="glass rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -521,59 +681,9 @@ export default function AdminMonitoring() {
         )}
       </div>
 
-      {/* Stats grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <StatCard icon={Clock} label="Uptime" value={health.uptime.formatted} color="#00ff88" />
-        <StatCard icon={Cpu} label="CPU" value={`${health.cpu.cores} cores`} color="#00d4ff" />
-        <StatCard icon={MemoryStick} label="Heap" value={formatBytes(health.memory.heapUsed)} color="#bf00ff" />
-        <StatCard icon={Database} label="БД" value={formatBytes(health.database.size)} color="#eab308" />
-        <StatCard icon={HardDrive} label="Uploads" value={`${health.uploads.count} файлов`} color="#ff6b6b" />
-        <StatCard icon={Globe} label="ОС" value={`${health.platform.os} ${health.platform.arch}`} color="#6b7280" />
-        <StatCard icon={Server} label="Node.js" value={health.platform.nodeVersion} color="#3b82f6" />
-        <StatCard icon={Zap} label="Hostname" value={health.platform.hostname} color="#a78bfa" />
-      </div>
-
-      {/* Project grade + role matrix */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ProjectGradeCard />
-        <FeedbackInbox />
-      </div>
-
       <RoleMatrixEditor />
-
-      {/* Memory & CPU */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="glass rounded-xl p-4 space-y-3">
-          <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: '#6b7280' }}>ПАМЯТЬ</h3>
-          <ProgressBar value={health.memory.heapUsed} max={health.memory.heapTotal} color="#00ff88" label="Heap" />
-          <ProgressBar value={health.memory.systemUsed} max={health.memory.systemTotal} color="#00d4ff" label="Система" />
-          <div className="grid grid-cols-2 gap-2 text-[10px] font-mono" style={{ color: '#6b7280' }}>
-            <div>Heap: {formatBytes(health.memory.heapUsed)} / {formatBytes(health.memory.heapTotal)}</div>
-            <div>Система: {formatBytes(health.memory.systemUsed)} / {formatBytes(health.memory.systemTotal)}</div>
-          </div>
-        </div>
-
-        <div className="glass rounded-xl p-4 space-y-3">
-          <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: '#6b7280' }}>CPU</h3>
-          <div className="text-xs font-mono mb-2 truncate" style={{ color: '#4a4a60' }}>{health.cpu.model}</div>
-          {health.cpu.loadAvg.map((load: number, i: number) => (
-            <ProgressBar key={i} value={load} max={health.cpu.cores} color={i === 0 ? '#00ff88' : i === 1 ? '#eab308' : '#ff6b6b'} label={`Load ${i === 0 ? '1m' : i === 1 ? '5m' : '15m'}`} />
-          ))}
-        </div>
-      </div>
-
-      {/* Database tables */}
-      <div className="glass rounded-xl p-4">
-        <h3 className="font-mono text-xs font-bold tracking-wider mb-3" style={{ color: '#6b7280' }}>ТАБЛИЦЫ БАЗЫ ДАННЫХ</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2">
-          {Object.entries(health.database.tables).map(([table, count]) => (
-            <div key={table} className="rounded-lg p-2 text-center" style={{ backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <div className="text-lg font-mono font-bold" style={{ color: 'var(--color-primary)' }}>{count as number}</div>
-              <div className="text-[9px] font-mono truncate" style={{ color: '#6b7280' }}>{table}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

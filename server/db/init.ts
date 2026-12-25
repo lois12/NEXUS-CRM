@@ -19,6 +19,15 @@ export function initializeDatabase() {
     )
   `);
 
+  // Create app_settings table (matches migration 015 — used for maintenance, effects, control gate)
+  run(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updatedAt TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
   // Create content_posts table
   run(`
     CREATE TABLE IF NOT EXISTS content_posts (
