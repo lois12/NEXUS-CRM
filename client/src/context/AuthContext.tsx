@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useRef, useMemo, useCal
 import { User, LoginRequest } from '../types';
 import { authApi } from '../services/api';
 import { initPushNotifications } from '../services/push';
-import { disconnectSocket } from '../services/socket';
+import { connectSocket, disconnectSocket } from '../services/socket';
 import { clearPageCache } from '../utils/pageCache';
 
 interface AuthContextType {
@@ -72,8 +72,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, [token]);
 
+  // Immediate kick-out via Socket.IO if super_admin revokes this session
+  useEffect(() => {
+    if (!user?.id || !token) return;
+    const socket = connectSocket(user.id);
+    const handleRevoked = (payload?: { reason?: string }) => {
+      try {
+        sessionStorage.setItem(
+          'nexus_logout_reason',
+          payload?.reason || 'Ваша сессия завершена администратором',
+        );
+      } catch { /* ignore */ }
+      disconnectSocket();
+      clearPageCache();
+      localStorage.removeItem('nexus_token');
+      localStorage.removeItem('nexus_user');
+      sessionStorage.removeItem('nexus_token');
+      sessionStorage.removeItem('nexus_user');
+      setToken(null);
+      setUser(null);
+    };
+    const handleConnectError = (err: Error) => {
+      if (err?.message && /session|сессия|revoked/i.test(err.message)) {
+        handleRevoked({ reason: 'Ваша сессия завершена администратором' });
+      }
+    };
+    socket.on('session:revoked', handleRevoked);
+    socket.on('connect_error', handleConnectError);
+    return () => {
+      socket.off('session:revoked', handleRevoked);
+      socket.off('connect_error', handleConnectError);
+    };
+  }, [user?.id, token]);
+
   const login = async (data: LoginRequest, rememberMe = true) => {
-    const response = await authApi.login(data);
+    const response = await authApi.login({ ...data, rememberMe });
     if (response.success && response.data) {
       clearPageCache();
       const { token: newToken, user: newUser } = response.data;

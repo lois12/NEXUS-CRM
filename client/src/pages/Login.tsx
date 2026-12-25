@@ -1,4 +1,4 @@
-import { useState, FormEvent, useCallback } from 'react';
+import { useState, FormEvent, useCallback, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Lock, User, Eye, EyeOff, ArrowRight, Smartphone } from 'lucide-react';
@@ -14,6 +14,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [glitchActive, setGlitchActive] = useState(false);
   const [loginMode, setLoginMode] = useState<'password' | 'qr'>('password');
@@ -21,6 +22,16 @@ export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnTo = searchParams.get('returnTo');
+
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem('nexus_logout_reason');
+      if (reason) {
+        setNotice(reason);
+        sessionStorage.removeItem('nexus_logout_reason');
+      }
+    } catch { /* ignore */ }
+  }, []);
 
   const handleGlitchComplete = useCallback(() => {
     navigate(returnTo || '/');
@@ -130,6 +141,18 @@ export default function Login() {
                 Авторизация
               </h2>
             </div>
+
+            {/* Session revoked notice */}
+            {notice && !error && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-4 p-3 rounded-lg"
+                style={{ backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)' }}
+              >
+                <p className="text-sm font-mono" style={{ color: '#f59e0b' }}>{notice}</p>
+              </motion.div>
+            )}
 
             {/* Error */}
             {error && (

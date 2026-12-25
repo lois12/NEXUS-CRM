@@ -46,6 +46,7 @@ const BrandBank = lazyPage(() => import('./pages/BrandBank'));
 const Profile = lazyPage(() => import('./pages/Profile'));
 const AdminMonitoring = lazyPage(() => import('./pages/AdminMonitoring'));
 const AdminActivity = lazyPage(() => import('./pages/AdminActivity'));
+const AdminSessions = lazyPage(() => import('./pages/AdminSessions'));
 const AIChat = lazyPage(() => import('./pages/AIChat'));
 const BackgroundRemover = lazyPage(() => import('./pages/BackgroundRemover'));
 const AuroraForecast = lazyPage(() => import('./pages/AuroraForecast'));
@@ -107,6 +108,7 @@ const ROUTE_PRELOADS: Record<string, () => Promise<void>> = {
   '/users': Users.preload,
   '/admin/monitoring': AdminMonitoring.preload,
   '/admin/activity': AdminActivity.preload,
+  '/admin/sessions': AdminSessions.preload,
 };
 for (const [routePath, preloadFn] of Object.entries(ROUTE_PRELOADS)) {
   registerRoutePreload(routePath, preloadFn);
@@ -247,6 +249,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['super_admin']}>
               <PageWrapper inLayout><AdminActivity /></PageWrapper>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/sessions"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <PageWrapper inLayout><AdminSessions /></PageWrapper>
             </ProtectedRoute>
           }
         />

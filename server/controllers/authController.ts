@@ -5,6 +5,11 @@ import { get, run } from '../db/database';
 import { generateToken, AuthRequest } from '../middleware/auth';
 import { recordFailedAttempt, recordSuccessfulLogin } from '../middleware/rateLimit';
 import { logActivity } from '../utils/activityLogger';
+import {
+  createUserSession,
+  attachSessionTokenHash,
+  revokeCurrentSession,
+} from '../utils/sessionTracker';
 
 export const login = (req: AuthRequest, res: Response) => {
   try {
@@ -32,7 +37,10 @@ export const login = (req: AuthRequest, res: Response) => {
     recordSuccessfulLogin(ip);
 
     const roles = user.roles ? user.roles.split(',').map((r: string) => r.trim()) : [user.role];
-    const token = generateToken({ id: user.id, username: user.username, role: user.role, roles });
+    const rememberMe = req.body?.rememberMe !== false;
+    const session = createUserSession({ userId: user.id, req, loginMethod: 'password', rememberMe, ttlHours: 24 });
+    const token = generateToken({ id: user.id, username: user.username, role: user.role, roles }, session.id);
+    attachSessionTokenHash(session.id, token);
 
     // Log activity
     logActivity({
@@ -72,6 +80,9 @@ export const logout = (req: AuthRequest, res: Response) => {
   try {
     const userRow = req.user?.id ? get('SELECT fullName, username FROM users WHERE id = ?', [req.user.id]) : null;
     const displayName = userRow?.fullName || req.user?.username || 'Пользователь';
+    const authHeader = req.headers['authorization'];
+    const rawToken = authHeader && authHeader.split(' ')[1];
+    revokeCurrentSession(req.user, rawToken, 'logout');
     logActivity({
       req,
       userId: req.user!.id,

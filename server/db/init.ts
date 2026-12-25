@@ -14,6 +14,7 @@ export function initializeDatabase() {
       role TEXT NOT NULL DEFAULT 'редактор',
       roles TEXT DEFAULT '',
       avatar TEXT,
+      sessionsRevokedBefore TEXT,
       createdAt TEXT DEFAULT (datetime('now')),
       updatedAt TEXT DEFAULT (datetime('now'))
     )
@@ -89,6 +90,30 @@ export function initializeDatabase() {
       actorName TEXT,
       ip TEXT,
       createdAt TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (userId) REFERENCES users(id)
+    )
+  `);
+
+  // Create user_sessions table for active session tracking & remote revoke
+  run(`
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      tokenHash TEXT,
+      deviceLabel TEXT NOT NULL DEFAULT 'Неизвестное устройство',
+      deviceType TEXT NOT NULL DEFAULT 'desktop',
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      userAgent TEXT DEFAULT '',
+      ip TEXT DEFAULT '',
+      loginMethod TEXT NOT NULL DEFAULT 'password',
+      rememberMe INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT DEFAULT (datetime('now')),
+      lastActiveAt TEXT DEFAULT (datetime('now')),
+      expiresAt TEXT,
+      revokedAt TEXT,
+      revokedBy TEXT,
+      revokeReason TEXT DEFAULT '',
       FOREIGN KEY (userId) REFERENCES users(id)
     )
   `);
@@ -660,6 +685,9 @@ export function initializeDatabase() {
   try { run('CREATE INDEX IF NOT EXISTS idx_activities_created ON activities(createdAt DESC)'); } catch {}
   try { run('CREATE INDEX IF NOT EXISTS idx_activities_user ON activities(userId, createdAt DESC)'); } catch {}
   try { run('CREATE INDEX IF NOT EXISTS idx_activities_module ON activities(module, createdAt DESC)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(userId, lastActiveAt DESC)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON user_sessions(revokedAt, expiresAt)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(tokenHash)'); } catch {}
 
   // Create push_subscriptions table
   run(`

@@ -28,9 +28,35 @@ export function setupTestDb(): void {
   run('ALTER TABLE users ADD COLUMN status TEXT DEFAULT ""', [], true);
   run('ALTER TABLE users ADD COLUMN avatar TEXT', [], true);
   run('ALTER TABLE users ADD COLUMN socialLinks TEXT', [], true);
+  run('ALTER TABLE users ADD COLUMN sessionsRevokedBefore TEXT', [], true);
   run('ALTER TABLE activities ADD COLUMN module TEXT', [], true);
   run('ALTER TABLE activities ADD COLUMN actorName TEXT', [], true);
   run('ALTER TABLE activities ADD COLUMN ip TEXT', [], true);
+  run(`
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      tokenHash TEXT,
+      deviceLabel TEXT NOT NULL DEFAULT 'Неизвестное устройство',
+      deviceType TEXT NOT NULL DEFAULT 'desktop',
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      userAgent TEXT DEFAULT '',
+      ip TEXT DEFAULT '',
+      loginMethod TEXT NOT NULL DEFAULT 'password',
+      rememberMe INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT DEFAULT (datetime('now')),
+      lastActiveAt TEXT DEFAULT (datetime('now')),
+      expiresAt TEXT,
+      revokedAt TEXT,
+      revokedBy TEXT,
+      revokeReason TEXT DEFAULT '',
+      FOREIGN KEY (userId) REFERENCES users(id)
+    )
+  `, [], true);
+  run('CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(userId, lastActiveAt DESC)', [], true);
+  run('CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON user_sessions(revokedAt, expiresAt)', [], true);
+  run('CREATE INDEX IF NOT EXISTS idx_user_sessions_token ON user_sessions(tokenHash)', [], true);
 
   // Tables created by migrations (not present in init.ts CREATE TABLE)
   run(`CREATE TABLE IF NOT EXISTS collage_projects (

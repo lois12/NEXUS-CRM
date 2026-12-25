@@ -1,8 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { get, run } from '../db/database';
+import { run } from '../db/database';
 import { JWT_SECRET } from '../config';
 import { hasAnyRole } from './permissions';
+import {
+  DecodedJwtPayload,
+  validateSessionToken,
+  touchSessionActivity,
+} from '../utils/sessionTracker';
 
 // Throttle lastSeen updates — once per user per 60s
 const lastSeenCache = new Map<string, number>();
@@ -22,7 +27,11 @@ export interface AuthRequest extends Request {
     username: string;
     role: string;
     roles: string[];
+    sid?: string;
+    iat?: number;
+    exp?: number;
   };
+  sessionId?: string;
 }
 
 export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction) {
@@ -34,9 +43,19 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; username: string; role: string; roles: string[] };
-    
+    const decoded = jwt.verify(token, JWT_SECRET) as DecodedJwtPayload;
+
+    const sessionCheck = validateSessionToken(decoded, token);
+    if (!sessionCheck.valid) {
+      return res.status(401).json({
+        success: false,
+        error: sessionCheck.reason || 'Сессия завершена администратором',
+        code: 'SESSION_REVOKED',
+      });
+    }
+
     req.user = decoded;
+    req.sessionId = sessionCheck.sessionId || decoded.sid;
 
     // Update lastSeen at most once per minute per user
     const now = Date.now();
@@ -45,6 +64,8 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
       lastSeenCache.set(decoded.id, now);
       try { run("UPDATE users SET lastSeen = datetime('now') WHERE id = ?", [decoded.id]); } catch {}
     }
+
+    touchSessionActivity(decoded, token, req);
 
     next();
   } catch (error) {
@@ -80,6 +101,10 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-export function generateToken(user: { id: string; username: string; role: string; roles: string[] }) {
-  return jwt.sign(user, JWT_SECRET, { expiresIn: '24h' });
+export function generateToken(
+  user: { id: string; username: string; role: string; roles: string[] },
+  sessionId?: string,
+) {
+  const payload = sessionId ? { ...user, sid: sessionId } : user;
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
 }

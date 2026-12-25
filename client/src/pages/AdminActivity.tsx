@@ -122,6 +122,10 @@ const ACTION_META: Record<string, { label: string; color: string; icon: typeof A
   effects_updated: { label: 'Эффекты сайта', color: '#a855f7', icon: SlidersHorizontal },
   maintenance_updated: { label: 'Техработы', color: '#f59e0b', icon: Wrench },
   backup_created: { label: 'Бэкап БД', color: '#10b981', icon: Database },
+  session_revoked: { label: 'Завершена сессия', color: '#ef4444', icon: LogOut },
+  user_sessions_revoked: { label: 'Сброс сессий пользователя', color: '#ef4444', icon: LogOut },
+  all_sessions_revoked: { label: 'Массовый сброс сессий', color: '#ef4444', icon: LogOut },
+  sessions_cleaned: { label: 'Очистка истории сессий', color: '#f59e0b', icon: Database },
 };
 
 function getActionMeta(type: string): { label: string; color: string; icon: typeof Activity } {

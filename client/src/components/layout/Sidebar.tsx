@@ -160,6 +160,7 @@ export const navGroups: NavGroup[] = [
       { to: '/users', label: 'Пользователи', roles: BOSS_ONLY },
       { to: '/admin/monitoring', label: 'Управление NEXUS', roles: SUPER_ONLY },
       { to: '/admin/activity', label: 'Активность', roles: SUPER_ONLY },
+      { to: '/admin/sessions', label: 'Активные сессии', roles: SUPER_ONLY },
     ],
   },
 ];

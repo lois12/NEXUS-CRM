@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { logActivity } from '../utils/activityLogger';
+import { notifyUserSessionsRevoked, recordDeletedUser } from '../utils/sessionTracker';
 
 export const getAllUsers = (req: AuthRequest, res: Response) => {
   try {
@@ -120,6 +121,11 @@ export const updateUser = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+      if (password) {
+        run("UPDATE users SET sessionsRevokedBefore = datetime('now') WHERE id = ?", [id], true);
+        run("UPDATE user_sessions SET revokedAt = COALESCE(revokedAt, datetime('now')), revokedBy = ?, revokeReason = 'password_changed' WHERE userId = ? AND revokedAt IS NULL", [req.user?.id || null, id], true);
+        notifyUserSessionsRevoked(id, 'Пароль аккаунта был изменён. Войдите снова.');
+      }
       logActivity({
         req,
         type: 'user_updated',
@@ -178,7 +184,7 @@ export const updateMyAvatar = (req: AuthRequest, res: Response) => {
 
 export const updateMyProfile = (req: AuthRequest, res: Response) => {
   try {
-    const { fullName, position, about, status, socialLinks } = req.body;
+    const { fullName, position, about, status, socialLinks, password } = req.body;
 
     const updates: string[] = [];
     const params: any[] = [];
@@ -188,12 +194,22 @@ export const updateMyProfile = (req: AuthRequest, res: Response) => {
     if (about !== undefined) { updates.push('about = ?'); params.push(about); }
     if (status !== undefined) { updates.push('status = ?'); params.push(status); }
     if (socialLinks !== undefined) { updates.push('socialLinks = ?'); params.push(JSON.stringify(socialLinks)); }
+    if (password) { updates.push('password = ?'); params.push(bcrypt.hashSync(password, 10)); }
 
     updates.push("updatedAt = datetime('now')");
     params.push(req.user?.id);
 
     if (updates.length > 1) {
       run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+      if (password && req.user?.id) {
+        run(
+          `UPDATE user_sessions SET revokedAt = COALESCE(revokedAt, datetime('now')), revokeReason = 'password_changed'
+           WHERE userId = ? AND revokedAt IS NULL AND (? IS NULL OR id != ?)`,
+          [req.user.id, req.sessionId || null, req.sessionId || ''],
+          true,
+        );
+        notifyUserSessionsRevoked(req.user.id, 'Пароль был изменён. Другие сессии завершены.', req.sessionId);
+      }
     }
 
     const user = get('SELECT * FROM users WHERE id = ?', [req.user?.id]);
@@ -259,6 +275,9 @@ export const deleteUser = (req: AuthRequest, res: Response) => {
     sweep('DELETE FROM knowledge_attachments WHERE uploadedBy = ?', [id]);
     sweep('DELETE FROM knowledge_base WHERE authorId = ?', [id]);
     sweep('DELETE FROM push_subscriptions WHERE userId = ?', [id]);
+    sweep('DELETE FROM user_sessions WHERE userId = ?', [id]);
+    recordDeletedUser(id);
+    notifyUserSessionsRevoked(id, 'Ваш аккаунт был удалён.');
     sweep('DELETE FROM qr_codes WHERE createdBy = ?', [id]);
     sweep('DELETE FROM image_gen_log WHERE userId = ?', [id]);
     sweep('DELETE FROM feedback_messages WHERE userId = ?', [id]);

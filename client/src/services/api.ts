@@ -32,11 +32,22 @@ api.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error) => {
     if (error.response?.status === 401) {
+      const isLogoutReq = error.config?.url?.includes('/auth/logout');
+      if (error.response?.data?.code === 'SESSION_REVOKED') {
+        try {
+          sessionStorage.setItem(
+            'nexus_logout_reason',
+            error.response?.data?.error || 'Ваша сессия завершена администратором',
+          );
+        } catch { /* ignore */ }
+      }
       localStorage.removeItem('nexus_token');
       localStorage.removeItem('nexus_user');
       sessionStorage.removeItem('nexus_token');
       sessionStorage.removeItem('nexus_user');
-      window.location.href = '/login';
+      if (!isLogoutReq && !window.location.pathname.startsWith('/login')) {
+        window.location.href = '/login';
+      }
       return Promise.reject(error);
     }
     // Show toast for network errors (not API business errors)
@@ -88,7 +99,7 @@ export function crudApi<T, TCreate = Partial<T>, TUpdate = Partial<T>>(base: str
 
 // Auth API
 export const authApi = {
-  login: (data: LoginRequest): Promise<ApiResponse<LoginResponse>> =>
+  login: (data: LoginRequest & { rememberMe?: boolean }): Promise<ApiResponse<LoginResponse>> =>
     api.post('/auth/login', data).then((res) => res.data),
   
   register: (data: LoginRequest & { role: string; fullName: string }): Promise<ApiResponse<User>> =>
@@ -365,6 +376,90 @@ export const dashboardApi = {
     const res = await api.get('/dashboard/activity/export', { params, responseType: 'blob' });
     return res.data as Blob;
   },
+};
+
+// Active Sessions types & API (super_admin only)
+export interface UserSessionItem {
+  id: string;
+  userId: string;
+  userName: string;
+  username: string;
+  avatar: string;
+  role: string;
+  position: string;
+  deviceLabel: string;
+  deviceType: 'desktop' | 'mobile' | 'tablet' | 'api';
+  browser: string;
+  os: string;
+  userAgent: string;
+  ip: string;
+  loginMethod: 'password' | 'qr' | 'legacy';
+  rememberMe: boolean;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokedByName: string | null;
+  revokeReason: string;
+  revokeReasonLabel: string;
+  isActive: boolean;
+  isExpired: boolean;
+  isOnline: boolean;
+  isCurrent: boolean;
+}
+
+export interface SessionUserSummary {
+  userId: string;
+  fullName: string;
+  username: string;
+  avatar: string;
+  role: string;
+  position: string;
+  online: boolean;
+  activeCount: number;
+  lastActiveAt: string | null;
+}
+
+export interface SessionsQuery {
+  status?: 'active' | 'revoked' | 'expired' | 'all';
+  userId?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface SessionsResponse {
+  sessions: UserSessionItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  stats: {
+    activeSessions: number;
+    onlineNow: number;
+    uniqueUsers: number;
+    revokedToday: number;
+    totalUsers: number;
+  };
+  byUser: SessionUserSummary[];
+  timezone: string;
+}
+
+export const sessionsApi = {
+  getAll: (params?: SessionsQuery): Promise<ApiResponse<SessionsResponse>> =>
+    api.get('/sessions', { params }).then((res) => res.data),
+
+  revoke: (sessionId: string): Promise<ApiResponse<void>> =>
+    api.delete(`/sessions/${encodeURIComponent(sessionId)}`).then((res) => res.data),
+
+  revokeUser: (userId: string, keepCurrent = false): Promise<ApiResponse<{ revokedCount: number }>> =>
+    api.post(`/sessions/revoke-user/${encodeURIComponent(userId)}${keepCurrent ? '?keepCurrent=true' : ''}`).then((res) => res.data),
+
+  revokeAllOthers: (): Promise<ApiResponse<{ revokedCount: number }>> =>
+    api.post('/sessions/revoke-all-others').then((res) => res.data),
+
+  cleanup: (olderThanDays = 7): Promise<ApiResponse<{ deletedCount: number }>> =>
+    api.post('/sessions/cleanup', { olderThanDays }).then((res) => res.data),
 };
 
 // Collage projects (server-side, team-shared)

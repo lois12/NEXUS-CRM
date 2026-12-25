@@ -197,6 +197,10 @@ const ACTION_RU: Record<string, string> = {
   effects_updated: 'Обновление эффектов сайта',
   maintenance_updated: 'Изменение техработ',
   backup_created: 'Создание бэкапа БД',
+  session_revoked: 'Завершение сессии',
+  user_sessions_revoked: 'Завершение всех сессий пользователя',
+  all_sessions_revoked: 'Массовый сброс сессий',
+  sessions_cleaned: 'Очистка истории сессий',
 };
 
 /** GET /api/dashboard/activity — super_admin only */

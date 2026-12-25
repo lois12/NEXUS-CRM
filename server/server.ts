@@ -16,6 +16,7 @@ import usersRoutes from './routes/users';
 import contentRoutes from './routes/content';
 import materialsRoutes from './routes/materials';
 import dashboardRoutes from './routes/dashboard';
+import sessionsRoutes from './routes/sessions';
 import ideasRoutes from './routes/ideas';
 import kanbanRoutes from './routes/kanban';
 import partnersRoutes from './routes/partners';
@@ -49,6 +50,12 @@ import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { errorHandler } from './middleware/errorHandler';
 import { activityAutoLogMiddleware } from './utils/activityLogger';
+import {
+  DecodedJwtPayload,
+  validateSessionToken,
+  hashToken,
+  setSessionSocketBridge,
+} from './utils/sessionTracker';
 
 const app = express();
 const PORT: number = Number(process.env.PORT) || 8080;
@@ -165,6 +172,7 @@ app.use('/api/users', usersRoutes);
 app.use('/api/content', contentRoutes);
 app.use('/api/materials', materialsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/sessions', sessionsRoutes);
 app.use('/api/ideas', ideasRoutes);
 app.use('/api/kanban', kanbanRoutes);
 app.use('/api/partners', partnersRoutes);
@@ -291,13 +299,19 @@ async function start() {
       cors: { origin: process.env.ALLOWED_ORIGIN || true, methods: ['GET', 'POST'] },
     });
 
-    // Socket.IO JWT authentication middleware
+    // Socket.IO JWT authentication middleware (also verifies session revocation)
     io.use((socket, next) => {
       const token = socket.handshake.auth?.token;
       if (!token) return next(new Error('Authentication required'));
       try {
-        const decoded = jwt.verify(token, JWT_SECRET);
+        const decoded = jwt.verify(token, JWT_SECRET) as DecodedJwtPayload;
+        const sessionCheck = validateSessionToken(decoded, token);
+        if (!sessionCheck.valid) {
+          return next(new Error(sessionCheck.reason || 'Session revoked'));
+        }
         (socket as any).user = decoded;
+        (socket as any).sessionId = sessionCheck.sessionId || decoded.sid || null;
+        (socket as any).tokenHash = hashToken(token);
         next();
       } catch {
         next(new Error('Invalid token'));
@@ -306,13 +320,43 @@ async function start() {
 
     const onlineUsers = new Map<string, string>();
 
+    // Immediate Socket.IO disconnect & notification when admin revokes a session
+    setSessionSocketBridge({
+      disconnectSession(sessionId, userId, reason, tokenHash) {
+        if (sessionId) {
+          io.to(`session:${sessionId}`).emit('session:revoked', { sessionId, reason });
+        }
+        for (const [, s] of io.sockets.sockets) {
+          const matchSid = sessionId && (s as any).sessionId === sessionId;
+          const matchTok = tokenHash && (s as any).tokenHash === tokenHash;
+          if (matchSid || matchTok) {
+            s.emit('session:revoked', { sessionId, reason });
+            s.disconnect(true);
+          }
+        }
+      },
+      disconnectUser(userId, reason, exceptSessionId, exceptTokenHash) {
+        for (const [, s] of io.sockets.sockets) {
+          if ((s as any).user?.id !== userId) continue;
+          if (exceptSessionId && (s as any).sessionId === exceptSessionId) continue;
+          if (exceptTokenHash && (s as any).tokenHash === exceptTokenHash) continue;
+          s.emit('session:revoked', { reason });
+          s.disconnect(true);
+        }
+      },
+    });
+
     io.on('connection', (socket) => {
       const user = (socket as any).user;
+      const sessionId = (socket as any).sessionId;
       if (!user) { socket.disconnect(); return; }
 
       // Use authenticated user ID instead of client-supplied
       onlineUsers.set(socket.id, user.id);
       socket.join(`user:${user.id}`);
+      if (sessionId) {
+        socket.join(`session:${sessionId}`);
+      }
       io.emit('users:online', Array.from(new Set(onlineUsers.values())));
 
       socket.on('chat:join', (conversationId: string) => {
