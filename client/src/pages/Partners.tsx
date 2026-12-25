@@ -8,6 +8,8 @@ import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/Nex
 import NexusFormModal from '../components/common/NexusFormModal';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
 import { shareToMax } from '../utils/shareToMax';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 const DEFAULT_CATEGORIES = ['Фотографы', 'Тур-операторы', 'Бизнес'];
 const CAT_STORAGE_KEY = 'nexus-partner-categories';
@@ -25,8 +27,8 @@ function saveCategories(cats: string[]) {
 }
 
 export default function Partners() {
-  const [partners, setPartners] = useState<Partner[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [partners, setPartners] = useCachedState<Partner[]>('partners:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('partners:list'));
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Partner | null>(null);
   const [search, setSearch] = useState('');

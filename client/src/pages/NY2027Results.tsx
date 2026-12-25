@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Trophy, Download, Search, Trash2, Users, RefreshCw, Medal, Clock, Power, RotateCcw, CalendarClock } from 'lucide-react';
 import { ny2027Api } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
+import { getCached, hasCached, setCached } from '../utils/pageCache';
 
 interface Ny2027Result {
   id: string;
@@ -277,25 +278,32 @@ function formatTime(iso: string): string {
 
 /** NY2027 — рейтинг новогодней игры: мандарины ↓, затем время отправки ↑ */
 export default function NY2027Results() {
-  const [results, setResults] = useState<Ny2027Result[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cachedResults = getCached<Ny2027Result[]>('ny2027:results');
+  const cachedSettings = getCached<Ny2027Settings>('ny2027:settings');
+  const [results, setResults] = useState<Ny2027Result[]>(() => cachedResults ?? []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('ny2027:results'));
   const [search, setSearch] = useState('');
-  const [settings, setSettings] = useState<Ny2027Settings | null>(null);
-  const [startInput, setStartInput] = useState('');
-  const [endInput, setEndInput] = useState('');
-  const [totalInput, setTotalInput] = useState('');
-  const [flagInput, setFlagInput] = useState('');
-  const [enabledFlag, setEnabledFlag] = useState(true);
+  const [settings, setSettings] = useState<Ny2027Settings | null>(() => cachedSettings ?? null);
+  const [startInput, setStartInput] = useState(() => cachedSettings ? toLocalInput(cachedSettings.startsAt) : '');
+  const [endInput, setEndInput] = useState(() => cachedSettings ? toLocalInput(cachedSettings.endsAt) : '');
+  const [totalInput, setTotalInput] = useState(() => cachedSettings?.total != null ? String(cachedSettings.total) : '');
+  const [flagInput, setFlagInput] = useState(() => cachedSettings?.flagMinutes != null ? String(cachedSettings.flagMinutes) : '');
+  const [enabledFlag, setEnabledFlag] = useState(() => cachedSettings ? !!cachedSettings.enabled : true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [decorCfg, setDecorCfg] = useState<Record<string, boolean>>({
+  const [decorCfg, setDecorCfg] = useState<Record<string, boolean>>(() => ({
     enabled: true, gifts: true, tree: true, stars: true, bells: true, balls: true,
-  });
+    ...(cachedSettings?.decor && typeof cachedSettings.decor === 'object' ? cachedSettings.decor : {}),
+  }));
 
   const refresh = useCallback(async () => {
     try {
       const res = await ny2027Api.getResults();
-      if (res?.success) setResults(res.data || []);
+      if (res?.success) {
+        const rows = res.data || [];
+        setResults(rows);
+        setCached('ny2027:results', rows);
+      }
     } catch {
       showToast('Ошибка загрузки результатов', 'error');
     } finally {
@@ -308,6 +316,7 @@ export default function NY2027Results() {
       const res = await ny2027Api.getSettings();
       if (res?.success && res.data) {
         setSettings(res.data);
+        setCached('ny2027:settings', res.data);
         setEnabledFlag(!!res.data.enabled);
         setStartInput(toLocalInput(res.data.startsAt));
         setEndInput(toLocalInput(res.data.endsAt));
@@ -337,6 +346,7 @@ export default function NY2027Results() {
       });
       if (res?.success) {
         setSettings(res.data);
+        setCached('ny2027:settings', res.data);
         showToast('Настройки сохранены', 'success');
       } else {
         showToast(res?.error || 'Ошибка сохранения', 'error');

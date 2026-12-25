@@ -14,6 +14,8 @@ import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/Nexus
 import EmptyState from '../components/ui/EmptyState';
 import { formatDateKR } from '../utils/timezone';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 interface UploadItem {
   id: string;
@@ -42,8 +44,8 @@ const GRID_PRESETS = [
 ];
 
 export default function Materials() {
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [materials, setMaterials] = useCachedState<Material[]>('materials:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('materials:list'));
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery, 300);

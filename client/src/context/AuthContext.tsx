@@ -3,6 +3,7 @@ import { User, LoginRequest } from '../types';
 import { authApi } from '../services/api';
 import { initPushNotifications } from '../services/push';
 import { disconnectSocket } from '../services/socket';
+import { clearPageCache } from '../utils/pageCache';
 
 interface AuthContextType {
   user: User | null;
@@ -56,10 +57,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (e.key === 'nexus_token') {
         if (!e.newValue) {
           // Logged out in another tab
+          clearPageCache();
           setToken(null);
           setUser(null);
         } else if (e.newValue !== token) {
           // Logged in in another tab
+          clearPageCache();
           setToken(e.newValue);
         }
       }
@@ -72,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (data: LoginRequest, rememberMe = true) => {
     const response = await authApi.login(data);
     if (response.success && response.data) {
+      clearPageCache();
       const { token: newToken, user: newUser } = response.data;
       const storage = rememberMe ? localStorage : sessionStorage;
       storage.setItem('nexus_token', newToken);
@@ -86,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const loginWithToken = (newToken: string, newUser: User, rememberMe = true) => {
+    clearPageCache();
     const storage = rememberMe ? localStorage : sessionStorage;
     storage.setItem('nexus_token', newToken);
     storage.setItem('nexus_user', JSON.stringify(newUser));
@@ -97,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     disconnectSocket();
+    clearPageCache();
     localStorage.removeItem('nexus_token');
     localStorage.removeItem('nexus_user');
     sessionStorage.removeItem('nexus_token');

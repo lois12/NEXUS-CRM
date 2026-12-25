@@ -4,13 +4,14 @@ import SurveyBuilder from '../components/surveys/SurveyBuilder';
 import SurveyStats from '../components/surveys/SurveyStats';
 import { surveyApi, type Survey, type SurveyQuestion, type SurveyStatus } from '../services/surveyApi';
 import { showToast } from '../components/ui/NexusModal';
+import { useCachedState } from '../hooks/useCachedState';
 
 type View = 'list' | 'builder' | 'stats';
 
 /** Thin orchestrator — UI lives in components/surveys/* */
 export default function Surveys() {
   const [view, setView] = useState<View>('list');
-  const [surveys, setSurveys] = useState<Survey[]>([]);
+  const [surveys, setSurveys] = useCachedState<Survey[]>('surveys:list', []);
   const [current, setCurrent] = useState<Survey | null>(null);
 
   const refresh = async () => {

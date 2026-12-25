@@ -18,6 +18,8 @@ import {
 import { User as UserType, UserRole } from '../types';
 import { usersApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 import { getSocket } from '../services/socket';
 import { printTable } from '../utils/printTable';
 import { formatLastSeenKR, formatDateKR } from '../utils/timezone';
@@ -45,8 +47,8 @@ function parseRoles(user: UserType): string[] {
 }
 
 export default function Users() {
-  const [users, setUsers] = useState<UserType[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [users, setUsers] = useCachedState<UserType[]>('users:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('users:list'));
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery, 300);
   const [showModal, setShowModal] = useState(false);

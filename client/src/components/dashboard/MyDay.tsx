@@ -4,9 +4,17 @@ import { motion } from 'framer-motion';
 import { CheckSquare, Calendar, FileText, ChevronRight } from 'lucide-react';
 import { contentApi, kanbanApi, eventsApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { getCached, setCached } from '../../utils/pageCache';
 import type { ContentPost, KanbanTask } from '../../types';
 
 const WEEKDAYS = ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'];
+const MYDAY_CACHE_KEY = 'dashboard:myday';
+
+interface MyDayCache {
+  tasks: KanbanTask[];
+  posts: ContentPost[];
+  events: any[];
+}
 
 function todayKey(d: Date) {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -21,9 +29,11 @@ function parseLocal(s?: string) {
 /** Mission strip under dashboard hero — daily work at a glance */
 export default function MyDay() {
   const { user } = useAuth();
-  const [tasks, setTasks] = useState<KanbanTask[]>([]);
-  const [posts, setPosts] = useState<ContentPost[]>([]);
-  const [events, setEvents] = useState<any[]>([]);
+  const cached = getCached<MyDayCache>(MYDAY_CACHE_KEY);
+  const wasCached = Boolean(cached);
+  const [tasks, setTasks] = useState<KanbanTask[]>(() => cached?.tasks ?? []);
+  const [posts, setPosts] = useState<ContentPost[]>(() => cached?.posts ?? []);
+  const [events, setEvents] = useState<any[]>(() => cached?.events ?? []);
   const [now] = useState(() => new Date());
 
   useEffect(() => {
@@ -35,33 +45,31 @@ export default function MyDay() {
           contentApi.getAll().catch(() => ({ data: [] as any[] })),
           eventsApi.getAll().catch(() => ({ data: [] as any[] })),
         ]);
-        setTasks(
-          ((t as any).data || [])
-            .filter((x: KanbanTask) => {
-              if (x.status === 'done') return false;
-              // просроченные задачи в «Мой день» не показываем
-              const due = parseLocal(x.dueDate || undefined);
-              if (due) {
-                const todayStart = new Date();
-                todayStart.setHours(0, 0, 0, 0);
-                if (due.getTime() < todayStart.getTime()) return false;
-              }
-              return true;
-            })
-            .slice(0, 4)
-        );
-        setPosts(
-          ((c as any).data || []).filter((p: ContentPost) => {
-            const d = parseLocal(p.scheduledDate);
-            return d && todayKey(d) === k;
+        const nextTasks: KanbanTask[] = ((t as any).data || [])
+          .filter((x: KanbanTask) => {
+            if (x.status === 'done') return false;
+            // просроченные задачи в «Мой день» не показываем
+            const due = parseLocal(x.dueDate || undefined);
+            if (due) {
+              const todayStart = new Date();
+              todayStart.setHours(0, 0, 0, 0);
+              if (due.getTime() < todayStart.getTime()) return false;
+            }
+            return true;
           })
-        );
-        setEvents(
-          ((e as any).data || []).filter((ev: any) => {
-            const d = parseLocal(ev.date || ev.eventDate || ev.start);
-            return d && todayKey(d) === k;
-          })
-        );
+          .slice(0, 4);
+        const nextPosts: ContentPost[] = ((c as any).data || []).filter((p: ContentPost) => {
+          const d = parseLocal(p.scheduledDate);
+          return d && todayKey(d) === k;
+        });
+        const nextEvents: any[] = ((e as any).data || []).filter((ev: any) => {
+          const d = parseLocal(ev.date || ev.eventDate || ev.start);
+          return d && todayKey(d) === k;
+        });
+        setTasks(nextTasks);
+        setPosts(nextPosts);
+        setEvents(nextEvents);
+        setCached<MyDayCache>(MYDAY_CACHE_KEY, { tasks: nextTasks, posts: nextPosts, events: nextEvents });
       } catch { /* soft */ }
     })();
   }, []);
@@ -72,9 +80,9 @@ export default function MyDay() {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 28 }}
+      initial={wasCached ? { opacity: 0.7, y: 6 } : { opacity: 0, y: 28 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.55, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+      transition={wasCached ? { duration: 0.2, ease: 'easeOut' } : { duration: 0.55, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
       className="relative z-20"
     >
       <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-3 md:gap-4">

@@ -11,6 +11,8 @@ import { quizzesApi, materialsApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import EmptyState from '../components/ui/EmptyState';
 import ExportMenu, { downloadHtml, downloadCsv } from '../components/ui/ExportMenu';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 import type { Quiz, QuizQuestion, QuizStatus } from '../types';
 
 const STATUS: Record<QuizStatus, { label: string; color: string }> = {
@@ -51,8 +53,9 @@ function UploadSkeleton({ pct, label }: { pct: number; label?: string }) {
 }
 
 export default function Quizzes() {
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [quizzes, setQuizzes] = useCachedState<Quiz[]>('quizzes:list', []);
+  const [loading, setLoading] = useState(() => !hasCached('quizzes:list'));
+  const hasQuizzesRef = useRef(hasCached('quizzes:list'));
   const [folder, setFolder] = useState<'all' | QuizStatus>('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Quiz | null>(null);
@@ -123,15 +126,18 @@ export default function Quizzes() {
     return () => clearTimeout(t);
   }, [form, questions, showForm, editing, saveDraft]);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent && !hasQuizzesRef.current) setLoading(true);
     try {
       const res = await quizzesApi.getAll();
-      if (res.success && res.data) setQuizzes(res.data);
+      if (res.success && res.data) {
+        hasQuizzesRef.current = true;
+        setQuizzes(res.data);
+      }
     } catch { /* */ }
     finally { setLoading(false); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(hasQuizzesRef.current); }, []);
 
   const filtered = quizzes.filter((q) => {
     if (folder !== 'all' && q.status !== folder) return false;

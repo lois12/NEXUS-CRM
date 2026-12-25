@@ -28,7 +28,7 @@ const SOCIAL_PLATFORMS = [
 
 export default function Profile() {
   const { user, setUser } = useAuth();
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !user);
   const [isSaving, setIsSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -38,13 +38,13 @@ export default function Profile() {
   const [pushLoading, setPushLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = useState({
-    fullName: '',
-    position: '',
-    about: '',
-    status: '',
-    socialLinks: {} as Record<string, string>,
-  });
+  const [form, setForm] = useState(() => ({
+    fullName: user?.fullName || '',
+    position: (user as any)?.position || '',
+    about: (user as any)?.about || '',
+    status: (user as any)?.status || '',
+    socialLinks: ((user as any)?.socialLinks || {}) as Record<string, string>,
+  }));
 
   useEffect(() => {
     if (user) {

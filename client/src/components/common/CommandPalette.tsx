@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { searchApi } from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
+import { preloadRoute } from '../../utils/routePreload';
 
 const typeIcons: Record<string, typeof Search> = {
   user: Users, task: CheckSquare, project: Rocket, event: PartyPopper,
@@ -140,6 +141,7 @@ export default function CommandPalette() {
 
   const handleSelect = useCallback((item: PaletteItem | { link: string; label?: string; icon?: any }) => {
     const link = item.link;
+    preloadRoute(link);
     pushRecent({
       label: (item as PaletteItem).label || link,
       icon: (item as PaletteItem).icon || ArrowRight,
@@ -243,7 +245,8 @@ export default function CommandPalette() {
                           onClick={() => handleSelect(action)}
                           className="w-full flex items-center gap-3 px-5 py-2 transition-colors text-left"
                           style={selectedIndex === i ? { background: c.hoverBg } : {}}
-                          onMouseEnter={() => setSelectedIndex(i)}
+                          onMouseEnter={() => { setSelectedIndex(i); preloadRoute(action.link); }}
+                          onFocus={() => preloadRoute(action.link)}
                         >
                           <action.icon className="w-3.5 h-3.5" style={{ color: selectedIndex === i ? 'var(--color-primary)' : c.textFaint }} />
                           <span className="text-xs flex-1 truncate" style={{ color: selectedIndex === i ? c.text : c.textMuted }}>{action.label}</span>
@@ -260,7 +263,8 @@ export default function CommandPalette() {
                       onClick={() => handleSelect(action)}
                       className="w-full flex items-center gap-3 px-5 py-2.5 transition-colors text-left"
                       style={selectedIndex === i ? { background: c.hoverBg } : {}}
-                      onMouseEnter={() => setSelectedIndex(i)}
+                      onMouseEnter={() => { setSelectedIndex(i); preloadRoute(action.link); }}
+                      onFocus={() => preloadRoute(action.link)}
                     >
                       <action.icon className="w-4 h-4" style={{ color: selectedIndex === i ? 'var(--color-primary)' : action.create ? c.accent : c.textFaint }} />
                       <span className="text-sm flex-1" style={{ color: selectedIndex === i ? c.text : action.create ? c.textSoft : c.textMuted }}>{action.label}</span>

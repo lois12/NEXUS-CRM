@@ -10,6 +10,7 @@ import IdeaSidebar from '../components/ideamap/IdeaSidebar';
 import OrientationGlobe from '../components/ideamap/OrientationGlobe';
 import { ConfirmModal, useNexusConfirm, NexusSpinner, showToast } from '../components/ui/NexusModal';
 import NexusPrompt from '../components/common/NexusPrompt';
+import { getCached, hasCached, setCached } from '../utils/pageCache';
 
 const CAMERA_STORAGE_KEY = 'nexus-ideamap-camera';
 
@@ -20,9 +21,10 @@ function saveCameraState(state: any) {
 }
 
 export default function IdeaMap() {
-  const [ideas, setIdeas] = useState<Idea[]>([]);
-  const [links, setLinks] = useState<IdeaLink[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cachedIdeas = getCached<{ ideas: Idea[]; links: IdeaLink[] }>('ideas:map');
+  const [ideas, setIdeas] = useState<Idea[]>(() => cachedIdeas?.ideas ?? []);
+  const [links, setLinks] = useState<IdeaLink[]>(() => cachedIdeas?.links ?? []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('ideas:map'));
   const [isSaving, setIsSaving] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
@@ -87,6 +89,7 @@ export default function IdeaMap() {
       if (response.success && response.data) {
         setIdeas(response.data.ideas);
         setLinks(response.data.links);
+        setCached('ideas:map', { ideas: response.data.ideas, links: response.data.links });
       }
     } catch (error) {
       console.error('Failed to fetch ideas:', error);

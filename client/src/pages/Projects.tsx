@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { projectsApi } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 interface Project {
   id: string; title: string; description: string; status: string; priority: string;
@@ -51,8 +53,8 @@ function formatFileSize(bytes: number): string {
 }
 
 export default function Projects() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [projects, setProjects] = useCachedState<Project[]>('projects:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('projects:list'));
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [viewing, setViewing] = useState<Project | null>(null);

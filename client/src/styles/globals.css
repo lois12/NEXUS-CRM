@@ -2083,6 +2083,88 @@ input[type="file"]::file-selector-button:hover {
 .nx-rise-4 { animation-delay: 190ms; }
 .nx-rise-5 { animation-delay: 240ms; }
 
+/* ===== Плавные переходы между страницами ===== */
+@keyframes nx-page-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nx-page-enter-lite {
+  from { opacity: 0.55; }
+  to   { opacity: 1; }
+}
+.nx-page-enter {
+  animation: nx-page-enter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Скелетон загрузки чанка: появляется с задержкой 90ms, чтобы на быстрых переходах не мигал */
+@keyframes nx-skeleton-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.nx-page-skeleton {
+  animation: nx-skeleton-in 0.2s ease 90ms both;
+}
+
+/* Тонкая неоновая полоска прогресса сверху контента при реальной загрузке чанка (>100ms) */
+.nx-route-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  animation: nx-skeleton-in 0.15s ease 100ms forwards;
+}
+.nx-route-bar {
+  height: 100%;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--color-primary), var(--color-accent), transparent);
+  box-shadow: 0 0 12px var(--color-glow);
+  animation: nx-route-slide 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes nx-route-slide {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+
+/* Мягкое появление подменю и хлебных крошек (без анимации высоты — не мигает) */
+@keyframes nx-menu-swap {
+  from { opacity: 0.45; }
+  to   { opacity: 1; }
+}
+.nx-menu-swap {
+  animation: nx-menu-swap 0.14s ease-out both;
+}
+.nx-nav-item {
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s var(--ease-out-expo), box-shadow 0.16s ease;
+}
+@keyframes nx-crumb-in {
+  from { opacity: 0; transform: translateX(-3px); }
+  to   { opacity: 1; transform: none; }
+}
+.nx-crumb-in {
+  display: inline-block;
+  animation: nx-crumb-in 0.18s ease-out both;
+}
+
+html.low-fx .nx-page-enter {
+  animation: nx-page-enter-lite 0.12s linear both;
+}
+html.low-fx .nx-route-bar {
+  animation-duration: 1.4s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-page-enter,
+  .nx-menu-swap,
+  .nx-crumb-in,
+  .nx-route-bar {
+    animation: none !important;
+  }
+}
+
 /* ===== LOW-FX — слабые устройства =====
    Главный вор производительности: backdrop-filter на десятках карточек.
    Класс ставится в main.tsx при cores<=4 / mem<=4 / prefers-reduced-motion. */

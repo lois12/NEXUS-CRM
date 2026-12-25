@@ -6,6 +6,8 @@ import { vacationsApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/NexusInput';
 import NexusFormModal from '../components/common/NexusFormModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 const TYPE_CONFIG: Record<VacationType, { label: string; color: string }> = {
   annual: { label: 'Отпуск', color: '#00ff88' },
@@ -23,8 +25,8 @@ const STATUS_CONFIG: Record<VacationStatus, { label: string; color: string; icon
 const MS_PER_DAY = 86_400_000;
 
 export default function Vacations() {
-  const [vacations, setVacations] = useState<Vacation[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [vacations, setVacations] = useCachedState<Vacation[]>('vacations:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('vacations:list'));
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Vacation | null>(null);
   const [search, setSearch] = useState('');

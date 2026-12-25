@@ -28,6 +28,7 @@ export default function Events() {
     confirmState, showConfirm, closeConfirm
   } = useCrudPage({
     api: eventsApi,
+    cacheKey: 'events:list',
     defaultForm: DEFAULT_FORM,
     getFormFromItem: (e: any) => ({ title: e.title, description: e.description, date: e.date || '', location: e.location, status: e.status, responsiblePerson: e.responsiblePerson, budget: e.budget, imageUrl: e.imageUrl || '' }),
   });

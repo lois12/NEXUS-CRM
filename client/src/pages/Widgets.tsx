@@ -4,6 +4,8 @@ import { motion } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, Puzzle, Copy, Globe, Lock, Upload, Code, ExternalLink, ChevronLeft, Eye, Pin, PinOff, CopyPlus, Settings, ImagePlus, X } from 'lucide-react';
 import { widgetsApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 import EmptyState from '../components/ui/EmptyState';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
@@ -38,8 +40,8 @@ interface Widget {
 type SortMode = 'newest' | 'oldest' | 'name' | 'views';
 
 export default function Widgets() {
-  const [widgets, setWidgets] = useState<Widget[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [widgets, setWidgets] = useCachedState<Widget[]>('widgets:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('widgets:list'));
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [folderFilter, setFolderFilter] = useState('');

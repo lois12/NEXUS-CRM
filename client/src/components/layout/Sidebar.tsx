@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { preloadRoute } from '../../utils/routePreload';
 import {
   LayoutDashboard,
   LogOut,
@@ -218,11 +219,20 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const handleGroupClick = (group: NavGroup) => {
     const accessible = group.children.filter(c => hasRole(c.roles));
     if (accessible.length === 1) {
+      preloadRoute(accessible[0].to);
       navigate(accessible[0].to);
       closeMenu();
       return;
     }
+    // Заранее подгружаем чанки всех доступных страниц этой группы при раскрытии
+    for (const c of accessible) preloadRoute(c.to);
     setActiveGroup(group.id);
+  };
+
+  const preloadGroupChildren = (group: NavGroup) => {
+    for (const c of group.children) {
+      if (hasRole(c.roles)) preloadRoute(c.to);
+    }
   };
 
   return (
@@ -284,7 +294,10 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
                 if (isSingle) {
                   return (
-                    <NavLink key={group.id} to={target.to} end={target.to === '/'} onClick={closeMenu}
+                    <NavLink key={group.id} to={target.to} end={target.to === '/'}
+                      onClick={closeMenu}
+                      onMouseEnter={() => preloadRoute(target.to)}
+                      onFocus={() => preloadRoute(target.to)}
                       className="nx-press flex items-center justify-center w-full h-10 rounded-xl"
                       style={isGroupActive ? { background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)', ...activeLift } : { color: 'var(--color-text-secondary)' }}
                       aria-label={group.label}
@@ -297,7 +310,9 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                 // Multi-child: expand sidebar and show sub-menu
                 return (
                   <button key={group.id}
-                    onClick={() => { setCollapsed(false); localStorage.setItem('nexus_sidebar_collapsed', 'false'); setActiveGroup(group.id); }}
+                    onMouseEnter={() => preloadGroupChildren(group)}
+                    onFocus={() => preloadGroupChildren(group)}
+                    onClick={() => { preloadGroupChildren(group); setCollapsed(false); localStorage.setItem('nexus_sidebar_collapsed', 'false'); setActiveGroup(group.id); }}
                     className="nx-press flex items-center justify-center w-full h-10 rounded-xl"
                     style={isGroupActive ? { background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)', ...activeLift } : { color: 'var(--color-text-secondary)' }}
                     aria-label={group.label}
@@ -310,7 +325,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           ) : (
           !activeGroup ? (
               // MAIN MENU
-              <div className="space-y-1">
+              <div key="main" className="space-y-1 nx-menu-swap">
                 {filteredGroups.map(group => {
                   const isSingle = group.children.filter(c => hasRole(c.roles)).length === 1;
                   const isGroupActive = group.children.some(c => c.to === '/' ? location.pathname === '/' : location.pathname.startsWith(c.to));
@@ -318,9 +333,12 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   if (isSingle) {
                     const child = group.children.filter(c => hasRole(c.roles))[0];
                     return (
-                      <NavLink key={group.id} to={child.to} end={child.to === '/'} onClick={closeMenu}
+                      <NavLink key={group.id} to={child.to} end={child.to === '/'}
+                        onClick={closeMenu}
+                        onMouseEnter={() => preloadRoute(child.to)}
+                        onFocus={() => preloadRoute(child.to)}
                         className={({ isActive }) =>
-                          `nx-press flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
+                          `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
                             isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
                           }`
                         }
@@ -332,22 +350,25 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   }
 
                   return (
-                    <button key={group.id} onClick={() => handleGroupClick(group)}
-                      className={`nx-press w-full flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
+                    <button key={group.id}
+                      onMouseEnter={() => preloadGroupChildren(group)}
+                      onFocus={() => preloadGroupChildren(group)}
+                      onClick={() => handleGroupClick(group)}
+                      className={`group nx-press nx-nav-item w-full flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
                         isGroupActive ? 'text-gray-200 bg-white/5' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
                       }`}>
                       <group.icon className="w-5 h-5 flex-shrink-0" />
                       <span className="text-sm font-medium flex-1 text-left">{group.label}</span>
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                     </button>
                   );
                 })}
               </div>
             ) : (
               // SUB MENU
-              <div className="space-y-1">
+              <div key={activeGroup} className="space-y-1 nx-menu-swap">
                 <button onClick={() => setActiveGroup(null)}
-                  className="nx-press w-full flex items-center gap-2 px-3 py-2.5 md:px-4 rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 mb-2">
+                  className="nx-press nx-nav-item w-full flex items-center gap-2 px-3 py-2.5 md:px-4 rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 mb-2">
                   <ArrowLeft className="w-4 h-4" />
                   <span className="text-sm font-mono">НАЗАД</span>
                 </button>
@@ -355,9 +376,12 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   <span className="text-xs font-mono text-gray-500 uppercase">{currentGroup?.label}</span>
                 </div>
                 {filteredChildren.map((child) => (
-                  <NavLink key={child.to} to={child.to} end={child.to === '/'} onClick={closeMenu}
+                  <NavLink key={child.to} to={child.to} end={child.to === '/'}
+                    onClick={closeMenu}
+                    onMouseEnter={() => preloadRoute(child.to)}
+                    onFocus={() => preloadRoute(child.to)}
                     className={({ isActive }) =>
-                      `nx-press flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
+                      `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
                         isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
                       }`
                     }

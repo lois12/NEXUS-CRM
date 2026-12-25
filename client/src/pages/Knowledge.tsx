@@ -10,6 +10,8 @@ import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/Nex
 import NexusFormModal from '../components/common/NexusFormModal';
 import { formatDateKR } from '../utils/timezone';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 interface Article {
   id: string; title: string; content: string; category: string; tags: string;
@@ -42,8 +44,8 @@ function getFileExt(name: string): string {
 }
 
 export default function Knowledge() {
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [articles, setArticles] = useCachedState<Article[]>('knowledge:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('knowledge:list'));
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Article | null>(null);
   const [viewing, setViewing] = useState<Article | null>(null);

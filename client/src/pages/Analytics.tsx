@@ -8,6 +8,7 @@ import {
 import { DashboardStats } from '../types';
 import { dashboardApi } from '../services/api';
 import { formatLastSeenKR } from '../utils/timezone';
+import { getCached, hasCached, setCached } from '../utils/pageCache';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area,
@@ -50,12 +51,20 @@ function CyberTooltip({ active, payload, label }: any) {
   );
 }
 
+interface CachedAnalytics {
+  stats: DashboardStats | null;
+  postsByDay: { date: string; count: number }[];
+  byPlatform: { platform: string; count: number }[];
+  byStatus: { status: string; count: number }[];
+}
+
 export default function Analytics() {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [postsByDay, setPostsByDay] = useState<{ date: string; count: number }[]>([]);
-  const [byPlatform, setByPlatform] = useState<{ platform: string; count: number }[]>([]);
-  const [byStatus, setByStatus] = useState<{ status: string; count: number }[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cached = getCached<CachedAnalytics>('analytics:overview');
+  const [stats, setStats] = useState<DashboardStats | null>(() => cached?.stats ?? null);
+  const [postsByDay, setPostsByDay] = useState<{ date: string; count: number }[]>(() => cached?.postsByDay ?? []);
+  const [byPlatform, setByPlatform] = useState<{ platform: string; count: number }[]>(() => cached?.byPlatform ?? []);
+  const [byStatus, setByStatus] = useState<{ status: string; count: number }[]>(() => cached?.byStatus ?? []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('analytics:overview'));
   const [activityRef] = useAutoAnimate({ duration: 200 });
 
   useEffect(() => {
@@ -67,10 +76,20 @@ export default function Analytics() {
           dashboardApi.getByPlatform(),
           dashboardApi.getByStatus(),
         ]);
+        const nextStats = statsRes.success && statsRes.data ? statsRes.data : null;
+        const nextDay = dayRes.success && dayRes.data ? dayRes.data : [];
+        const nextPlat = platRes.success && platRes.data ? platRes.data : [];
+        const nextStatus = statusRes.success && statusRes.data ? statusRes.data : [];
         if (statsRes.success && statsRes.data) setStats(statsRes.data);
         if (dayRes.success && dayRes.data) setPostsByDay(dayRes.data);
         if (platRes.success && platRes.data) setByPlatform(platRes.data);
         if (statusRes.success && statusRes.data) setByStatus(statusRes.data);
+        setCached<CachedAnalytics>('analytics:overview', {
+          stats: nextStats,
+          postsByDay: nextDay,
+          byPlatform: nextPlat,
+          byStatus: nextStatus,
+        });
       } catch (e) { console.error(e); }
       finally { setIsLoading(false); }
     };

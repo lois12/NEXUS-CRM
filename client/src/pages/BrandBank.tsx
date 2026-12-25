@@ -6,6 +6,8 @@ import { brandApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusSelect } from '../components/common/NexusInput';
 import { formatDateKR } from '../utils/timezone';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 const CATEGORIES = [
   { id: 'logo', label: 'Логотипы', icon: Image, color: '#00ff88' },
@@ -46,8 +48,8 @@ function isImage(mime: string) {
 }
 
 export default function BrandBank() {
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [assets, setAssets] = useCachedState<Asset[]>('brandbank:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('brandbank:list'));
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [search, setSearch] = useState('');

@@ -5,10 +5,12 @@ import { ThemeProvider } from './context/ThemeContext';
 import Layout from './components/layout/Layout';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { lazyPage } from './utils/lazyPage';
+import { registerRoutePreload } from './utils/routePreload';
 import Login from './pages/Login';
 import QRConfirm from './pages/QRConfirm';
 import { NexusToasts } from './components/ui/NexusModal';
 import { LoadingScreen } from './components/ui/LoadingScreen';
+import { PageSkeleton } from './components/ui/PageSkeleton';
 import MaintenanceOverlay from './components/ui/MaintenanceOverlay';
 const ChatWidget = lazyPage(() => import('./components/chat/ChatWidget'));
 const CommandPalette = lazyPage(() => import('./components/common/CommandPalette'));
@@ -64,8 +66,57 @@ const Quizzes = lazyPage(() => import('./pages/Quizzes'));
 const PublicQuiz = lazyPage(() => import('./pages/PublicQuiz'));
 const NY2027Results = lazyPage(() => import('./pages/NY2027Results'));
 
-function PageWrapper({ children }: { children: ReactNode }) {
-  return <ErrorBoundary><Suspense fallback={<LoadingScreen />}>{children}</Suspense></ErrorBoundary>;
+// Register route module preloaders so Sidebar hover/focus & idle warmup work seamlessly
+const ROUTE_PRELOADS: Record<string, () => Promise<void>> = {
+  '/': Dashboard.preload,
+  '/content': ContentPlan.preload,
+  '/materials': Materials.preload,
+  '/analytics': Analytics.preload,
+  '/qr': QRGenerator.preload,
+  '/images': ImageGenerator.preload,
+  '/ideas': IdeaMap.preload,
+  '/kanban': Kanban.preload,
+  '/partners': Partners.preload,
+  '/vacations': Vacations.preload,
+  '/inventory': Inventory.preload,
+  '/events': Events.preload,
+  '/projects': Projects.preload,
+  '/knowledge': Knowledge.preload,
+  '/ping': PingTool.preload,
+  '/random': Randomizer.preload,
+  '/weather': Weather.preload,
+  '/image-converter': ImageConverter.preload,
+  '/doc-converter': DocConverter.preload,
+  '/photo-collage': PhotoCollage.preload,
+  '/frames': FrameMaker.preload,
+  '/short-links': LinkShortener.preload,
+  '/ai-chat': AIChat.preload,
+  '/bg-remover': BackgroundRemover.preload,
+  '/aurora': AuroraForecast.preload,
+  '/brandbank': BrandBank.preload,
+  '/registrations': Registrations.preload,
+  '/widgets': Widgets.preload,
+  '/lists': Lists.preload,
+  '/surveys': Surveys.preload,
+  '/quizzes': Quizzes.preload,
+  '/ny2027': NY2027Results.preload,
+  '/checkin-scanner': CheckinScanner.preload,
+  '/profile': Profile.preload,
+  '/users': Users.preload,
+  '/admin/monitoring': AdminMonitoring.preload,
+};
+for (const [routePath, preloadFn] of Object.entries(ROUTE_PRELOADS)) {
+  registerRoutePreload(routePath, preloadFn);
+}
+
+function PageWrapper({ children, inLayout = false }: { children: ReactNode; inLayout?: boolean }) {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={inLayout ? <PageSkeleton /> : <LoadingScreen />}>
+        {children}
+      </Suspense>
+    </ErrorBoundary>
+  );
 }
 
 function ProtectedRoute({ children, allowedRoles }: { children: ReactNode; allowedRoles?: string[] }) {
@@ -132,51 +183,51 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<PageWrapper><Dashboard /></PageWrapper>} />
-        <Route path="content" element={<PageWrapper><ContentPlan /></PageWrapper>} />
-        <Route path="materials" element={<PageWrapper><Materials /></PageWrapper>} />
-        <Route path="analytics" element={<PageWrapper><Analytics /></PageWrapper>} />
-        <Route path="qr" element={<PageWrapper><QRGenerator /></PageWrapper>} />
-        <Route path="images" element={<PageWrapper><ImageGenerator /></PageWrapper>} />
-        <Route path="ideas" element={<PageWrapper><IdeaMap /></PageWrapper>} />
-        <Route path="kanban" element={<PageWrapper><Kanban /></PageWrapper>} />
-        <Route path="partners" element={<PageWrapper><Partners /></PageWrapper>} />
-        <Route path="vacations" element={<PageWrapper><Vacations /></PageWrapper>} />
+        <Route index element={<PageWrapper inLayout><Dashboard /></PageWrapper>} />
+        <Route path="content" element={<PageWrapper inLayout><ContentPlan /></PageWrapper>} />
+        <Route path="materials" element={<PageWrapper inLayout><Materials /></PageWrapper>} />
+        <Route path="analytics" element={<PageWrapper inLayout><Analytics /></PageWrapper>} />
+        <Route path="qr" element={<PageWrapper inLayout><QRGenerator /></PageWrapper>} />
+        <Route path="images" element={<PageWrapper inLayout><ImageGenerator /></PageWrapper>} />
+        <Route path="ideas" element={<PageWrapper inLayout><IdeaMap /></PageWrapper>} />
+        <Route path="kanban" element={<PageWrapper inLayout><Kanban /></PageWrapper>} />
+        <Route path="partners" element={<PageWrapper inLayout><Partners /></PageWrapper>} />
+        <Route path="vacations" element={<PageWrapper inLayout><Vacations /></PageWrapper>} />
         <Route path="inventory" element={
           <ProtectedRoute allowedRoles={['super_admin', 'мол']}>
-            <PageWrapper><Inventory /></PageWrapper>
+            <PageWrapper inLayout><Inventory /></PageWrapper>
           </ProtectedRoute>
         } />
-        <Route path="events" element={<PageWrapper><Events /></PageWrapper>} />
-        <Route path="projects" element={<PageWrapper><Projects /></PageWrapper>} />
-        <Route path="knowledge" element={<PageWrapper><Knowledge /></PageWrapper>} />
-        <Route path="ping" element={<PageWrapper><PingTool /></PageWrapper>} />
-        <Route path="random" element={<PageWrapper><Randomizer /></PageWrapper>} />
-        <Route path="weather" element={<PageWrapper><Weather /></PageWrapper>} />
-        <Route path="image-converter" element={<PageWrapper><ImageConverter /></PageWrapper>} />
-        <Route path="doc-converter" element={<PageWrapper><DocConverter /></PageWrapper>} />
-        <Route path="doc-converter/:tool" element={<PageWrapper><DocConverter /></PageWrapper>} />
-        <Route path="photo-collage" element={<PageWrapper><PhotoCollage /></PageWrapper>} />
-        <Route path="frames" element={<PageWrapper><FrameMaker /></PageWrapper>} />
-        <Route path="short-links" element={<PageWrapper><LinkShortener /></PageWrapper>} />
-        <Route path="ai-chat" element={<PageWrapper><AIChat /></PageWrapper>} />
-        <Route path="bg-remover" element={<PageWrapper><BackgroundRemover /></PageWrapper>} />
-        <Route path="aurora" element={<PageWrapper><AuroraForecast /></PageWrapper>} />
-        <Route path="brandbank" element={<PageWrapper><BrandBank /></PageWrapper>} />
-        <Route path="registrations" element={<PageWrapper><Registrations /></PageWrapper>} />
-        <Route path="widgets" element={<PageWrapper><Widgets /></PageWrapper>} />
-        <Route path="lists" element={<PageWrapper><Lists /></PageWrapper>} />
-        <Route path="surveys" element={<PageWrapper><Surveys /></PageWrapper>} />
-        <Route path="quizzes" element={<PageWrapper><Quizzes /></PageWrapper>} />
-        <Route path="ny2027" element={<PageWrapper><NY2027Results /></PageWrapper>} />
-        <Route path="checkin-scanner" element={<PageWrapper><CheckinScanner /></PageWrapper>} />
-        <Route path="registrations/:id/participants" element={<PageWrapper><ParticipantsList /></PageWrapper>} />
-        <Route path="profile" element={<PageWrapper><Profile /></PageWrapper>} />
+        <Route path="events" element={<PageWrapper inLayout><Events /></PageWrapper>} />
+        <Route path="projects" element={<PageWrapper inLayout><Projects /></PageWrapper>} />
+        <Route path="knowledge" element={<PageWrapper inLayout><Knowledge /></PageWrapper>} />
+        <Route path="ping" element={<PageWrapper inLayout><PingTool /></PageWrapper>} />
+        <Route path="random" element={<PageWrapper inLayout><Randomizer /></PageWrapper>} />
+        <Route path="weather" element={<PageWrapper inLayout><Weather /></PageWrapper>} />
+        <Route path="image-converter" element={<PageWrapper inLayout><ImageConverter /></PageWrapper>} />
+        <Route path="doc-converter" element={<PageWrapper inLayout><DocConverter /></PageWrapper>} />
+        <Route path="doc-converter/:tool" element={<PageWrapper inLayout><DocConverter /></PageWrapper>} />
+        <Route path="photo-collage" element={<PageWrapper inLayout><PhotoCollage /></PageWrapper>} />
+        <Route path="frames" element={<PageWrapper inLayout><FrameMaker /></PageWrapper>} />
+        <Route path="short-links" element={<PageWrapper inLayout><LinkShortener /></PageWrapper>} />
+        <Route path="ai-chat" element={<PageWrapper inLayout><AIChat /></PageWrapper>} />
+        <Route path="bg-remover" element={<PageWrapper inLayout><BackgroundRemover /></PageWrapper>} />
+        <Route path="aurora" element={<PageWrapper inLayout><AuroraForecast /></PageWrapper>} />
+        <Route path="brandbank" element={<PageWrapper inLayout><BrandBank /></PageWrapper>} />
+        <Route path="registrations" element={<PageWrapper inLayout><Registrations /></PageWrapper>} />
+        <Route path="widgets" element={<PageWrapper inLayout><Widgets /></PageWrapper>} />
+        <Route path="lists" element={<PageWrapper inLayout><Lists /></PageWrapper>} />
+        <Route path="surveys" element={<PageWrapper inLayout><Surveys /></PageWrapper>} />
+        <Route path="quizzes" element={<PageWrapper inLayout><Quizzes /></PageWrapper>} />
+        <Route path="ny2027" element={<PageWrapper inLayout><NY2027Results /></PageWrapper>} />
+        <Route path="checkin-scanner" element={<PageWrapper inLayout><CheckinScanner /></PageWrapper>} />
+        <Route path="registrations/:id/participants" element={<PageWrapper inLayout><ParticipantsList /></PageWrapper>} />
+        <Route path="profile" element={<PageWrapper inLayout><Profile /></PageWrapper>} />
         <Route
           path="users"
           element={
             <ProtectedRoute allowedRoles={['super_admin']}>
-              <PageWrapper><Users /></PageWrapper>
+              <PageWrapper inLayout><Users /></PageWrapper>
             </ProtectedRoute>
           }
         />
@@ -184,7 +235,7 @@ function AppRoutes() {
           path="admin/monitoring"
           element={
             <ProtectedRoute allowedRoles={['super_admin']}>
-              <PageWrapper><AdminMonitoring /></PageWrapper>
+              <PageWrapper inLayout><AdminMonitoring /></PageWrapper>
             </ProtectedRoute>
           }
         />

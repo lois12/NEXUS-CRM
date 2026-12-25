@@ -23,6 +23,8 @@ import {
 import { ContentPost, SocialPlatform, ContentStatus } from '../types';
 import { contentApi } from '../services/api';
 import { ConfirmModal, useNexusConfirm, NexusSpinner, showToast, showUndoToast } from '../components/ui/NexusModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 import EmptyState from '../components/ui/EmptyState';
 import ExportMenu from '../components/ui/ExportMenu';
 import { exportWeekCsv, exportWeekPdf } from '../utils/contentExport';
@@ -170,8 +172,8 @@ interface ContextMenu {
 export default function ContentPlan() {
   const { user } = useAuth();
   const canEdit = canWriteContent(user);
-  const [posts, setPosts] = useState<ContentPost[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [posts, setPosts] = useCachedState<ContentPost[]>('content:posts', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('content:posts'));
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [filterPlatform, setFilterPlatform] = useState<SocialPlatform | 'all'>('all');

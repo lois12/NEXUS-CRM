@@ -21,6 +21,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   archived: { label: 'Архив', color: '#4a4a60' },
 };
 
+import { useCachedState } from '../hooks/useCachedState';
+import { hasCached } from '../utils/pageCache';
+
 export default function Registrations() {
   const REG_THEMES = [
     { id: 'cyberpunk', label: 'Киберпанк', preview: { bg: '#0a0a0f', primary: '#00ff88', text: '#e8e8ec', card: 'rgba(15,15,25,0.9)', border: 'rgba(0,255,136,0.15)' } },
@@ -32,8 +35,8 @@ export default function Registrations() {
     { id: 'ocean', label: 'Океан', preview: { bg: '#0a1628', primary: '#06b6d4', text: '#cffafe', card: 'rgba(10,25,45,0.9)', border: 'rgba(6,182,212,0.2)' } },
     { id: 'elegant', label: 'Элегант', preview: { bg: '#0f0f0f', primary: '#d4a574', text: '#f5e6d3', card: 'rgba(20,20,20,0.95)', border: 'rgba(212,165,116,0.2)' } },
   ];
-  const [registrations, setRegistrations] = useState<Registration[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [registrations, setRegistrations] = useCachedState<Registration[]>('registrations:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('registrations:list'));
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'active' | 'planned' | 'archive'>('active');
   const [view, setView] = useState<'list' | 'constructor' | 'submissions'>('list');

@@ -5,6 +5,8 @@ import { Plus, Trash2, Edit3, Calendar, X, Archive, ArchiveRestore, Paperclip, U
 import { KanbanTask, KanbanStatus, KanbanPriority, KANBAN_COLUMNS } from '../types';
 import { kanbanApi } from '../services/api';
 import { showToast, showUndoToast } from '../components/ui/NexusModal';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 import {
   DndContext,
   DragOverlay,
@@ -196,9 +198,9 @@ function DragOverlayCard({ task }: { task: KanbanTask }) {
 }
 
 export default function Kanban() {
-  const [tasks, setTasks] = useState<KanbanTask[]>([]);
-  const [archived, setArchived] = useState<KanbanTask[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [tasks, setTasks] = useCachedState<KanbanTask[]>('kanban:tasks', []);
+  const [archived, setArchived] = useCachedState<KanbanTask[]>('kanban:archived', []);
+  const [isLoading, setIsLoading] = useState(() => !(hasCached('kanban:tasks') && hasCached('kanban:archived')));
   const [tab, setTab] = useState<'active' | 'archive'>('active');
   const [showModal, setShowModal] = useState(false);
   const [editingTask, setEditingTask] = useState<KanbanTask | null>(null);

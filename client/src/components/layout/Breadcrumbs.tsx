@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight, Home } from 'lucide-react';
 import { navGroups } from './Sidebar';
+import { preloadRoute } from '../../utils/routePreload';
 
 /** Под-страницы, которые дополняют крошку (id-сегменты пропускаем) */
 const SUB_ROUTE_NAMES: Record<string, string> = {
@@ -101,10 +102,12 @@ export default function Breadcrumbs() {
               <ChevronRight className="w-3 h-3" style={{ color: 'var(--color-text-tertiary)', opacity: 0.5 }} />
             )}
             {isLast ? (
-              <span className="nx-eyebrow">{crumb.label}</span>
+              <span key={crumb.path} className="nx-eyebrow nx-crumb-in">{crumb.label}</span>
             ) : (
               <Link
                 to={crumb.path}
+                onMouseEnter={() => preloadRoute(crumb.path)}
+                onFocus={() => preloadRoute(crumb.path)}
                 className="hover:opacity-100 transition-opacity"
                 style={{ color: 'var(--color-text-tertiary)', opacity: 0.6 }}
               >

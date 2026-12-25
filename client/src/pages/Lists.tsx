@@ -7,10 +7,12 @@ import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
 import FieldBuilder from '../components/registrations/FieldBuilder';
 import { List, ListField, ListEntry, FieldType, RegistrationField, FIELD_TYPE_CONFIG } from '../types';
 import { shareToMax } from '../utils/shareToMax';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 export default function Lists() {
-  const [lists, setLists] = useState<List[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [lists, setLists] = useCachedState<List[]>('lists:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('lists:list'));
   const [view, setView] = useState<'list' | 'edit' | 'entries'>('list');
   const [editing, setEditing] = useState<List | null>(null);
   const [form, setForm] = useState({ name: '', description: '' });

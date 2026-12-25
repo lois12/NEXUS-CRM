@@ -1,6 +1,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { showToast, useNexusConfirm } from '../components/ui/NexusModal';
 import { ApiResponse } from '../types';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from './useCachedState';
 
 /** Minimal CRUD contract — any API object with these four methods fits. */
 export interface CrudApi<T, TCreate = Partial<T>, TUpdate = Partial<T>> {
@@ -18,6 +20,7 @@ export interface UseCrudPageOptions<T, TItem = T & { id: string }> {
   createLabel?: string;
   editLabel?: string;
   deleteLabel?: string;
+  cacheKey?: string;
 }
 
 interface Named {
@@ -37,9 +40,11 @@ export function useCrudPage<T, TItem extends Named = T & Named>({
   createLabel = 'Создано',
   editLabel = 'Обновлено',
   deleteLabel = 'Удалено',
+  cacheKey,
 }: UseCrudPageOptions<T, TItem>) {
-  const [items, setItems] = useState<TItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const key = cacheKey || `crud:${(api.getAll as any).name || 'items'}`;
+  const [items, setItems] = useCachedState<TItem[]>(key, []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached(key));
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<TItem | null>(null);
   const [search, setSearch] = useState('');

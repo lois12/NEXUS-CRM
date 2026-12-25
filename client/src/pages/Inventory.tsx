@@ -5,6 +5,8 @@ import { InventoryItem, InventoryType, InventoryStatus } from '../types';
 import { inventoryApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
+import { hasCached } from '../utils/pageCache';
+import { useCachedState } from '../hooks/useCachedState';
 
 const TYPE_CONFIG: Record<InventoryType, { label: string; color: string }> = {
   'ТМЦ': { label: 'ТМЦ', color: '#00d4ff' },
@@ -33,8 +35,8 @@ function saveLocations(locs: string[]) {
 }
 
 export default function Inventory() {
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [items, setItems] = useCachedState<InventoryItem[]>('inventory:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('inventory:list'));
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [search, setSearch] = useState('');

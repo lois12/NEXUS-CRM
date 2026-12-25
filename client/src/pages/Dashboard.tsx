@@ -8,6 +8,9 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import MyDay from '../components/dashboard/MyDay';
+import { preloadRoute } from '../utils/routePreload';
+
+let hasSeenDashboardIntro = false;
 
 // Inject badge CSS once
 const glitchCSS = `
@@ -358,6 +361,12 @@ export default function Dashboard() {
   const reducedMotion = usePrefersReducedMotion();
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 0 : 0;
   const [sessionTime] = useState(() => new Date());
+  // При первом входе в сессию проигрываем полную заставку, при возврате на главную — быстрый мягкий вход
+  const [playIntro] = useState(() => {
+    if (hasSeenDashboardIntro) return false;
+    hasSeenDashboardIntro = true;
+    return true;
+  });
 
   const bootLog = useMemo(() => {
     const t = sessionTime.toLocaleTimeString('ru-RU', { hour12: false });
@@ -379,40 +388,42 @@ export default function Dashboard() {
         >
           {/* CSS nebula scene */}
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={{ opacity: playIntro ? 0 : 0.85 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.5 }}
+            transition={{ duration: playIntro ? 0.5 : 0.2 }}
             className="absolute inset-0"
           >
             <HeroScene />
           </motion.div>
 
           {/* scan line */}
-          <motion.div
-            initial={{ top: '-2px' }}
-            animate={{ top: '100%' }}
-            transition={{ duration: 1.5, ease: 'easeOut' }}
-            className="absolute left-0 right-0 h-[2px] z-10"
-            style={{
-              background: 'linear-gradient(90deg, transparent, var(--color-primary), transparent)',
-              boxShadow: '0 0 20px var(--color-primary), 0 0 40px var(--color-glow)',
-            }}
-          />
+          {playIntro && !reducedMotion && (
+            <motion.div
+              initial={{ top: '-2px' }}
+              animate={{ top: '100%' }}
+              transition={{ duration: 1.5, ease: 'easeOut' }}
+              className="absolute left-0 right-0 h-[2px] z-10"
+              style={{
+                background: 'linear-gradient(90deg, transparent, var(--color-primary), transparent)',
+                boxShadow: '0 0 20px var(--color-primary), 0 0 40px var(--color-glow)',
+              }}
+            />
+          )}
 
           {/* title overlay */}
           <div className="absolute inset-0 flex flex-col items-center justify-start pt-4 md:pt-6 z-20 pointer-events-none">
             <motion.div
-              initial={{ opacity: 0, scale: 0.8, filter: 'blur(10px)' }}
+              initial={playIntro ? { opacity: 0, scale: 0.8, filter: 'blur(10px)' } : { opacity: 0.7, scale: 0.99 }}
               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-              transition={{ duration: 1, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
+              transition={playIntro ? { duration: 1, delay: 0.3, ease: [0.16, 1, 0.3, 1] } : { duration: 0.22, ease: 'easeOut' }}
               className="text-center"
             >
               <div className="nx-eyebrow nx-rise mb-3">SYSTEM · ONLINE</div>
               <div className="relative">
                 <motion.h1
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: [0, 1, 0, 1, 0, 1] }}
-                  transition={{ duration: 0.8, delay: 0.5, times: [0, 0.1, 0.15, 0.2, 0.25, 1] }}
+                  initial={{ opacity: playIntro ? 0 : 1 }}
+                  animate={playIntro ? { opacity: [0, 1, 0, 1, 0, 1] } : { opacity: 1 }}
+                  transition={playIntro ? { duration: 0.8, delay: 0.5, times: [0, 0.1, 0.15, 0.2, 0.25, 1] } : { duration: 0.18 }}
                   className="text-3xl sm:text-4xl md:text-5xl lg:text-7xl font-bold font-mono tracking-[0.2em] md:tracking-[0.3em] relative"
                   style={{
                     color: 'var(--color-primary)',
@@ -420,30 +431,34 @@ export default function Dashboard() {
                   }}
                 >
                   NEXUS CRM
-                  <motion.span
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: [0, 0.7, 0] }}
-                    transition={{ duration: 0.3, delay: 0.6 }}
-                    className="absolute inset-0"
-                    style={{ color: 'var(--color-danger)', clipPath: 'inset(20% 0 60% 0)', transform: 'translate(-3px, 0)' }}
-                  >
-                    NEXUS CRM
-                  </motion.span>
-                  <motion.span
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: [0, 0.7, 0] }}
-                    transition={{ duration: 0.3, delay: 0.65 }}
-                    className="absolute inset-0"
-                    style={{ color: 'var(--color-info)', clipPath: 'inset(50% 0 20% 0)', transform: 'translate(3px, 0)' }}
-                  >
-                    NEXUS CRM
-                  </motion.span>
+                  {playIntro && !reducedMotion && (
+                    <>
+                      <motion.span
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: [0, 0.7, 0] }}
+                        transition={{ duration: 0.3, delay: 0.6 }}
+                        className="absolute inset-0"
+                        style={{ color: 'var(--color-danger)', clipPath: 'inset(20% 0 60% 0)', transform: 'translate(-3px, 0)' }}
+                      >
+                        NEXUS CRM
+                      </motion.span>
+                      <motion.span
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: [0, 0.7, 0] }}
+                        transition={{ duration: 0.3, delay: 0.65 }}
+                        className="absolute inset-0"
+                        style={{ color: 'var(--color-info)', clipPath: 'inset(50% 0 20% 0)', transform: 'translate(3px, 0)' }}
+                      >
+                        NEXUS CRM
+                      </motion.span>
+                    </>
+                  )}
                 </motion.h1>
               </div>
               <motion.div
-                initial={{ width: 0 }}
+                initial={playIntro ? { width: 0 } : { width: '100%' }}
                 animate={{ width: '100%' }}
-                transition={{ duration: 0.8, delay: 0.8, ease: 'easeOut' }}
+                transition={playIntro ? { duration: 0.8, delay: 0.8, ease: 'easeOut' } : { duration: 0.2 }}
                 className="nx-divider mx-auto mt-2 mb-3 md:mt-3 md:mb-4"
                 style={{ maxWidth: '300px' }}
               />
@@ -472,6 +487,8 @@ export default function Dashboard() {
               <Link
                 key={item.to}
                 to={item.to}
+                onMouseEnter={() => preloadRoute(item.to)}
+                onFocus={() => preloadRoute(item.to)}
                 className="nx-press flex items-center gap-2 rounded-xl px-3.5 py-2.5 [box-shadow:var(--depth-contact),var(--depth-rim-top),var(--depth-rim-bottom)]"
                 style={{
                   background: 'color-mix(in srgb, var(--color-primary) 6%, transparent)',

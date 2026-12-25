@@ -9,6 +9,7 @@ import OnlineUsers from '../common/OnlineUsers';
 import FeedbackButton from '../common/FeedbackButton';
 import { searchApi } from '../../services/api';
 import { useNavigate, Link } from 'react-router-dom';
+import { preloadRoute } from '../../utils/routePreload';
 
 const themeColors: Record<ThemeName, string> = {
   'cyber-green': '#00ff88',
@@ -162,7 +163,9 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
               {searchResults.slice(0, 15).map(r => {
                 const Icon = typeIcons[r.type] || Search;
                 return (
-                  <button key={`${r.type}-${r.id}`} onClick={() => { navigate(r.link); setShowSearch(false); setSearchQuery(''); }}
+                  <button key={`${r.type}-${r.id}`}
+                    onMouseEnter={() => preloadRoute(r.link)}
+                    onClick={() => { preloadRoute(r.link); navigate(r.link); setShowSearch(false); setSearchQuery(''); }}
                     className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left">
                     <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
                       style={{ background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)' }}>
@@ -256,7 +259,12 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
 
         <div className="h-8 w-px bg-white/10 mx-1 hidden md:block"></div>
 
-        <Link to="/profile" className="nx-press flex items-center gap-2 md:gap-3 p-1.5 md:p-2 rounded-xl hover:bg-white/5">
+        <Link
+          to="/profile"
+          onMouseEnter={() => preloadRoute('/profile')}
+          onFocus={() => preloadRoute('/profile')}
+          className="nx-press flex items-center gap-2 md:gap-3 p-1.5 md:p-2 rounded-xl hover:bg-white/5"
+        >
           <div className="relative">
             <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center overflow-hidden"
               style={{ border: '2px solid var(--color-primary)', boxShadow: '0 0 12px var(--color-glow)' }}>
