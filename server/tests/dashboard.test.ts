@@ -82,11 +82,12 @@ describe('Dashboard API', () => {
   });
 
   describe('Site Effects (/api/dashboard/effects)', () => {
-    it('should return default none effect publicly without auth', async () => {
+    it('should return default empty effects publicly without auth', async () => {
       const res = await request(app).get('/api/dashboard/effects');
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.effect).toBe('none');
+      expect(res.body.data.effects).toEqual([]);
       expect(res.body.data.intensity).toBe('medium');
     });
 
@@ -94,19 +95,25 @@ describe('Dashboard API', () => {
       const denied = await request(app)
         .post('/api/dashboard/effects')
         .set('Authorization', `Bearer ${adminToken()}`)
-        .send({ effect: 'snow' });
+        .send({ effects: ['snow'] });
       expect(denied.status).toBe(403);
 
       const superId = uuidv4();
       const token = superToken(superId, 'fxsuper');
-      const bad = await request(app)
+      const badSingle = await request(app)
         .post('/api/dashboard/effects')
         .set('Authorization', `Bearer ${token}`)
         .send({ effect: 'invalid-effect' });
-      expect(bad.status).toBe(400);
+      expect(badSingle.status).toBe(400);
+
+      const badMulti = await request(app)
+        .post('/api/dashboard/effects')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ effects: ['snow', 'bogus'] });
+      expect(badMulti.status).toBe(400);
     });
 
-    it('should persist and return updated effect for super_admin', async () => {
+    it('should persist multiple simultaneous effects for super_admin', async () => {
       const superId = uuidv4();
       const token = superToken(superId, 'fxsuper2');
 
@@ -114,21 +121,35 @@ describe('Dashboard API', () => {
         .post('/api/dashboard/effects')
         .set('Authorization', `Bearer ${token}`)
         .send({
-          effect: 'newyear',
+          effects: ['snow', 'summer', 'newyear'],
           intensity: 'high',
           showOnPublic: true,
           newYear: { tree: true, gifts: true, bells: false, stars: true, balls: true, snow: true },
         });
       expect(save.status).toBe(200);
       expect(save.body.success).toBe(true);
-      expect(save.body.data.effect).toBe('newyear');
+      expect(save.body.data.effects).toEqual(['snow', 'summer', 'newyear']);
+      expect(save.body.data.effect).toBe('snow');
       expect(save.body.data.intensity).toBe('high');
       expect(save.body.data.newYear.bells).toBe(false);
 
       const read = await request(app).get('/api/dashboard/effects');
       expect(read.status).toBe(200);
-      expect(read.body.data.effect).toBe('newyear');
+      expect(read.body.data.effects).toEqual(['snow', 'summer', 'newyear']);
       expect(read.body.data.newYear.bells).toBe(false);
+    });
+
+    it('should remain compatible with legacy single effect payload', async () => {
+      const superId = uuidv4();
+      const token = superToken(superId, 'fxsuper3');
+
+      const save = await request(app)
+        .post('/api/dashboard/effects')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ effect: 'autumn' });
+      expect(save.status).toBe(200);
+      expect(save.body.data.effects).toEqual(['autumn']);
+      expect(save.body.data.effect).toBe('autumn');
     });
   });
 });

@@ -6,23 +6,25 @@ import {
   Sprout,
   Sun,
   Gift,
-  EyeOff,
   Check,
   Save,
   RotateCcw,
   Power,
   Globe,
+  Layers,
 } from 'lucide-react';
 import { dashboardApi } from '../../services/api';
 import { showToast } from '../ui/NexusModal';
 import { formatDateTimeKR } from '../../utils/timezone';
 import {
+  ACTIVE_EFFECT_CARDS,
   DEFAULT_SITE_EFFECTS,
-  SITE_EFFECT_CARDS,
   dispatchEffectsPreview,
+  getActiveEffects,
   getEffectMeta,
   normalizeSiteEffects,
   writeCachedSiteEffects,
+  type ActiveSiteEffectKind,
   type SiteEffectIntensity,
   type SiteEffectKind,
   type SiteEffectsConfig,
@@ -42,7 +44,7 @@ function EffectIcon({
   if (kind === 'spring') return <Sprout className={className} style={style} />;
   if (kind === 'summer') return <Sun className={className} style={style} />;
   if (kind === 'newyear') return <Gift className={className} style={style} />;
-  return <EyeOff className={className} style={style} />;
+  return <Power className={className} style={style} />;
 }
 
 const INTENSITY_OPTIONS: Array<{ value: SiteEffectIntensity; label: string; hint: string }> = [
@@ -84,21 +86,45 @@ export default function AdminEffectsPanel() {
     })();
     return () => {
       alive = false;
-      // Clear any unsaved local preview when leaving the tab
       dispatchEffectsPreview(null);
     };
   }, []);
 
-  const isDirty = JSON.stringify({ ...draft, updatedAt: undefined }) !== JSON.stringify({ ...saved, updatedAt: undefined });
-  const savedMeta = getEffectMeta(saved.effect);
-  const draftMeta = getEffectMeta(draft.effect);
+  const savedEffects = getActiveEffects(saved);
+  const draftEffects = getActiveEffects(draft);
+  const isDirty =
+    JSON.stringify({ ...draft, updatedAt: undefined }) !==
+    JSON.stringify({ ...saved, updatedAt: undefined });
 
   const updateDraft = (updater: (prev: SiteEffectsConfig) => SiteEffectsConfig) => {
     setDraft((prev) => {
-      const next = updater(prev);
+      const next = normalizeSiteEffects(updater(prev));
       dispatchEffectsPreview(next);
       return next;
     });
+  };
+
+  const toggleEffect = (id: ActiveSiteEffectKind) => {
+    updateDraft((prev) => {
+      const cur = getActiveEffects(prev);
+      const exists = cur.includes(id);
+      const nextList = exists
+        ? cur.filter((k) => k !== id)
+        : [...cur, id];
+      return {
+        ...prev,
+        effects: nextList,
+        effect: nextList[0] ?? 'none',
+      };
+    });
+  };
+
+  const clearDraftEffects = () => {
+    updateDraft((prev) => ({
+      ...prev,
+      effects: [],
+      effect: 'none',
+    }));
   };
 
   const saveConfig = async (cfgToSave: SiteEffectsConfig, label?: string) => {
@@ -112,8 +138,9 @@ export default function AdminEffectsPanel() {
         writeCachedSiteEffects(next);
         dispatchEffectsPreview(null);
         window.dispatchEvent(new CustomEvent('nexus:effects-saved', { detail: next }));
-        const meta = getEffectMeta(next.effect);
-        showToast(label || (next.effect === 'none' ? 'Эффекты выключены по всему сайту' : `Включено для всех: ${meta.label}`), 'success');
+        const list = getActiveEffects(next);
+        const names = list.map((k) => getEffectMeta(k).label).join(' + ');
+        showToast(label || (list.length === 0 ? 'Эффекты выключены по всему сайту' : `Включено для всех: ${names}`), 'success');
       } else {
         showToast(res?.error || 'Не удалось сохранить настройки', 'error');
       }
@@ -129,48 +156,67 @@ export default function AdminEffectsPanel() {
     dispatchEffectsPreview(null);
   };
 
-  const handleTurnOff = () => {
-    const offCfg: SiteEffectsConfig = { ...saved, effect: 'none' };
+  const handleTurnOffAll = () => {
+    const offCfg: SiteEffectsConfig = { ...saved, effect: 'none', effects: [] };
     setDraft(offCfg);
     saveConfig(offCfg, 'Все эффекты выключены');
   };
+
+  const hasSummer = draftEffects.includes('summer');
+  const hasNewYear = draftEffects.includes('newyear');
+  const primaryAccent = draftEffects.length > 0 ? getEffectMeta(draftEffects[0]).accent : 'var(--color-primary)';
 
   return (
     <div className="space-y-4">
       {/* Live status banner */}
       <div className="nx-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-mono text-sm font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
               <Sparkles className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
               ГЛОБАЛЬНЫЕ ЭФФЕКТЫ САЙТА
             </h2>
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
-              style={{
-                backgroundColor:
-                  saved.effect === 'none'
-                    ? 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)'
-                    : `color-mix(in srgb, ${savedMeta.accent} 16%, transparent)`,
-                color: saved.effect === 'none' ? 'var(--color-text-secondary)' : savedMeta.accent,
-                border: `1px solid ${
-                  saved.effect === 'none'
-                    ? 'color-mix(in srgb, var(--color-border) 50%, transparent)'
-                    : `color-mix(in srgb, ${savedMeta.accent} 40%, transparent)`
-                }`,
-              }}
-            >
+
+            {loading ? (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+                Загрузка…
+              </span>
+            ) : savedEffects.length === 0 ? (
               <span
-                className="w-1.5 h-1.5 rounded-full"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
                 style={{
-                  backgroundColor: saved.effect === 'none' ? 'var(--color-text-tertiary)' : savedMeta.accent,
+                  backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)',
+                  color: 'var(--color-text-secondary)',
+                  border: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent)',
                 }}
-              />
-              {loading ? 'Загрузка…' : saved.effect === 'none' ? 'Сейчас выключено' : `Активно: ${savedMeta.label}`}
-            </span>
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--color-text-tertiary)' }} />
+                Сейчас выключено
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {savedEffects.map((id) => {
+                  const meta = getEffectMeta(id);
+                  return (
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
+                      style={{
+                        backgroundColor: `color-mix(in srgb, ${meta.accent} 16%, transparent)`,
+                        color: meta.accent,
+                        border: `1px solid color-mix(in srgb, ${meta.accent} 40%, transparent)`,
+                      }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: meta.accent }} />
+                      {meta.label}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <p className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>
-            Выберите эффект ниже — он сразу появится у вас в браузере для предпросмотра. Нажмите «Сохранить для всех», чтобы включить его на всём сайте для всей команды.
+            Можно включать сразу несколько эффектов одновременно — они накладываются друг на друга и сразу показываются у вас для предпросмотра. Нажмите «Сохранить для всех», чтобы применить по всему сайту.
           </p>
           {saved.updatedAt && (
             <p className="text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -179,33 +225,46 @@ export default function AdminEffectsPanel() {
           )}
         </div>
 
-        {saved.effect !== 'none' && (
-          <button
-            type="button"
-            onClick={handleTurnOff}
-            disabled={saving || loading}
-            className="cp-mini-btn self-start sm:self-center flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-semibold text-red-500 border border-red-500/25 hover:bg-red-500/10 transition-colors disabled:opacity-50 flex-shrink-0"
-          >
-            <Power className="w-3.5 h-3.5" /> Выключить на сайте
-          </button>
-        )}
+        <div className="flex items-center gap-2 self-start sm:self-center flex-shrink-0">
+          {draftEffects.length > 0 && (
+            <button
+              type="button"
+              onClick={clearDraftEffects}
+              disabled={saving || loading}
+              className="cp-mini-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-semibold disabled:opacity-50"
+            >
+              Снять выбор
+            </button>
+          )}
+          {savedEffects.length > 0 && (
+            <button
+              type="button"
+              onClick={handleTurnOffAll}
+              disabled={saving || loading}
+              className="cp-mini-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-semibold text-red-500 border border-red-500/25 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+            >
+              <Power className="w-3.5 h-3.5" /> Выключить все
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 6 Effect selector cards */}
+      {/* 5 Multi-toggle effect cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {SITE_EFFECT_CARDS.map((item) => {
-          const selected = draft.effect === item.id;
-          const isLive = saved.effect === item.id;
+        {ACTIVE_EFFECT_CARDS.map((item) => {
+          const selected = draftEffects.includes(item.id);
+          const isLive = savedEffects.includes(item.id);
           return (
             <button
               key={item.id}
               type="button"
               disabled={loading || saving}
-              onClick={() => updateDraft((prev) => ({ ...prev, effect: item.id }))}
+              onClick={() => toggleEffect(item.id)}
+              aria-pressed={selected}
               className="group relative text-left rounded-2xl border p-4 transition-[border-color,background-color,transform] duration-150 nx-press flex flex-col justify-between gap-3 disabled:opacity-60"
               style={{
                 backgroundColor: selected
-                  ? `color-mix(in srgb, ${item.accent} 11%, color-mix(in srgb, var(--color-card) 85%, transparent))`
+                  ? `color-mix(in srgb, ${item.accent} 12%, color-mix(in srgb, var(--color-card) 85%, transparent))`
                   : 'color-mix(in srgb, var(--color-card) 65%, transparent)',
                 borderColor: selected
                   ? item.accent
@@ -245,23 +304,29 @@ export default function AdminEffectsPanel() {
                     </span>
                   )}
                   <span
-                    className="px-2 py-0.5 rounded-md text-[10px] font-mono"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 7%, transparent)',
-                      color: 'var(--color-text-secondary)',
-                    }}
+                    className="w-5 h-5 rounded-md flex items-center justify-center border transition-colors"
+                    style={
+                      selected
+                        ? { backgroundColor: item.accent, borderColor: item.accent, color: '#000' }
+                        : { borderColor: 'color-mix(in srgb, var(--color-border) 75%, transparent)' }
+                    }
                   >
-                    {item.badge}
+                    {selected && <Check className="w-3.5 h-3.5" />}
                   </span>
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="font-mono text-sm font-bold" style={{ color: selected ? item.accent : 'var(--color-text-primary)' }}>
                     {item.label}
                   </h3>
-                  {selected && <Check className="w-4 h-4 flex-shrink-0" style={{ color: item.accent }} />}
+                  <span
+                    className="text-[10px] font-mono font-semibold"
+                    style={{ color: selected ? item.accent : 'var(--color-text-tertiary)' }}
+                  >
+                    {selected ? 'ВКЛ' : 'ВЫКЛ'}
+                  </span>
                 </div>
                 <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
                   {item.subtitle}
@@ -272,14 +337,14 @@ export default function AdminEffectsPanel() {
         })}
       </div>
 
-      {/* Contextual options for selected effect */}
-      {draft.effect !== 'none' && (
+      {/* Contextual options for active draft effects */}
+      {draftEffects.length > 0 && (
         <div className="nx-panel p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b cp-subborder">
-            <div className="flex items-center gap-2">
-              <EffectIcon kind={draft.effect} className="w-4 h-4" style={{ color: draftMeta.accent } as any} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Layers className="w-4 h-4" style={{ color: primaryAccent }} />
               <h3 className="font-mono text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-primary)' }}>
-                Настройки · {draftMeta.label}
+                Настройки ({draftEffects.length} {draftEffects.length === 1 ? 'эффект' : draftEffects.length < 5 ? 'эффекта' : 'эффектов'})
               </h3>
             </div>
             <span className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -290,7 +355,7 @@ export default function AdminEffectsPanel() {
           {/* Intensity */}
           <div className="space-y-2">
             <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-              Интенсивность
+              Общая интенсивность
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {INTENSITY_OPTIONS.map((opt) => {
@@ -303,14 +368,14 @@ export default function AdminEffectsPanel() {
                     className="px-3 py-2.5 rounded-xl border text-left transition-colors nx-press"
                     style={{
                       backgroundColor: active
-                        ? `color-mix(in srgb, ${draftMeta.accent} 14%, transparent)`
+                        ? `color-mix(in srgb, ${primaryAccent} 14%, transparent)`
                         : 'transparent',
                       borderColor: active
-                        ? `color-mix(in srgb, ${draftMeta.accent} 45%, transparent)`
+                        ? `color-mix(in srgb, ${primaryAccent} 45%, transparent)`
                         : 'color-mix(in srgb, var(--color-border) 45%, transparent)',
                     }}
                   >
-                    <div className="font-mono text-xs font-bold" style={{ color: active ? draftMeta.accent : 'var(--color-text-primary)' }}>
+                    <div className="font-mono text-xs font-bold" style={{ color: active ? primaryAccent : 'var(--color-text-primary)' }}>
                       {opt.label}
                     </div>
                     <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -323,53 +388,58 @@ export default function AdminEffectsPanel() {
           </div>
 
           {/* Summer-specific controls */}
-          {draft.effect === 'summer' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                  Сторона солнечных лучей
-                </label>
-                <div className="flex gap-1.5 p-1 rounded-xl cp-segmented">
-                  {(['right', 'left'] as const).map((side) => (
-                    <button
-                      key={side}
-                      type="button"
-                      onClick={() => updateDraft((prev) => ({ ...prev, sunCorner: side }))}
-                      className={`flex-1 py-2 rounded-[10px] text-xs font-mono font-semibold transition-colors ${
-                        draft.sunCorner === side ? 'is-active' : ''
-                      }`}
-                    >
-                      {side === 'right' ? 'Справа (над контентом)' : 'Слева'}
-                    </button>
-                  ))}
-                </div>
+          {hasSummer && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-1.5 text-xs font-mono font-semibold" style={{ color: '#fbbf24' }}>
+                <Sun className="w-3.5 h-3.5" /> Настройки солнечных лучей
               </div>
-
-              <label className="flex items-center justify-between gap-3 p-3 rounded-xl border cp-subborder cursor-pointer self-end">
-                <div>
-                  <div className="text-xs font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                    Золотые солнечные пылинки
-                  </div>
-                  <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                    Мягкие мерцающие блики в лучах
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+                    Сторона солнечных лучей
+                  </label>
+                  <div className="flex gap-1.5 p-1 rounded-xl cp-segmented">
+                    {(['right', 'left'] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => updateDraft((prev) => ({ ...prev, sunCorner: side }))}
+                        className={`flex-1 py-2 rounded-[10px] text-xs font-mono font-semibold transition-colors ${
+                          draft.sunCorner === side ? 'is-active' : ''
+                        }`}
+                      >
+                        {side === 'right' ? 'Справа (над контентом)' : 'Слева'}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={draft.sunMotes}
-                  onChange={(e) => updateDraft((prev) => ({ ...prev, sunMotes: e.target.checked }))}
-                  className="w-4 h-4 accent-[var(--color-primary)]"
-                />
-              </label>
+
+                <label className="flex items-center justify-between gap-3 p-3 rounded-xl border cp-subborder cursor-pointer self-end">
+                  <div>
+                    <div className="text-xs font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                      Золотые солнечные пылинки
+                    </div>
+                    <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
+                      Мягкие мерцающие блики в лучах
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draft.sunMotes}
+                    onChange={(e) => updateDraft((prev) => ({ ...prev, sunMotes: e.target.checked }))}
+                    className="w-4 h-4 accent-[var(--color-primary)]"
+                  />
+                </label>
+              </div>
             </div>
           )}
 
           {/* New Year glowing decor sub-toggles */}
-          {draft.effect === 'newyear' && (
+          {hasNewYear && (
             <div className="space-y-2 pt-1">
-              <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                Элементы новогоднего декора (светящиеся рисунки)
-              </label>
+              <div className="flex items-center gap-1.5 text-xs font-mono font-semibold" style={{ color: '#ffd54f' }}>
+                <Gift className="w-3.5 h-3.5" /> Элементы новогоднего декора (светящиеся рисунки)
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {NY_SUBITEMS.map((sub) => {
                   const checked = draft.newYear[sub.key];
@@ -437,7 +507,7 @@ export default function AdminEffectsPanel() {
                   Действовать по всему сайту (включая вход и публичные страницы)
                 </div>
                 <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                  Если выключить — эффект будет отображаться только внутри рабочей CRM после входа
+                  Если выключить — эффекты будут отображаться только внутри рабочей CRM после входа
                 </div>
               </div>
             </div>
@@ -456,10 +526,21 @@ export default function AdminEffectsPanel() {
         <div className="text-xs font-mono" style={{ color: isDirty ? '#eab308' : 'var(--color-text-secondary)' }}>
           {isDirty ? (
             <>Есть несохранённые изменения — пока видны только вам (предпросмотр)</>
-          ) : saved.effect === 'none' ? (
+          ) : savedEffects.length === 0 ? (
             <>На сайте сейчас фоновые эффекты выключены</>
           ) : (
-            <>Сохранено · действует по всему сайту: <b style={{ color: savedMeta.accent }}>{savedMeta.label}</b></>
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>Сохранено · действует по всему сайту:</span>
+              {savedEffects.map((id, idx) => {
+                const m = getEffectMeta(id);
+                return (
+                  <span key={id}>
+                    {idx > 0 && <span style={{ color: 'var(--color-text-tertiary)' }}> + </span>}
+                    <b style={{ color: m.accent }}>{m.label}</b>
+                  </span>
+                );
+              })}
+            </span>
           )}
         </div>
 

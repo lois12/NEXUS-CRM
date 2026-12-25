@@ -12,7 +12,7 @@ import { showToast } from '../components/ui/NexusModal';
 import { formatLastSeenKR } from '../utils/timezone';
 import { FeedbackInbox, RoleMatrixEditor } from '../components/admin/RoleFeedbackPanels';
 import AdminEffectsPanel from '../components/admin/AdminEffectsPanel';
-import { getEffectMeta, readCachedSiteEffects } from '../config/siteEffects';
+import { getEffectMeta, getActiveEffects, readCachedSiteEffects } from '../config/siteEffects';
 
 type AdminTab = 'monitoring' | 'effects' | 'maintenance';
 
@@ -370,7 +370,8 @@ export default function AdminMonitoring() {
 
   if (!health) return null;
 
-  const activeEffectMeta = getEffectMeta(effectsSummary.effect);
+  const activeEffects = getActiveEffects(effectsSummary);
+  const firstEffectMeta = activeEffects.length > 0 ? getEffectMeta(activeEffects[0]) : null;
 
   return (
     <div className="space-y-5">
@@ -417,16 +418,16 @@ export default function AdminMonitoring() {
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>ЭФФЕКТЫ</span>
-          {effectsSummary.effect !== 'none' && (
+          {activeEffects.length > 0 && firstEffectMeta && (
             <span
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold"
               style={{
-                backgroundColor: `color-mix(in srgb, ${activeEffectMeta.accent} 18%, transparent)`,
-                color: activeEffectMeta.accent,
+                backgroundColor: `color-mix(in srgb, ${firstEffectMeta.accent} 18%, transparent)`,
+                color: firstEffectMeta.accent,
               }}
             >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activeEffectMeta.accent }} />
-              {activeEffectMeta.badge}
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: firstEffectMeta.accent }} />
+              {activeEffects.length === 1 ? firstEffectMeta.badge : `${firstEffectMeta.badge} +${activeEffects.length - 1}`}
             </span>
           )}
         </button>

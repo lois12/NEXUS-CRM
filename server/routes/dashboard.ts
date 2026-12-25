@@ -16,13 +16,18 @@ const MAINT_KEY = 'maintenancePages';
 const EFFECTS_KEY = 'siteEffects';
 
 export type SiteEffectKind = 'none' | 'snow' | 'autumn' | 'spring' | 'summer' | 'newyear';
+export type ActiveSiteEffectKind = Exclude<SiteEffectKind, 'none'>;
 export type SiteEffectIntensity = 'low' | 'medium' | 'high';
 
-const VALID_EFFECTS: SiteEffectKind[] = ['none', 'snow', 'autumn', 'spring', 'summer', 'newyear'];
+const ACTIVE_EFFECTS: ActiveSiteEffectKind[] = ['snow', 'autumn', 'spring', 'summer', 'newyear'];
+const VALID_EFFECTS: SiteEffectKind[] = ['none', ...ACTIVE_EFFECTS];
 const VALID_INTENSITIES: SiteEffectIntensity[] = ['low', 'medium', 'high'];
 
 export interface SiteEffectsConfig {
+  /** Primary active effect (legacy compatibility: effects[0] || 'none') */
   effect: SiteEffectKind;
+  /** All currently enabled effects (multiple can run simultaneously) */
+  effects: ActiveSiteEffectKind[];
   intensity: SiteEffectIntensity;
   showOnPublic: boolean;
   sunCorner: 'right' | 'left';
@@ -40,6 +45,7 @@ export interface SiteEffectsConfig {
 
 const DEFAULT_EFFECTS_CONFIG: SiteEffectsConfig = {
   effect: 'none',
+  effects: [],
   intensity: 'medium',
   showOnPublic: true,
   sunCorner: 'right',
@@ -55,13 +61,29 @@ const DEFAULT_EFFECTS_CONFIG: SiteEffectsConfig = {
   updatedAt: null,
 };
 
+function normalizeActiveEffects(src: any): ActiveSiteEffectKind[] {
+  if (Array.isArray(src?.effects)) {
+    const set = new Set<ActiveSiteEffectKind>();
+    for (const item of src.effects) {
+      if (ACTIVE_EFFECTS.includes(item)) set.add(item);
+    }
+    return ACTIVE_EFFECTS.filter((k) => set.has(k));
+  }
+  if (ACTIVE_EFFECTS.includes(src?.effect)) {
+    return [src.effect as ActiveSiteEffectKind];
+  }
+  return [];
+}
+
 function normalizeEffectsConfig(raw: any): SiteEffectsConfig {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const effect: SiteEffectKind = VALID_EFFECTS.includes(src.effect) ? src.effect : 'none';
+  const effects = normalizeActiveEffects(src);
+  const effect: SiteEffectKind = effects[0] ?? 'none';
   const intensity: SiteEffectIntensity = VALID_INTENSITIES.includes(src.intensity) ? src.intensity : 'medium';
   const nySrc = src.newYear && typeof src.newYear === 'object' ? src.newYear : {};
   return {
     effect,
+    effects,
     intensity,
     showOnPublic: src.showOnPublic !== false,
     sunCorner: src.sunCorner === 'left' ? 'left' : 'right',
@@ -139,7 +161,23 @@ router.use(authenticateToken);
 // Save global visual effects (super_admin only) + realtime broadcast via Socket.IO
 router.post('/effects', requireRole('super_admin'), (req: AuthRequest, res: Response) => {
   const body = req.body as Partial<SiteEffectsConfig> | undefined;
-  if (!body || typeof body !== 'object' || !VALID_EFFECTS.includes(body.effect as SiteEffectKind)) {
+  const hasEffectsArray = Array.isArray(body?.effects);
+  const hasLegacyEffect = body && typeof body === 'object' && typeof body.effect === 'string';
+  if (!body || typeof body !== 'object' || (!hasEffectsArray && !hasLegacyEffect)) {
+    return res.status(400).json({
+      success: false,
+      error: `Укажите массив effects или поле effect. Допустимо: ${VALID_EFFECTS.join(', ')}`,
+    });
+  }
+  if (hasEffectsArray) {
+    const bad = body.effects!.some((e) => !VALID_EFFECTS.includes(e as SiteEffectKind));
+    if (bad) {
+      return res.status(400).json({
+        success: false,
+        error: `Некорректный элемент в effects. Допустимо: ${ACTIVE_EFFECTS.join(', ')}`,
+      });
+    }
+  } else if (!VALID_EFFECTS.includes(body.effect as SiteEffectKind)) {
     return res.status(400).json({
       success: false,
       error: `Некорректный тип эффекта. Допустимо: ${VALID_EFFECTS.join(', ')}`,

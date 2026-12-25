@@ -4,6 +4,7 @@ import { dashboardApi } from '../../services/api';
 import { getSocket } from '../../services/socket';
 import {
   SITE_EFFECTS_PREVIEW_EVENT,
+  getActiveEffects,
   isPublicRoute,
   normalizeSiteEffects,
   readCachedSiteEffects,
@@ -21,6 +22,7 @@ interface SnowParticle {
   phase: number;
   alpha: number;
   crystal: boolean;
+  soft?: boolean;
 }
 
 interface LeafParticle {
@@ -39,6 +41,7 @@ interface LeafParticle {
   veinColor: string;
   alpha: number;
   isPetal?: boolean;
+  isAutumn: boolean;
 }
 
 interface SunMote {
@@ -56,8 +59,8 @@ interface SunMote {
 interface NyFloater {
   id: number;
   src: string;
-  xFrac: number; // 0..1
-  yFrac: number; // 0..1
+  xFrac: number;
+  yFrac: number;
   size: number;
   ampX: number;
   ampY: number;
@@ -114,12 +117,10 @@ function drawSnowflakeCrystal(ctx: CanvasRenderingContext2D, x: number, y: numbe
 function drawLeafShape(ctx: CanvasRenderingContext2D, size: number, isPetal?: boolean) {
   ctx.beginPath();
   if (isPetal) {
-    // Delicate rounded spring blossom petal
     ctx.moveTo(0, -size * 0.9);
     ctx.bezierCurveTo(size * 0.85, -size * 0.45, size * 0.75, size * 0.65, 0, size * 0.95);
     ctx.bezierCurveTo(-size * 0.75, size * 0.65, -size * 0.85, -size * 0.45, 0, -size * 0.9);
   } else {
-    // Organic pointed leaf silhouette
     ctx.moveTo(0, -size);
     ctx.bezierCurveTo(size * 0.88, -size * 0.45, size * 0.72, size * 0.52, 0, size);
     ctx.bezierCurveTo(-size * 0.72, size * 0.52, -size * 0.88, -size * 0.45, 0, -size);
@@ -221,31 +222,29 @@ export default function SiteEffectsLayer() {
     };
   }, []);
 
-  const hiddenOnRoute =
-    activeConfig.effect === 'none' ||
-    (!activeConfig.showOnPublic && isPublicRoute(location.pathname));
+  const hiddenOnRoute = !activeConfig.showOnPublic && isPublicRoute(location.pathname);
+  const activeEffects = useMemo(
+    () => (hiddenOnRoute ? [] : getActiveEffects(activeConfig)),
+    [hiddenOnRoute, activeConfig]
+  );
 
-  const effect = hiddenOnRoute ? 'none' : activeConfig.effect;
+  const hasSnow = activeEffects.includes('snow');
+  const hasAutumn = activeEffects.includes('autumn');
+  const hasSpring = activeEffects.includes('spring');
+  const hasSummer = activeEffects.includes('summer');
+  const hasNewYear = activeEffects.includes('newyear');
 
-  // Determine whether we need a 2D canvas layer
-  const canvasMode: 'none' | 'snow' | 'autumn' | 'spring' | 'summer-motes' =
-    effect === 'snow'
-      ? 'snow'
-      : effect === 'autumn'
-        ? 'autumn'
-        : effect === 'spring'
-          ? 'spring'
-          : effect === 'summer' && activeConfig.sunMotes
-            ? 'summer-motes'
-            : effect === 'newyear' && activeConfig.newYear.snow
-              ? 'snow'
-              : 'none';
+  // Avoid double-rendering snow when both 'snow' and 'newyear.snow' are active
+  const needSnow = hasSnow || (hasNewYear && activeConfig.newYear.snow && !hasSnow);
+  const snowIsSoftOnly = !hasSnow;
+  const needAutumn = hasAutumn;
+  const needSpring = hasSpring;
+  const needSummerMotes = hasSummer && activeConfig.sunMotes;
+  const hasCanvasLayer = needSnow || needAutumn || needSpring || needSummerMotes;
 
-  const canvasSnowSoft = effect === 'newyear';
-
-  // ── 2D Canvas Engine (snow / autumn / spring / summer motes / newyear snow) ──
+  // ── Single shared 2D Canvas Engine — renders any combination of effects simultaneously ──
   useEffect(() => {
-    if (canvasMode === 'none') return;
+    if (!hasCanvasLayer) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -267,17 +266,20 @@ export default function SiteEffectsLayer() {
 
     const perfFactor = lowFx ? 0.55 : reducedMotion ? 0.35 : 1;
     const intFactor = intensityScale(activeConfig.intensity);
-    const eff = perfFactor * intFactor;
+    const activeSystemsCount =
+      (needSnow ? 1 : 0) + (needAutumn ? 1 : 0) + (needSpring ? 1 : 0) + (needSummerMotes ? 1 : 0);
+    const multiScale = activeSystemsCount > 1 ? 1 / Math.sqrt(activeSystemsCount) : 1;
+    const eff = perfFactor * intFactor * multiScale;
     const speedFactor = reducedMotion ? 0.25 : lowFx ? 0.85 : 1;
 
-    // Build particle pool once per config
     const snowList: SnowParticle[] = [];
-    const leafList: LeafParticle[] = [];
+    const autumnList: LeafParticle[] = [];
+    const springList: LeafParticle[] = [];
     const moteList: SunMote[] = [];
 
-    if (canvasMode === 'snow') {
-      const baseCount = canvasSnowSoft ? 34 : 54;
-      const count = Math.max(10, Math.round(baseCount * eff));
+    if (needSnow) {
+      const baseCount = snowIsSoftOnly ? 32 : 52;
+      const count = Math.max(8, Math.round(baseCount * eff));
       for (let i = 0; i < count; i++) {
         const r = 1.2 + Math.random() * 3.4;
         snowList.push({
@@ -288,45 +290,70 @@ export default function SiteEffectsLayer() {
           swayAmp: 10 + Math.random() * 24,
           swayFreq: 0.0008 + Math.random() * 0.0014,
           phase: Math.random() * Math.PI * 2,
-          alpha: (canvasSnowSoft ? 0.25 : 0.35) + Math.random() * 0.55,
+          alpha: (snowIsSoftOnly ? 0.25 : 0.35) + Math.random() * 0.55,
           crystal: r >= 2.8 && Math.random() < 0.35,
+          soft: snowIsSoftOnly,
         });
       }
-    } else if (canvasMode === 'autumn' || canvasMode === 'spring') {
-      const isAutumn = canvasMode === 'autumn';
-      const baseCount = isAutumn ? 28 : 26;
-      const count = Math.max(8, Math.round(baseCount * eff));
-      const palette = isAutumn ? AUTUMN_PALETTE : SPRING_PALETTE;
+    }
+
+    if (needAutumn) {
+      const count = Math.max(5, Math.round(28 * eff));
       for (let i = 0; i < count; i++) {
-        const p = palette[Math.floor(Math.random() * palette.length)];
-        leafList.push({
+        const p = AUTUMN_PALETTE[Math.floor(Math.random() * AUTUMN_PALETTE.length)];
+        autumnList.push({
           x: Math.random() * width,
           y: Math.random() * height,
-          size: (isAutumn ? 8.5 : 7.5) + Math.random() * (isAutumn ? 10 : 8.5),
-          speedY: (isAutumn ? 0.7 : 0.52) + Math.random() * (isAutumn ? 1.25 : 0.95),
-          swayAmp: (isAutumn ? 22 : 16) + Math.random() * 34,
-          swayFreq: 0.0012 + Math.random() * 0.0018,
+          size: 8.5 + Math.random() * 10,
+          speedY: 0.72 + Math.random() * 1.25,
+          swayAmp: 22 + Math.random() * 34,
+          swayFreq: 0.0013 + Math.random() * 0.0017,
           phase: Math.random() * Math.PI * 2,
           rot: Math.random() * Math.PI * 2,
-          rotSpeed: (Math.random() - 0.5) * (isAutumn ? 0.032 : 0.022),
+          rotSpeed: (Math.random() - 0.5) * 0.032,
           flipPhase: Math.random() * Math.PI * 2,
           flipSpeed: 0.0014 + Math.random() * 0.002,
           color: p.fill,
           veinColor: p.vein,
-          alpha: 0.65 + Math.random() * 0.3,
-          isPetal: !isAutumn && Boolean((p as any).petal),
+          alpha: 0.68 + Math.random() * 0.28,
+          isAutumn: true,
         });
       }
-    } else if (canvasMode === 'summer-motes') {
-      const baseCount = 24;
-      const count = Math.max(8, Math.round(baseCount * eff));
+    }
+
+    if (needSpring) {
+      const count = Math.max(5, Math.round(26 * eff));
+      for (let i = 0; i < count; i++) {
+        const p = SPRING_PALETTE[Math.floor(Math.random() * SPRING_PALETTE.length)];
+        springList.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          size: 7.5 + Math.random() * 8.5,
+          speedY: 0.5 + Math.random() * 0.9,
+          swayAmp: 16 + Math.random() * 32,
+          swayFreq: 0.0011 + Math.random() * 0.0018,
+          phase: Math.random() * Math.PI * 2,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.022,
+          flipPhase: Math.random() * Math.PI * 2,
+          flipSpeed: 0.0012 + Math.random() * 0.002,
+          color: p.fill,
+          veinColor: p.vein,
+          alpha: 0.65 + Math.random() * 0.3,
+          isPetal: Boolean(p.petal),
+          isAutumn: false,
+        });
+      }
+    }
+
+    if (needSummerMotes) {
+      const count = Math.max(5, Math.round(22 * eff));
       const fromLeft = activeConfig.sunCorner === 'left';
       for (let i = 0; i < count; i++) {
         moteList.push({
-          // Concentrate slightly more motes in the sunlit upper-corner region, spread across viewport
           x: fromLeft ? Math.random() * width * 0.85 : width * (0.15 + Math.random() * 0.85),
           y: Math.random() * height,
-          r: 1.4 + Math.random() * 3.8,
+          r: 1.4 + Math.random() * 3.6,
           vx: (Math.random() - 0.35) * 0.25,
           vy: -0.18 - Math.random() * 0.38,
           phase: Math.random() * Math.PI * 2,
@@ -341,6 +368,48 @@ export default function SiteEffectsLayer() {
     let lastTime = performance.now();
     let lastDraw = lastTime;
 
+    const renderLeaves = (list: LeafParticle[], now: number, dt: number) => {
+      for (const l of list) {
+        l.y += l.speedY * speedFactor * dt;
+        l.x += Math.sin(now * l.swayFreq + l.phase) * (l.isAutumn ? 0.85 : 0.65) * dt;
+        l.rot += l.rotSpeed * speedFactor * dt;
+        l.flipPhase += l.flipSpeed * speedFactor * dt;
+
+        if (l.y > height + 26) {
+          l.y = -24;
+          l.x = Math.random() * width;
+        }
+        if (l.x < -28) l.x = width + 20;
+        if (l.x > width + 28) l.x = -20;
+
+        const squashY = reducedMotion ? 1 : Math.cos(l.flipPhase) * 0.65 + 0.35;
+        const alpha = isLight ? l.alpha * 0.85 : l.alpha;
+
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(l.rot);
+        ctx.scale(1, squashY);
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = l.color;
+        if (!lowFx && !isLight) {
+          ctx.shadowBlur = l.isAutumn ? 8 : 6;
+          ctx.shadowColor = l.color;
+        }
+        drawLeafShape(ctx, l.size, l.isPetal);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.strokeStyle = l.veinColor;
+        ctx.lineWidth = Math.max(0.8, l.size * 0.09);
+        ctx.beginPath();
+        ctx.moveTo(0, -l.size * 0.78);
+        ctx.lineTo(0, l.size * 0.78);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
     const render = (now: number) => {
       rafId = requestAnimationFrame(render);
       if (lowFx && now - lastDraw < 30) return;
@@ -350,7 +419,7 @@ export default function SiteEffectsLayer() {
 
       ctx.clearRect(0, 0, width, height);
 
-      if (canvasMode === 'snow') {
+      if (snowList.length > 0) {
         for (const f of snowList) {
           f.y += f.speedY * speedFactor * dt;
           f.x += Math.sin(now * f.swayFreq + f.phase) * 0.35 * dt;
@@ -362,11 +431,10 @@ export default function SiteEffectsLayer() {
           if (f.x > width + 14) f.x = -10;
 
           if (isLight) {
-            // Visible on white office-light background: icy sky-blue tint + crisp center
             ctx.fillStyle = `rgba(125, 175, 215, ${f.alpha * 0.72})`;
             ctx.strokeStyle = `rgba(100, 155, 200, ${f.alpha * 0.65})`;
           } else {
-            ctx.fillStyle = `rgba(240, 248, 255, ${f.alpha * (canvasSnowSoft ? 0.85 : 1)})`;
+            ctx.fillStyle = `rgba(240, 248, 255, ${f.alpha * (f.soft ? 0.85 : 1)})`;
             ctx.strokeStyle = `rgba(224, 242, 254, ${f.alpha * 0.9})`;
             if (!lowFx && f.r > 2.4) {
               ctx.shadowBlur = 6;
@@ -383,51 +451,12 @@ export default function SiteEffectsLayer() {
           }
           if (!lowFx && !isLight) ctx.shadowBlur = 0;
         }
-      } else if (canvasMode === 'autumn' || canvasMode === 'spring') {
-        const isAutumn = canvasMode === 'autumn';
-        for (const l of leafList) {
-          l.y += l.speedY * speedFactor * dt;
-          l.x += Math.sin(now * l.swayFreq + l.phase) * (isAutumn ? 0.85 : 0.65) * dt;
-          l.rot += l.rotSpeed * speedFactor * dt;
-          l.flipPhase += l.flipSpeed * speedFactor * dt;
+      }
 
-          if (l.y > height + 26) {
-            l.y = -24;
-            l.x = Math.random() * width;
-          }
-          if (l.x < -28) l.x = width + 20;
-          if (l.x > width + 28) l.x = -20;
+      if (autumnList.length > 0) renderLeaves(autumnList, now, dt);
+      if (springList.length > 0) renderLeaves(springList, now, dt);
 
-          // 3D fluttering foreshortening (reduced-motion keeps steady scale)
-          const squashY = reducedMotion ? 1 : Math.cos(l.flipPhase) * 0.65 + 0.35;
-          const alpha = isLight ? l.alpha * 0.85 : l.alpha;
-
-          ctx.save();
-          ctx.translate(l.x, l.y);
-          ctx.rotate(l.rot);
-          ctx.scale(1, squashY);
-
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = l.color;
-          if (!lowFx && !isLight) {
-            ctx.shadowBlur = isAutumn ? 8 : 6;
-            ctx.shadowColor = l.color;
-          }
-          drawLeafShape(ctx, l.size, l.isPetal);
-          ctx.fill();
-          ctx.shadowBlur = 0;
-
-          // Subtle center vein
-          ctx.strokeStyle = l.veinColor;
-          ctx.lineWidth = Math.max(0.8, l.size * 0.09);
-          ctx.beginPath();
-          ctx.moveTo(0, -l.size * 0.78);
-          ctx.lineTo(0, l.size * 0.78);
-          ctx.stroke();
-
-          ctx.restore();
-        }
-      } else if (canvasMode === 'summer-motes') {
+      if (moteList.length > 0) {
         for (const m of moteList) {
           m.x += m.vx * speedFactor * dt + Math.sin(now * 0.0008 + m.phase) * 0.18 * dt;
           m.y += m.vy * speedFactor * dt;
@@ -472,9 +501,21 @@ export default function SiteEffectsLayer() {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [canvasMode, canvasSnowSoft, activeConfig.intensity, activeConfig.sunCorner, isLight, lowFx, reducedMotion]);
+  }, [
+    hasCanvasLayer,
+    needSnow,
+    snowIsSoftOnly,
+    needAutumn,
+    needSpring,
+    needSummerMotes,
+    activeConfig.intensity,
+    activeConfig.sunCorner,
+    isLight,
+    lowFx,
+    reducedMotion,
+  ]);
 
-  // Deterministic floating glowing items for New Year decor (stable across re-renders)
+  // Deterministic floating glowing items for New Year decor
   const nyFloaters = useMemo<NyFloater[]>(() => {
     const ny = activeConfig.newYear;
     const scale = intensityScale(activeConfig.intensity);
@@ -487,7 +528,6 @@ export default function SiteEffectsLayer() {
     const addGroup = (src: string, count: number, minSz: number, maxSz: number, ice: boolean, phaseOffset: number) => {
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / Math.max(1, count);
-        // Spread evenly across viewport width & height while gently favoring edges/breathing space
         const xFrac = ((i * 0.29 + phaseOffset * 0.17) % 0.86) + 0.05;
         const yFrac = ((t * 0.74 + phaseOffset * 0.11) % 0.76) + 0.12;
         list.push({
@@ -511,7 +551,7 @@ export default function SiteEffectsLayer() {
     return list;
   }, [activeConfig.newYear, activeConfig.intensity]);
 
-  if (effect === 'none') return null;
+  if (activeEffects.length === 0) return null;
 
   return (
     <div
@@ -519,7 +559,7 @@ export default function SiteEffectsLayer() {
       aria-hidden="true"
     >
       {/* 1. Summer sunbeams (pure CSS warm rays + ambient corner glow) */}
-      {effect === 'summer' && (
+      {hasSummer && (
         <div
           className={`site-sun-wrap corner-${activeConfig.sunCorner} intensity-${activeConfig.intensity} ${reducedMotion ? 'is-reduced' : ''}`}
         >
@@ -533,15 +573,14 @@ export default function SiteEffectsLayer() {
         </div>
       )}
 
-      {/* 2. 2D Canvas layer (snow, autumn leaves, spring leaves, summer dust motes, or New Year snow) */}
-      {canvasMode !== 'none' && (
+      {/* 2. Shared 2D Canvas layer (any combination of snow / autumn / spring / summer motes) */}
+      {hasCanvasLayer && (
         <canvas ref={canvasRef} className="site-effects-canvas" />
       )}
 
       {/* 3. New Year glowing decor (using uploaded /glow-*.png assets) */}
-      {effect === 'newyear' && (
+      {hasNewYear && (
         <div className="site-ny-decor">
-          {/* Hanging glowing ornament balls along top edge */}
           {activeConfig.newYear.balls && (
             <div className="site-ny-garland">
               {[10, 29, 50, 71, 90].map((leftPct, i) => (
@@ -561,7 +600,6 @@ export default function SiteEffectsLayer() {
             </div>
           )}
 
-          {/* Floating glowing gifts, bells, and snow-stars */}
           {nyFloaters.map((item) => (
             <img
               key={item.id}
@@ -585,7 +623,6 @@ export default function SiteEffectsLayer() {
             />
           ))}
 
-          {/* Glowing New Year tree anchored bottom-right (safely above ChatWidget) */}
           {activeConfig.newYear.tree && (
             <div className="site-ny-tree-wrap">
               <img

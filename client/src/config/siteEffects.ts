@@ -1,4 +1,5 @@
 export type SiteEffectKind = 'none' | 'snow' | 'autumn' | 'spring' | 'summer' | 'newyear';
+export type ActiveSiteEffectKind = Exclude<SiteEffectKind, 'none'>;
 export type SiteEffectIntensity = 'low' | 'medium' | 'high';
 
 export interface SiteNewYearOptions {
@@ -11,7 +12,10 @@ export interface SiteNewYearOptions {
 }
 
 export interface SiteEffectsConfig {
+  /** Legacy primary active effect (effects[0] || 'none') */
   effect: SiteEffectKind;
+  /** All active effects enabled simultaneously */
+  effects: ActiveSiteEffectKind[];
   intensity: SiteEffectIntensity;
   showOnPublic: boolean;
   sunCorner: 'right' | 'left';
@@ -23,8 +27,11 @@ export interface SiteEffectsConfig {
 export const SITE_EFFECTS_CACHE_KEY = 'nexus_site_effects';
 export const SITE_EFFECTS_PREVIEW_EVENT = 'nexus:effects-preview';
 
+export const ACTIVE_SITE_EFFECTS: ActiveSiteEffectKind[] = ['snow', 'autumn', 'spring', 'summer', 'newyear'];
+
 export const DEFAULT_SITE_EFFECTS: SiteEffectsConfig = {
   effect: 'none',
+  effects: [],
   intensity: 'medium',
   showOnPublic: true,
   sunCorner: 'right',
@@ -43,6 +50,7 @@ export const DEFAULT_SITE_EFFECTS: SiteEffectsConfig = {
 export interface SiteEffectMeta {
   id: SiteEffectKind;
   label: string;
+  shortLabel: string;
   subtitle: string;
   accent: string;
   badge: string;
@@ -52,6 +60,7 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'none',
     label: 'Без эффектов',
+    shortLabel: 'Выкл.',
     subtitle: 'Стандартный чистый интерфейс без фоновой анимации',
     accent: '#8b8fa3',
     badge: 'Выкл.',
@@ -59,6 +68,7 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'snow',
     label: 'Снег',
+    shortLabel: 'Снег',
     subtitle: 'Мягкий падающий снег и зимние снежинки по всему сайту',
     accent: '#7dd3fc',
     badge: 'Зима',
@@ -66,6 +76,7 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'autumn',
     label: 'Жёлтые листья',
+    shortLabel: 'Осень',
     subtitle: 'Осенние золотисто-янтарные и багряные листья кружатся на ветру',
     accent: '#f59e0b',
     badge: 'Осень',
@@ -73,6 +84,7 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'spring',
     label: 'Зелёные листья',
+    shortLabel: 'Весна',
     subtitle: 'Свежие весенние листочки и лёгкие лепестки в тёплом воздухе',
     accent: '#22c55e',
     badge: 'Весна',
@@ -80,6 +92,7 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'summer',
     label: 'Солнечные лучи',
+    shortLabel: 'Лето',
     subtitle: 'Тёплые летние лучи света из верхнего угла и золотые блики',
     accent: '#fbbf24',
     badge: 'Лето',
@@ -87,21 +100,44 @@ export const SITE_EFFECT_CARDS: SiteEffectMeta[] = [
   {
     id: 'newyear',
     label: 'Новогодний декор',
+    shortLabel: 'Новый год',
     subtitle: 'Светящиеся ёлочка, подарки, шары, колокольчики и звёзды',
     accent: '#ffd54f',
     badge: 'Новый год',
   },
 ];
 
+export const ACTIVE_EFFECT_CARDS: Array<SiteEffectMeta & { id: ActiveSiteEffectKind }> =
+  SITE_EFFECT_CARDS.filter((c): c is SiteEffectMeta & { id: ActiveSiteEffectKind } => c.id !== 'none');
+
+export function getActiveEffects(cfg: SiteEffectsConfig): ActiveSiteEffectKind[] {
+  if (Array.isArray(cfg.effects)) {
+    return ACTIVE_SITE_EFFECTS.filter((k) => cfg.effects.includes(k));
+  }
+  return cfg.effect && cfg.effect !== 'none' ? [cfg.effect] : [];
+}
+
 export function normalizeSiteEffects(raw: any): SiteEffectsConfig {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const validKinds: SiteEffectKind[] = ['none', 'snow', 'autumn', 'spring', 'summer', 'newyear'];
   const validIntensities: SiteEffectIntensity[] = ['low', 'medium', 'high'];
-  const effect: SiteEffectKind = validKinds.includes(src.effect) ? src.effect : 'none';
+
+  let effects: ActiveSiteEffectKind[] = [];
+  if (Array.isArray(src.effects)) {
+    const set = new Set<ActiveSiteEffectKind>();
+    for (const item of src.effects) {
+      if (ACTIVE_SITE_EFFECTS.includes(item)) set.add(item);
+    }
+    effects = ACTIVE_SITE_EFFECTS.filter((k) => set.has(k));
+  } else if (ACTIVE_SITE_EFFECTS.includes(src.effect)) {
+    effects = [src.effect as ActiveSiteEffectKind];
+  }
+
+  const effect: SiteEffectKind = effects[0] ?? 'none';
   const intensity: SiteEffectIntensity = validIntensities.includes(src.intensity) ? src.intensity : 'medium';
   const ny = src.newYear && typeof src.newYear === 'object' ? src.newYear : {};
   return {
     effect,
+    effects,
     intensity,
     showOnPublic: src.showOnPublic !== false,
     sunCorner: src.sunCorner === 'left' ? 'left' : 'right',
