@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Sparkles,
   Snowflake,
@@ -10,8 +10,27 @@ import {
   Save,
   RotateCcw,
   Power,
-  Globe,
-  Layers,
+  Search,
+  X,
+  CloudRain,
+  CloudLightning,
+  CloudFog,
+  Flower2,
+  Flame,
+  Wind,
+  Sparkles as SparkleIcon,
+  Waves,
+  CloudSnow,
+  Moon,
+  PartyPopper,
+  Award,
+  Building2,
+  Ghost,
+  Terminal,
+  ScanLine,
+  Activity,
+  MousePointer2,
+  MousePointerClick,
 } from 'lucide-react';
 import { dashboardApi } from '../../services/api';
 import { showToast } from '../ui/NexusModal';
@@ -19,12 +38,17 @@ import { formatDateTimeKR } from '../../utils/timezone';
 import {
   ACTIVE_EFFECT_CARDS,
   DEFAULT_SITE_EFFECTS,
+  SITE_EFFECT_CATEGORIES,
+  SITE_EFFECT_PRESETS,
   dispatchEffectsPreview,
   getActiveEffects,
   getEffectMeta,
   normalizeSiteEffects,
   writeCachedSiteEffects,
   type ActiveSiteEffectKind,
+  type ClickBurstStyle,
+  type CursorTrailStyle,
+  type SiteEffectCategory,
   type SiteEffectIntensity,
   type SiteEffectKind,
   type SiteEffectsConfig,
@@ -32,34 +56,68 @@ import {
 
 function EffectIcon({
   kind,
-  className = 'w-5 h-5',
+  className = 'w-3.5 h-3.5',
   style,
 }: {
   kind: SiteEffectKind;
   className?: string;
   style?: React.CSSProperties;
 }) {
-  if (kind === 'snow') return <Snowflake className={className} style={style} />;
-  if (kind === 'autumn') return <Leaf className={className} style={style} />;
-  if (kind === 'spring') return <Sprout className={className} style={style} />;
-  if (kind === 'summer') return <Sun className={className} style={style} />;
-  if (kind === 'newyear') return <Gift className={className} style={style} />;
-  return <Power className={className} style={style} />;
+  switch (kind) {
+    case 'snow': return <Snowflake className={className} style={style} />;
+    case 'autumn': return <Leaf className={className} style={style} />;
+    case 'spring': return <Sprout className={className} style={style} />;
+    case 'summer': return <Sun className={className} style={style} />;
+    case 'rain': return <CloudRain className={className} style={style} />;
+    case 'storm': return <CloudLightning className={className} style={style} />;
+    case 'fog': return <CloudFog className={className} style={style} />;
+    case 'sakura': return <Flower2 className={className} style={style} />;
+    case 'fireflies': return <Flame className={className} style={style} />;
+    case 'indian_summer': return <Wind className={className} style={style} />;
+    case 'frost': return <SparkleIcon className={className} style={style} />;
+    case 'aurora': return <Waves className={className} style={style} />;
+    case 'blizzard': return <CloudSnow className={className} style={style} />;
+    case 'polar_night': return <Moon className={className} style={style} />;
+    case 'newyear': return <Gift className={className} style={style} />;
+    case 'confetti': return <PartyPopper className={className} style={style} />;
+    case 'fireworks': return <SparkleIcon className={className} style={style} />;
+    case 'victory_day': return <Award className={className} style={style} />;
+    case 'norilsk_day': return <Building2 className={className} style={style} />;
+    case 'halloween': return <Ghost className={className} style={style} />;
+    case 'matrix': return <Terminal className={className} style={style} />;
+    case 'cyber_scan': return <ScanLine className={className} style={style} />;
+    case 'glitch_pulse': return <Activity className={className} style={style} />;
+    case 'cursor_trail': return <MousePointer2 className={className} style={style} />;
+    case 'click_burst': return <MousePointerClick className={className} style={style} />;
+    default: return <Power className={className} style={style} />;
+  }
 }
 
-const INTENSITY_OPTIONS: Array<{ value: SiteEffectIntensity; label: string; hint: string }> = [
-  { value: 'low', label: 'Лёгкая', hint: 'Минимум частиц, для слабых ПК' },
-  { value: 'medium', label: 'Средняя', hint: 'Оптимальный баланс' },
-  { value: 'high', label: 'Высокая', hint: 'Плотный выразительный эффект' },
+const INTENSITY_OPTIONS: Array<{ value: SiteEffectIntensity; label: string }> = [
+  { value: 'low', label: 'Лёгкая' },
+  { value: 'medium', label: 'Средняя' },
+  { value: 'high', label: 'Высокая' },
 ];
 
-const NY_SUBITEMS: Array<{ key: keyof SiteEffectsConfig['newYear']; label: string; img?: string; hint: string }> = [
-  { key: 'tree', label: 'Ёлочка внизу', img: '/glow-tree.png', hint: 'Правый нижний угол' },
-  { key: 'gifts', label: 'Подарки', img: '/glow-gift.png', hint: 'Парящие светящиеся подарки' },
-  { key: 'balls', label: 'Гирлянда шаров', img: '/glow-ball.png', hint: 'Вверху экрана покачиваются' },
-  { key: 'bells', label: 'Колокольчики', img: '/glow-bell.png', hint: 'Светящиеся колокольчики' },
-  { key: 'stars', label: 'Звёзды-снежинки', img: '/glow-snow.png', hint: 'Парящие светящиеся звёзды' },
-  { key: 'snow', label: 'Мягкий снег', hint: 'Лёгкий снегопад на фоне декора' },
+const TRAIL_STYLES: Array<{ value: CursorTrailStyle; label: string }> = [
+  { value: 'neon', label: 'Неон' },
+  { value: 'gold', label: 'Золото' },
+  { value: 'snow', label: 'Снег' },
+];
+
+const BURST_STYLES: Array<{ value: ClickBurstStyle; label: string }> = [
+  { value: 'neon', label: 'Искры' },
+  { value: 'confetti', label: 'Конфетти' },
+  { value: 'hearts', label: 'Сердечки' },
+];
+
+const NY_SUBITEMS: Array<{ key: keyof SiteEffectsConfig['newYear']; label: string; img?: string }> = [
+  { key: 'tree', label: 'Ёлочка', img: '/glow-tree.png' },
+  { key: 'gifts', label: 'Подарки', img: '/glow-gift.png' },
+  { key: 'balls', label: 'Шары', img: '/glow-ball.png' },
+  { key: 'bells', label: 'Колокольчики', img: '/glow-bell.png' },
+  { key: 'stars', label: 'Звёзды', img: '/glow-snow.png' },
+  { key: 'snow', label: 'Мягкий снег' },
 ];
 
 export default function AdminEffectsPanel() {
@@ -67,6 +125,8 @@ export default function AdminEffectsPanel() {
   const [draft, setDraft] = useState<SiteEffectsConfig>(DEFAULT_SITE_EFFECTS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [category, setCategory] = useState<SiteEffectCategory | 'all'>('all');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -96,6 +156,15 @@ export default function AdminEffectsPanel() {
     JSON.stringify({ ...draft, updatedAt: undefined }) !==
     JSON.stringify({ ...saved, updatedAt: undefined });
 
+  const filteredCards = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return ACTIVE_EFFECT_CARDS.filter((item) => {
+      if (category !== 'all' && item.category !== category) return false;
+      if (q && !`${item.label} ${item.shortLabel} ${item.subtitle} ${item.badge}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [category, search]);
+
   const updateDraft = (updater: (prev: SiteEffectsConfig) => SiteEffectsConfig) => {
     setDraft((prev) => {
       const next = normalizeSiteEffects(updater(prev));
@@ -107,24 +176,13 @@ export default function AdminEffectsPanel() {
   const toggleEffect = (id: ActiveSiteEffectKind) => {
     updateDraft((prev) => {
       const cur = getActiveEffects(prev);
-      const exists = cur.includes(id);
-      const nextList = exists
-        ? cur.filter((k) => k !== id)
-        : [...cur, id];
-      return {
-        ...prev,
-        effects: nextList,
-        effect: nextList[0] ?? 'none',
-      };
+      const nextList = cur.includes(id) ? cur.filter((k) => k !== id) : [...cur, id];
+      return { ...prev, effects: nextList, effect: nextList[0] ?? 'none' };
     });
   };
 
-  const clearDraftEffects = () => {
-    updateDraft((prev) => ({
-      ...prev,
-      effects: [],
-      effect: 'none',
-    }));
+  const applyPreset = (effects: ActiveSiteEffectKind[]) => {
+    updateDraft((prev) => ({ ...prev, effects, effect: effects[0] ?? 'none' }));
   };
 
   const saveConfig = async (cfgToSave: SiteEffectsConfig, label?: string) => {
@@ -139,8 +197,13 @@ export default function AdminEffectsPanel() {
         dispatchEffectsPreview(null);
         window.dispatchEvent(new CustomEvent('nexus:effects-saved', { detail: next }));
         const list = getActiveEffects(next);
-        const names = list.map((k) => getEffectMeta(k).label).join(' + ');
-        showToast(label || (list.length === 0 ? 'Эффекты выключены по всему сайту' : `Включено для всех: ${names}`), 'success');
+        showToast(
+          label ||
+            (list.length === 0
+              ? 'Эффекты выключены по всему сайту'
+              : `Сохранено (${list.length})`),
+          'success'
+        );
       } else {
         showToast(res?.error || 'Не удалось сохранить настройки', 'error');
       }
@@ -156,415 +219,435 @@ export default function AdminEffectsPanel() {
     dispatchEffectsPreview(null);
   };
 
-  const handleTurnOffAll = () => {
-    const offCfg: SiteEffectsConfig = { ...saved, effect: 'none', effects: [] };
-    setDraft(offCfg);
-    saveConfig(offCfg, 'Все эффекты выключены');
-  };
-
   const hasSummer = draftEffects.includes('summer');
   const hasNewYear = draftEffects.includes('newyear');
-  const primaryAccent = draftEffects.length > 0 ? getEffectMeta(draftEffects[0]).accent : 'var(--color-primary)';
+  const hasCursorTrail = draftEffects.includes('cursor_trail');
+  const hasClickBurst = draftEffects.includes('click_burst');
 
   return (
-    <div className="space-y-4">
-      {/* Live status banner */}
-      <div className="nx-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-mono text-sm font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
-              <Sparkles className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-              ГЛОБАЛЬНЫЕ ЭФФЕКТЫ САЙТА
-            </h2>
-
-            {loading ? (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
-                Загрузка…
-              </span>
-            ) : savedEffects.length === 0 ? (
-              <span
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)',
-                  color: 'var(--color-text-secondary)',
-                  border: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent)',
-                }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--color-text-tertiary)' }} />
-                Сейчас выключено
-              </span>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {savedEffects.map((id) => {
-                  const meta = getEffectMeta(id);
-                  return (
-                    <span
-                      key={id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${meta.accent} 16%, transparent)`,
-                        color: meta.accent,
-                        border: `1px solid color-mix(in srgb, ${meta.accent} 40%, transparent)`,
-                      }}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: meta.accent }} />
-                      {meta.label}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
+    <div className="space-y-3">
+      {/* Compact top bar: active summary + quick actions */}
+      <div className="nx-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 font-mono text-xs font-bold flex-shrink-0" style={{ color: 'var(--color-text-primary)' }}>
+            <Sparkles className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+            <span>ЭФФЕКТЫ</span>
           </div>
-          <p className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>
-            Можно включать сразу несколько эффектов одновременно — они накладываются друг на друга и сразу показываются у вас для предпросмотра. Нажмите «Сохранить для всех», чтобы применить по всему сайту.
-          </p>
-          {saved.updatedAt && (
-            <p className="text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
-              Последнее обновление: {formatDateTimeKR(saved.updatedAt)}
-            </p>
+
+          <span style={{ color: 'var(--color-text-tertiary)' }}>·</span>
+
+          {loading ? (
+            <span className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>Загрузка…</span>
+          ) : draftEffects.length === 0 ? (
+            <span className="text-[11px] font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+              Выключено {savedEffects.length > 0 ? '(было сохранено)' : ''}
+            </span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
+              {draftEffects.map((id) => {
+                const m = getEffectMeta(id);
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11px] font-mono font-medium border"
+                    style={{
+                      backgroundColor: `color-mix(in srgb, ${m.accent} 14%, transparent)`,
+                      color: m.accent,
+                      borderColor: `color-mix(in srgb, ${m.accent} 35%, transparent)`,
+                    }}
+                  >
+                    <span>{m.shortLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleEffect(id)}
+                      className="p-0.5 rounded-full hover:bg-black/15 transition-colors"
+                      title={`Убрать ${m.label}`}
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-center flex-shrink-0">
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           {draftEffects.length > 0 && (
             <button
               type="button"
-              onClick={clearDraftEffects}
+              onClick={() => applyPreset([])}
               disabled={saving || loading}
-              className="cp-mini-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-semibold disabled:opacity-50"
+              className="cp-mini-btn flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-mono text-red-500 disabled:opacity-50"
+              title="Выключить все выбранные эффекты"
             >
-              Снять выбор
-            </button>
-          )}
-          {savedEffects.length > 0 && (
-            <button
-              type="button"
-              onClick={handleTurnOffAll}
-              disabled={saving || loading}
-              className="cp-mini-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-semibold text-red-500 border border-red-500/25 hover:bg-red-500/10 transition-colors disabled:opacity-50"
-            >
-              <Power className="w-3.5 h-3.5" /> Выключить все
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 5 Multi-toggle effect cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {ACTIVE_EFFECT_CARDS.map((item) => {
-          const selected = draftEffects.includes(item.id);
-          const isLive = savedEffects.includes(item.id);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              disabled={loading || saving}
-              onClick={() => toggleEffect(item.id)}
-              aria-pressed={selected}
-              className="group relative text-left rounded-2xl border p-4 transition-[border-color,background-color,transform] duration-150 nx-press flex flex-col justify-between gap-3 disabled:opacity-60"
-              style={{
-                backgroundColor: selected
-                  ? `color-mix(in srgb, ${item.accent} 12%, color-mix(in srgb, var(--color-card) 85%, transparent))`
-                  : 'color-mix(in srgb, var(--color-card) 65%, transparent)',
-                borderColor: selected
-                  ? item.accent
-                  : 'color-mix(in srgb, var(--color-border) 45%, transparent)',
-                boxShadow: selected ? `0 0 0 1px color-mix(in srgb, ${item.accent} 30%, transparent)` : 'none',
-              }}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div
-                  className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden"
-                  style={{
-                    backgroundColor: `color-mix(in srgb, ${item.accent} 16%, transparent)`,
-                    border: `1px solid color-mix(in srgb, ${item.accent} 34%, transparent)`,
-                    color: item.accent,
-                  }}
-                >
-                  {item.id === 'newyear' ? (
-                    <div className="flex items-center justify-center gap-0.5">
-                      <img src="/glow-gift.png" alt="" className="w-6 h-7 object-contain" />
-                      <img src="/glow-tree.png" alt="" className="w-5 h-7 object-contain" />
-                    </div>
-                  ) : (
-                    <EffectIcon kind={item.id} className="w-5 h-5" />
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {isLive && (
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${item.accent} 18%, transparent)`,
-                        color: item.accent,
-                      }}
-                    >
-                      НА САЙТЕ
-                    </span>
-                  )}
-                  <span
-                    className="w-5 h-5 rounded-md flex items-center justify-center border transition-colors"
-                    style={
-                      selected
-                        ? { backgroundColor: item.accent, borderColor: item.accent, color: '#000' }
-                        : { borderColor: 'color-mix(in srgb, var(--color-border) 75%, transparent)' }
-                    }
-                  >
-                    {selected && <Check className="w-3.5 h-3.5" />}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-mono text-sm font-bold" style={{ color: selected ? item.accent : 'var(--color-text-primary)' }}>
-                    {item.label}
-                  </h3>
-                  <span
-                    className="text-[10px] font-mono font-semibold"
-                    style={{ color: selected ? item.accent : 'var(--color-text-tertiary)' }}
-                  >
-                    {selected ? 'ВКЛ' : 'ВЫКЛ'}
-                  </span>
-                </div>
-                <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-                  {item.subtitle}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Contextual options for active draft effects */}
-      {draftEffects.length > 0 && (
-        <div className="nx-panel p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b cp-subborder">
-            <div className="flex flex-wrap items-center gap-2">
-              <Layers className="w-4 h-4" style={{ color: primaryAccent }} />
-              <h3 className="font-mono text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-primary)' }}>
-                Настройки ({draftEffects.length} {draftEffects.length === 1 ? 'эффект' : draftEffects.length < 5 ? 'эффекта' : 'эффектов'})
-              </h3>
-            </div>
-            <span className="text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
-              Предпросмотр активен прямо сейчас
-            </span>
-          </div>
-
-          {/* Intensity */}
-          <div className="space-y-2">
-            <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-              Общая интенсивность
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {INTENSITY_OPTIONS.map((opt) => {
-                const active = draft.intensity === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => updateDraft((prev) => ({ ...prev, intensity: opt.value }))}
-                    className="px-3 py-2.5 rounded-xl border text-left transition-colors nx-press"
-                    style={{
-                      backgroundColor: active
-                        ? `color-mix(in srgb, ${primaryAccent} 14%, transparent)`
-                        : 'transparent',
-                      borderColor: active
-                        ? `color-mix(in srgb, ${primaryAccent} 45%, transparent)`
-                        : 'color-mix(in srgb, var(--color-border) 45%, transparent)',
-                    }}
-                  >
-                    <div className="font-mono text-xs font-bold" style={{ color: active ? primaryAccent : 'var(--color-text-primary)' }}>
-                      {opt.label}
-                    </div>
-                    <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                      {opt.hint}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Summer-specific controls */}
-          {hasSummer && (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-1.5 text-xs font-mono font-semibold" style={{ color: '#fbbf24' }}>
-                <Sun className="w-3.5 h-3.5" /> Настройки солнечных лучей
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                    Сторона солнечных лучей
-                  </label>
-                  <div className="flex gap-1.5 p-1 rounded-xl cp-segmented">
-                    {(['right', 'left'] as const).map((side) => (
-                      <button
-                        key={side}
-                        type="button"
-                        onClick={() => updateDraft((prev) => ({ ...prev, sunCorner: side }))}
-                        className={`flex-1 py-2 rounded-[10px] text-xs font-mono font-semibold transition-colors ${
-                          draft.sunCorner === side ? 'is-active' : ''
-                        }`}
-                      >
-                        {side === 'right' ? 'Справа (над контентом)' : 'Слева'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="flex items-center justify-between gap-3 p-3 rounded-xl border cp-subborder cursor-pointer self-end">
-                  <div>
-                    <div className="text-xs font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                      Золотые солнечные пылинки
-                    </div>
-                    <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                      Мягкие мерцающие блики в лучах
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={draft.sunMotes}
-                    onChange={(e) => updateDraft((prev) => ({ ...prev, sunMotes: e.target.checked }))}
-                    className="w-4 h-4 accent-[var(--color-primary)]"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* New Year glowing decor sub-toggles */}
-          {hasNewYear && (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-1.5 text-xs font-mono font-semibold" style={{ color: '#ffd54f' }}>
-                <Gift className="w-3.5 h-3.5" /> Элементы новогоднего декора (светящиеся рисунки)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {NY_SUBITEMS.map((sub) => {
-                  const checked = draft.newYear[sub.key];
-                  return (
-                    <button
-                      key={sub.key}
-                      type="button"
-                      onClick={() =>
-                        updateDraft((prev) => ({
-                          ...prev,
-                          newYear: { ...prev.newYear, [sub.key]: !prev.newYear[sub.key] },
-                        }))
-                      }
-                      className="flex items-center gap-3 p-2.5 rounded-xl border text-left transition-colors nx-press"
-                      style={{
-                        backgroundColor: checked
-                          ? 'color-mix(in srgb, #ffd54f 10%, transparent)'
-                          : 'transparent',
-                        borderColor: checked
-                          ? 'color-mix(in srgb, #ffd54f 42%, transparent)'
-                          : 'color-mix(in srgb, var(--color-border) 45%, transparent)',
-                      }}
-                    >
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
-                        style={{
-                          backgroundColor: 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
-                          border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
-                        }}
-                      >
-                        {sub.img ? (
-                          <img src={sub.img} alt="" className="w-6 h-8 object-contain" />
-                        ) : (
-                          <Snowflake className="w-4 h-4 text-sky-400" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-mono font-bold truncate" style={{ color: checked ? '#ffd54f' : 'var(--color-text-primary)' }}>
-                          {sub.label}
-                        </div>
-                        <div className="text-[10px] font-mono truncate" style={{ color: 'var(--color-text-tertiary)' }}>
-                          {sub.hint}
-                        </div>
-                      </div>
-                      <span
-                        className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border ${
-                          checked ? 'bg-amber-400 border-amber-400 text-black' : 'border-white/25'
-                        }`}
-                      >
-                        {checked && <Check className="w-3 h-3" />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Scope: whole site including public pages */}
-          <label className="flex items-center justify-between gap-3 p-3 rounded-xl border cp-subborder cursor-pointer">
-            <div className="flex items-center gap-2.5">
-              <Globe className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
-              <div>
-                <div className="text-xs font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                  Действовать по всему сайту (включая вход и публичные страницы)
-                </div>
-                <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                  Если выключить — эффекты будут отображаться только внутри рабочей CRM после входа
-                </div>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={draft.showOnPublic}
-              onChange={(e) => updateDraft((prev) => ({ ...prev, showOnPublic: e.target.checked }))}
-              className="w-4 h-4 accent-[var(--color-primary)] flex-shrink-0"
-            />
-          </label>
-        </div>
-      )}
-
-      {/* Save action bar */}
-      <div className="nx-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs font-mono" style={{ color: isDirty ? '#eab308' : 'var(--color-text-secondary)' }}>
-          {isDirty ? (
-            <>Есть несохранённые изменения — пока видны только вам (предпросмотр)</>
-          ) : savedEffects.length === 0 ? (
-            <>На сайте сейчас фоновые эффекты выключены</>
-          ) : (
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              <span>Сохранено · действует по всему сайту:</span>
-              {savedEffects.map((id, idx) => {
-                const m = getEffectMeta(id);
-                return (
-                  <span key={id}>
-                    {idx > 0 && <span style={{ color: 'var(--color-text-tertiary)' }}> + </span>}
-                    <b style={{ color: m.accent }}>{m.label}</b>
-                  </span>
-                );
-              })}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isDirty && (
-            <button
-              type="button"
-              onClick={handleResetDraft}
-              disabled={saving}
-              className="cp-mini-btn flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-mono font-semibold disabled:opacity-50 nx-press"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Отменить
+              <Power className="w-3 h-3" /> Снять все
             </button>
           )}
           <button
             type="button"
             disabled={saving || loading}
             onClick={() => saveConfig(draft)}
-            className="btn-primary flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-xs font-mono font-bold disabled:opacity-50 nx-press"
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold transition-opacity disabled:opacity-50 nx-press ${
+              isDirty ? 'btn-primary' : 'cp-mini-btn'
+            }`}
           >
-            <Save className="w-4 h-4" />
-            {saving ? 'СОХРАНЕНИЕ…' : isDirty ? 'СОХРАНИТЬ ДЛЯ ВСЕХ' : 'ПРИМЕНИТЬ ДЛЯ ВСЕХ'}
+            <Save className="w-3.5 h-3.5" />
+            {saving ? 'СОХРАНЕНИЕ…' : isDirty ? `СОХРАНИТЬ (${draftEffects.length})` : 'СОХРАНИТЬ'}
           </button>
         </div>
+      </div>
+
+      {/* Quick presets + Category filter + Search in 2 tight rows */}
+      <div className="nx-panel px-3 py-2.5 space-y-2">
+        {/* Presets row */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="text-[10px] font-mono uppercase tracking-wider flex-shrink-0 mr-1" style={{ color: 'var(--color-text-tertiary)' }}>
+            Пресеты:
+          </span>
+          {SITE_EFFECT_PRESETS.map((preset) => {
+            const same =
+              draftEffects.length === preset.effects.length &&
+              preset.effects.every((e) => draftEffects.includes(e));
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={loading || saving}
+                onClick={() => applyPreset(preset.effects)}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition-colors flex-shrink-0 nx-press"
+                style={
+                  same
+                    ? {
+                        backgroundColor: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
+                        color: 'var(--color-primary)',
+                        borderColor: 'color-mix(in srgb, var(--color-primary) 42%, transparent)',
+                      }
+                    : {
+                        color: 'var(--color-text-secondary)',
+                        borderColor: 'color-mix(in srgb, var(--color-border) 45%, transparent)',
+                      }
+                }
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Category tabs + search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t cp-subborder">
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0">
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition-colors flex-shrink-0 ${
+                category === 'all' ? 'cp-segmented is-active border' : ''
+              }`}
+              style={category !== 'all' ? { color: 'var(--color-text-secondary)' } : undefined}
+            >
+              Все ({ACTIVE_EFFECT_CARDS.length})
+            </button>
+            {SITE_EFFECT_CATEGORIES.map((cat) => {
+              const count = ACTIVE_EFFECT_CARDS.filter((c) => c.category === cat.id).length;
+              const active = category === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategory(cat.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition-colors flex-shrink-0 ${
+                    active ? 'cp-segmented is-active border' : ''
+                  }`}
+                  style={!active ? { color: 'var(--color-text-secondary)' } : undefined}
+                >
+                  {cat.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative sm:w-52 flex-shrink-0">
+            <Search
+              className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: 'var(--color-text-tertiary)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Найти эффект…"
+              className="w-full pl-8 pr-7 py-1 rounded-lg cp-field text-xs font-mono"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5"
+                style={{ color: 'var(--color-text-tertiary)' }}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Compact dense multi-toggle grid */}
+      <div className="nx-panel p-3">
+        {filteredCards.length === 0 ? (
+          <p className="text-xs font-mono py-4 text-center" style={{ color: 'var(--color-text-tertiary)' }}>
+            Ничего не найдено
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            {filteredCards.map((item) => {
+              const selected = draftEffects.includes(item.id);
+              const isLive = savedEffects.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={loading || saving}
+                  onClick={() => toggleEffect(item.id)}
+                  aria-pressed={selected}
+                  title={`${item.label} — ${item.subtitle}`}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-colors nx-press min-w-0 disabled:opacity-50"
+                  style={{
+                    backgroundColor: selected
+                      ? `color-mix(in srgb, ${item.accent} 13%, transparent)`
+                      : 'transparent',
+                    borderColor: selected
+                      ? `color-mix(in srgb, ${item.accent} 48%, transparent)`
+                      : 'color-mix(in srgb, var(--color-border) 42%, transparent)',
+                  }}
+                >
+                  <span
+                    className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{
+                      backgroundColor: `color-mix(in srgb, ${item.accent} 15%, transparent)`,
+                      color: item.accent,
+                    }}
+                  >
+                    <EffectIcon kind={item.id} />
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-mono font-semibold truncate leading-tight" style={{ color: selected ? item.accent : 'var(--color-text-primary)' }}>
+                      {item.label}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[10px] font-mono truncate" style={{ color: 'var(--color-text-tertiary)' }}>
+                        {item.badge}
+                      </span>
+                      {isLive && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: item.accent }}
+                          title="Активно на сайте"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <span
+                    className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border transition-colors"
+                    style={
+                      selected
+                        ? { backgroundColor: item.accent, borderColor: item.accent, color: '#000' }
+                        : { borderColor: 'color-mix(in srgb, var(--color-border) 70%, transparent)' }
+                    }
+                  >
+                    {selected && <Check className="w-3 h-3" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Compact inline settings bar (only when >=1 effect selected) */}
+      {draftEffects.length > 0 && (
+        <div className="nx-panel px-3.5 py-2.5 space-y-2.5 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            {/* Intensity */}
+            <div className="flex items-center gap-2">
+              <span style={{ color: 'var(--color-text-secondary)' }}>Интенсивность:</span>
+              <div className="inline-flex p-0.5 rounded-lg cp-segmented">
+                {INTENSITY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => updateDraft((prev) => ({ ...prev, intensity: opt.value }))}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      draft.intensity === opt.value ? 'is-active' : ''
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Scope toggle */}
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={draft.showOnPublic}
+                onChange={(e) => updateDraft((prev) => ({ ...prev, showOnPublic: e.target.checked }))}
+                className="w-3.5 h-3.5 accent-[var(--color-primary)]"
+              />
+              <span style={{ color: 'var(--color-text-secondary)' }}>По всему сайту (вкл. публичные)</span>
+            </label>
+
+            {/* Summer inline options */}
+            {hasSummer && (
+              <>
+                <div className="flex items-center gap-2">
+                  <span style={{ color: '#fbbf24' }}>Лучи:</span>
+                  <div className="inline-flex p-0.5 rounded-lg cp-segmented">
+                    {(['right', 'left'] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => updateDraft((prev) => ({ ...prev, sunCorner: side }))}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          draft.sunCorner === side ? 'is-active' : ''
+                        }`}
+                      >
+                        {side === 'right' ? 'Справа' : 'Слева'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={draft.sunMotes}
+                    onChange={(e) => updateDraft((prev) => ({ ...prev, sunMotes: e.target.checked }))}
+                    className="w-3.5 h-3.5 accent-[var(--color-primary)]"
+                  />
+                  <span style={{ color: 'var(--color-text-secondary)' }}>Солнечные пылинки</span>
+                </label>
+              </>
+            )}
+
+            {/* Cursor trail style */}
+            {hasCursorTrail && (
+              <div className="flex items-center gap-2">
+                <span style={{ color: '#2dd4bf' }}>Шлейф:</span>
+                <div className="inline-flex p-0.5 rounded-lg cp-segmented">
+                  {TRAIL_STYLES.map((st) => (
+                    <button
+                      key={st.value}
+                      type="button"
+                      onClick={() => updateDraft((prev) => ({ ...prev, cursorTrailStyle: st.value }))}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        draft.cursorTrailStyle === st.value ? 'is-active' : ''
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Click burst style */}
+            {hasClickBurst && (
+              <div className="flex items-center gap-2">
+                <span style={{ color: '#f472b6' }}>Клик:</span>
+                <div className="inline-flex p-0.5 rounded-lg cp-segmented">
+                  {BURST_STYLES.map((st) => (
+                    <button
+                      key={st.value}
+                      type="button"
+                      onClick={() => updateDraft((prev) => ({ ...prev, clickBurstStyle: st.value }))}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        draft.clickBurstStyle === st.value ? 'is-active' : ''
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* New Year compact sub-toggles row */}
+          {hasNewYear && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t cp-subborder">
+              <span className="mr-1 flex items-center gap-1" style={{ color: '#ffd54f' }}>
+                <Gift className="w-3.5 h-3.5" /> Новый год:
+              </span>
+              {NY_SUBITEMS.map((sub) => {
+                const checked = draft.newYear[sub.key];
+                return (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        newYear: { ...prev.newYear, [sub.key]: !prev.newYear[sub.key] },
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-colors nx-press"
+                    style={{
+                      backgroundColor: checked ? 'color-mix(in srgb, #ffd54f 12%, transparent)' : 'transparent',
+                      color: checked ? '#ffd54f' : 'var(--color-text-secondary)',
+                      borderColor: checked
+                        ? 'color-mix(in srgb, #ffd54f 45%, transparent)'
+                        : 'color-mix(in srgb, var(--color-border) 48%, transparent)',
+                    }}
+                  >
+                    {sub.img ? (
+                      <img src={sub.img} alt="" className="w-3.5 h-4 object-contain" />
+                    ) : (
+                      <Snowflake className="w-3 h-3 text-sky-400" />
+                    )}
+                    <span>{sub.label}</span>
+                    {checked && <Check className="w-3 h-3" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Slim bottom status / dirty bar */}
+      <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <span style={{ color: isDirty ? '#eab308' : 'var(--color-text-tertiary)' }}>
+          {isDirty
+            ? 'Предпросмотр — изменения видны только вам до сохранения'
+            : savedEffects.length === 0
+              ? 'На сайте сейчас фоновые эффекты выключены'
+              : `Активно на сайте: ${savedEffects.length} · обновлено ${saved.updatedAt ? formatDateTimeKR(saved.updatedAt) : '—'}`}
+        </span>
+
+        {isDirty && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleResetDraft}
+              disabled={saving}
+              className="cp-mini-btn flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3" /> Отменить
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => saveConfig(draft)}
+              className="btn-primary flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold disabled:opacity-50"
+            >
+              <Save className="w-3 h-3" /> Сохранить для всех
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

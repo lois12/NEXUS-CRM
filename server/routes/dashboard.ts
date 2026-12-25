@@ -15,13 +15,54 @@ const router = Router();
 const MAINT_KEY = 'maintenancePages';
 const EFFECTS_KEY = 'siteEffects';
 
-export type SiteEffectKind = 'none' | 'snow' | 'autumn' | 'spring' | 'summer' | 'newyear';
-export type ActiveSiteEffectKind = Exclude<SiteEffectKind, 'none'>;
-export type SiteEffectIntensity = 'low' | 'medium' | 'high';
+export type ActiveSiteEffectKind =
+  // Seasons & nature
+  | 'snow'
+  | 'autumn'
+  | 'spring'
+  | 'summer'
+  | 'rain'
+  | 'storm'
+  | 'fog'
+  | 'sakura'
+  | 'fireflies'
+  | 'indian_summer'
+  | 'frost'
+  // Norilsk & North
+  | 'aurora'
+  | 'blizzard'
+  | 'polar_night'
+  // Holidays & events
+  | 'newyear'
+  | 'confetti'
+  | 'fireworks'
+  | 'victory_day'
+  | 'norilsk_day'
+  | 'halloween'
+  // NEXUS & cyberpunk
+  | 'matrix'
+  | 'cyber_scan'
+  | 'glitch_pulse'
+  // Interactive
+  | 'cursor_trail'
+  | 'click_burst';
 
-const ACTIVE_EFFECTS: ActiveSiteEffectKind[] = ['snow', 'autumn', 'spring', 'summer', 'newyear'];
+export type SiteEffectKind = 'none' | ActiveSiteEffectKind;
+export type SiteEffectIntensity = 'low' | 'medium' | 'high';
+export type CursorTrailStyle = 'neon' | 'gold' | 'snow';
+export type ClickBurstStyle = 'neon' | 'confetti' | 'hearts';
+
+const ACTIVE_EFFECTS: ActiveSiteEffectKind[] = [
+  'snow', 'autumn', 'spring', 'summer', 'rain', 'storm', 'fog', 'sakura', 'fireflies', 'indian_summer', 'frost',
+  'aurora', 'blizzard', 'polar_night',
+  'newyear', 'confetti', 'fireworks', 'victory_day', 'norilsk_day', 'halloween',
+  'matrix', 'cyber_scan', 'glitch_pulse',
+  'cursor_trail', 'click_burst',
+];
 const VALID_EFFECTS: SiteEffectKind[] = ['none', ...ACTIVE_EFFECTS];
 const VALID_INTENSITIES: SiteEffectIntensity[] = ['low', 'medium', 'high'];
+const VALID_TRAIL_STYLES: CursorTrailStyle[] = ['neon', 'gold', 'snow'];
+const VALID_BURST_STYLES: ClickBurstStyle[] = ['neon', 'confetti', 'hearts'];
 
 export interface SiteEffectsConfig {
   /** Primary active effect (legacy compatibility: effects[0] || 'none') */
@@ -32,6 +73,8 @@ export interface SiteEffectsConfig {
   showOnPublic: boolean;
   sunCorner: 'right' | 'left';
   sunMotes: boolean;
+  cursorTrailStyle: CursorTrailStyle;
+  clickBurstStyle: ClickBurstStyle;
   newYear: {
     tree: boolean;
     gifts: boolean;
@@ -50,6 +93,8 @@ const DEFAULT_EFFECTS_CONFIG: SiteEffectsConfig = {
   showOnPublic: true,
   sunCorner: 'right',
   sunMotes: true,
+  cursorTrailStyle: 'neon',
+  clickBurstStyle: 'neon',
   newYear: {
     tree: true,
     gifts: true,
@@ -80,6 +125,8 @@ function normalizeEffectsConfig(raw: any): SiteEffectsConfig {
   const effects = normalizeActiveEffects(src);
   const effect: SiteEffectKind = effects[0] ?? 'none';
   const intensity: SiteEffectIntensity = VALID_INTENSITIES.includes(src.intensity) ? src.intensity : 'medium';
+  const cursorTrailStyle: CursorTrailStyle = VALID_TRAIL_STYLES.includes(src.cursorTrailStyle) ? src.cursorTrailStyle : 'neon';
+  const clickBurstStyle: ClickBurstStyle = VALID_BURST_STYLES.includes(src.clickBurstStyle) ? src.clickBurstStyle : 'neon';
   const nySrc = src.newYear && typeof src.newYear === 'object' ? src.newYear : {};
   return {
     effect,
@@ -88,6 +135,8 @@ function normalizeEffectsConfig(raw: any): SiteEffectsConfig {
     showOnPublic: src.showOnPublic !== false,
     sunCorner: src.sunCorner === 'left' ? 'left' : 'right',
     sunMotes: src.sunMotes !== false,
+    cursorTrailStyle,
+    clickBurstStyle,
     newYear: {
       tree: nySrc.tree !== false,
       gifts: nySrc.gifts !== false,

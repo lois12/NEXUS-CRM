@@ -2836,6 +2836,254 @@ html.low-fx .site-ny-tree {
   }
 }
 
+/* ── Новые атмосферные и HUD-эффекты сайта ── */
+
+/* Гроза и молнии (мягкая редкая вспышка без резкого мигания) */
+.site-storm-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 22% 8%, rgba(196, 181, 253, 0.34) 0%, rgba(147, 197, 253, 0.12) 35%, transparent 68%);
+  animation: site-storm-bolt 11s ease-in-out infinite;
+}
+.site-storm-flash.intensity-low { animation-duration: 16s; }
+.site-storm-flash.intensity-high { animation-duration: 7.5s; }
+.site-effects-layer.is-light .site-storm-flash {
+  background: radial-gradient(ellipse at 22% 8%, rgba(129, 140, 248, 0.22) 0%, rgba(147, 197, 253, 0.08) 35%, transparent 68%);
+}
+@keyframes site-storm-bolt {
+  0%, 84%, 100% { opacity: 0; }
+  86% { opacity: 0.85; }
+  88% { opacity: 0.25; }
+  90% { opacity: 0.72; }
+  94% { opacity: 0; }
+}
+html.low-fx .site-storm-flash { animation: none; opacity: 0; }
+
+/* Туман / северная дымка */
+.site-fog-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.site-fog-cloud {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(226, 232, 240, 0.22) 0%, rgba(203, 213, 225, 0.09) 45%, transparent 72%);
+  filter: blur(28px);
+  animation: site-fog-drift 28s ease-in-out infinite alternate;
+}
+.site-fog-cloud.fog-1 { left: -8%; bottom: -12%; width: 58vw; height: 42vh; }
+.site-fog-cloud.fog-2 { right: -10%; bottom: -8%; width: 52vw; height: 38vh; animation-duration: 34s; animation-delay: -10s; }
+.site-fog-cloud.fog-3 { left: 22%; top: -14%; width: 50vw; height: 34vh; opacity: 0.7; animation-duration: 40s; animation-delay: -18s; }
+.site-fog-wrap.intensity-low { opacity: 0.6; }
+.site-fog-wrap.intensity-high { opacity: 1.15; }
+.site-effects-layer.is-light .site-fog-cloud {
+  background: radial-gradient(circle, rgba(148, 163, 184, 0.2) 0%, rgba(148, 163, 184, 0.08) 45%, transparent 72%);
+}
+@keyframes site-fog-drift {
+  0% { transform: translate3d(-4%, 0, 0) scale(1); }
+  100% { transform: translate3d(6%, -4%, 0) scale(1.1); }
+}
+.site-fog-wrap.is-reduced .site-fog-cloud,
+html.low-fx .site-fog-cloud { animation: none; filter: blur(14px); }
+
+/* Изморозь / иней по углам */
+.site-frost-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(186, 230, 253, 0.22) 0%, transparent 28%),
+    radial-gradient(circle at 100% 0%, rgba(186, 230, 253, 0.2) 0%, transparent 28%),
+    radial-gradient(circle at 0% 100%, rgba(186, 230, 253, 0.22) 0%, transparent 30%),
+    radial-gradient(circle at 100% 100%, rgba(186, 230, 253, 0.2) 0%, transparent 30%);
+  box-shadow: inset 0 0 60px rgba(186, 230, 253, 0.1);
+}
+.site-frost-frame.intensity-low { opacity: 0.58; }
+.site-frost-frame.intensity-high { opacity: 1.15; }
+.site-effects-layer.is-light .site-frost-frame {
+  background:
+    radial-gradient(circle at 0% 0%, rgba(125, 190, 235, 0.22) 0%, transparent 26%),
+    radial-gradient(circle at 100% 0%, rgba(125, 190, 235, 0.2) 0%, transparent 26%),
+    radial-gradient(circle at 0% 100%, rgba(125, 190, 235, 0.2) 0%, transparent 28%),
+    radial-gradient(circle at 100% 100%, rgba(125, 190, 235, 0.2) 0%, transparent 28%);
+  box-shadow: inset 0 0 44px rgba(125, 190, 235, 0.08);
+}
+
+/* Северное сияние (Аврора) */
+.site-aurora-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38vh;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.88;
+}
+.site-aurora-wrap.intensity-low { opacity: 0.55; }
+.site-aurora-wrap.intensity-high { opacity: 1; }
+.site-aurora-band {
+  position: absolute;
+  left: -15%;
+  width: 130%;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  animation: site-aurora-wave 14s ease-in-out infinite alternate;
+}
+.site-aurora-band.band-1 {
+  top: -40px;
+  height: 190px;
+  background: radial-gradient(ellipse at 30% 30%, rgba(16, 185, 129, 0.34) 0%, rgba(52, 211, 153, 0.14) 45%, transparent 72%);
+}
+.site-aurora-band.band-2 {
+  top: -30px;
+  height: 175px;
+  background: radial-gradient(ellipse at 70% 25%, rgba(6, 182, 212, 0.28) 0%, rgba(139, 92, 246, 0.22) 50%, transparent 74%);
+  animation-duration: 18s;
+  animation-delay: -6s;
+}
+.site-aurora-band.band-3 {
+  top: -20px;
+  height: 145px;
+  background: radial-gradient(ellipse at 50% 20%, rgba(52, 211, 153, 0.22) 0%, rgba(167, 139, 250, 0.16) 48%, transparent 72%);
+  animation-duration: 16s;
+  animation-delay: -11s;
+}
+.site-effects-layer.is-light .site-aurora-band {
+  mix-blend-mode: multiply;
+  opacity: 0.28;
+}
+@keyframes site-aurora-wave {
+  0% { transform: translateX(-4%) scaleY(0.95); }
+  50% { transform: translateX(4%) scaleY(1.14); }
+  100% { transform: translateX(-2%) scaleY(0.98); }
+}
+.site-aurora-wrap.is-reduced .site-aurora-band,
+html.low-fx .site-aurora-band { animation: none; }
+
+/* Полярная ночь — сумерки и мерцающие звёзды */
+.site-polar-night {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(49, 46, 129, 0.34) 0%, rgba(30, 27, 75, 0.14) 45%, transparent 72%),
+    radial-gradient(ellipse at 50% 50%, transparent 54%, rgba(15, 23, 64, 0.34) 100%);
+}
+.site-polar-night.intensity-low { opacity: 0.6; }
+.site-polar-night.intensity-high { opacity: 1.15; }
+.site-polar-star {
+  position: absolute;
+  border-radius: 50%;
+  background: #e0e7ff;
+  box-shadow: 0 0 6px rgba(199, 210, 254, 0.85);
+  animation: site-star-twinkle 3.8s ease-in-out infinite;
+}
+.site-effects-layer.is-light .site-polar-night {
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(99, 102, 241, 0.14) 0%, transparent 58%),
+    radial-gradient(ellipse at 50% 50%, transparent 65%, rgba(79, 70, 229, 0.08) 100%);
+}
+.site-effects-layer.is-light .site-polar-star {
+  background: #6366f1;
+  box-shadow: none;
+  opacity: 0.45;
+}
+@keyframes site-star-twinkle {
+  0%, 100% { opacity: 0.22; transform: scale(0.85); }
+  50% { opacity: 0.95; transform: scale(1.2); }
+}
+html.low-fx .site-polar-star { animation: none; opacity: 0.6; }
+
+/* День города Норильска — тёплое северное сияние сверху */
+.site-norilsk-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 240px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 25% 0%, rgba(56, 189, 248, 0.2) 0%, transparent 55%),
+    radial-gradient(ellipse at 75% 0%, rgba(251, 191, 36, 0.2) 0%, transparent 55%);
+}
+.site-norilsk-glow.intensity-low { opacity: 0.6; }
+.site-norilsk-glow.intensity-high { opacity: 1.15; }
+.site-effects-layer.is-light .site-norilsk-glow { opacity: 0.55; }
+
+/* Сканирующая линия (HUD) */
+.site-cyber-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.site-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, var(--color-primary) 30%, var(--color-accent) 70%, transparent 100%);
+  box-shadow: 0 0 14px var(--color-glow), 0 0 28px var(--color-glow);
+  opacity: 0;
+  animation: site-scan-sweep 7.5s linear infinite;
+}
+.site-scan-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 42px color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+.site-cyber-scan.intensity-low .site-scan-line { animation-duration: 12s; }
+.site-cyber-scan.intensity-high .site-scan-line { animation-duration: 4.8s; }
+@keyframes site-scan-sweep {
+  0% { transform: translateY(-4px); opacity: 0; }
+  6% { opacity: 0.85; }
+  92% { opacity: 0.85; }
+  100% { transform: translateY(100vh); opacity: 0; }
+}
+.site-cyber-scan.is-reduced .site-scan-line,
+html.low-fx .site-scan-line { display: none; }
+
+/* Пульс ядра NEXUS */
+.site-glitch-pulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 3px 22px -6px var(--color-primary),
+    inset 0 0 36px color-mix(in srgb, var(--color-primary) 14%, transparent);
+  animation: site-core-pulse 4.2s ease-in-out infinite;
+}
+.site-glitch-pulse.intensity-low { opacity: 0.55; }
+.site-glitch-pulse.intensity-high { animation-duration: 2.8s; }
+@keyframes site-core-pulse {
+  0%, 100% { opacity: 0.28; }
+  45% { opacity: 0.85; }
+  52% { opacity: 0.45; }
+  58% { opacity: 0.92; }
+}
+.site-glitch-pulse.is-reduced,
+html.low-fx .site-glitch-pulse { animation: none; opacity: 0.35; }
+
+@media (prefers-reduced-motion: reduce) {
+  .site-aurora-band,
+  .site-fog-cloud,
+  .site-polar-star,
+  .site-scan-line,
+  .site-glitch-pulse {
+    animation: none !important;
+  }
+}
+
 /* iOS Safari: нативные date/time игнорируют width/min-width и вылезают за блок.
    appearance:none делает контрол «обычным» по размеру, пикер по тапу сохраняется. */
 input[type="date"],

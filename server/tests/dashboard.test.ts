@@ -113,7 +113,7 @@ describe('Dashboard API', () => {
       expect(badMulti.status).toBe(400);
     });
 
-    it('should persist multiple simultaneous effects for super_admin', async () => {
+    it('should persist multiple simultaneous effects including new ones for super_admin', async () => {
       const superId = uuidv4();
       const token = superToken(superId, 'fxsuper2');
 
@@ -121,21 +121,25 @@ describe('Dashboard API', () => {
         .post('/api/dashboard/effects')
         .set('Authorization', `Bearer ${token}`)
         .send({
-          effects: ['snow', 'summer', 'newyear'],
+          effects: ['snow', 'aurora', 'cyber_scan', 'cursor_trail', 'click_burst'],
           intensity: 'high',
           showOnPublic: true,
+          cursorTrailStyle: 'gold',
+          clickBurstStyle: 'hearts',
           newYear: { tree: true, gifts: true, bells: false, stars: true, balls: true, snow: true },
         });
       expect(save.status).toBe(200);
       expect(save.body.success).toBe(true);
-      expect(save.body.data.effects).toEqual(['snow', 'summer', 'newyear']);
+      expect(save.body.data.effects).toEqual(['snow', 'aurora', 'cyber_scan', 'cursor_trail', 'click_burst']);
       expect(save.body.data.effect).toBe('snow');
+      expect(save.body.data.cursorTrailStyle).toBe('gold');
+      expect(save.body.data.clickBurstStyle).toBe('hearts');
       expect(save.body.data.intensity).toBe('high');
       expect(save.body.data.newYear.bells).toBe(false);
 
       const read = await request(app).get('/api/dashboard/effects');
       expect(read.status).toBe(200);
-      expect(read.body.data.effects).toEqual(['snow', 'summer', 'newyear']);
+      expect(read.body.data.effects).toEqual(['snow', 'aurora', 'cyber_scan', 'cursor_trail', 'click_burst']);
       expect(read.body.data.newYear.bells).toBe(false);
     });
 
