@@ -99,7 +99,7 @@ export default function NotificationBell() {
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setShowDropdown(!showDropdown)}
-        className="relative p-2 md:p-2.5 rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 transition-colors"
+        className="relative p-1.5 sm:p-2 md:p-2.5 rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 transition-colors"
         aria-label={`Уведомления${unreadCount > 0 ? `: ${unreadCount} непрочитанных` : ''}`}
       >
         <Bell className="w-5 h-5" />
@@ -118,7 +118,7 @@ export default function NotificationBell() {
             initial={{ opacity: 0, y: -10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
-            className="fixed md:absolute left-2 right-2 md:left-auto md:right-0 top-14 md:top-12 w-auto md:w-80 glass-frost rounded-2xl shadow-2xl overflow-hidden"
+            className="fixed md:absolute left-3 right-3 md:left-auto md:right-0 top-[4.25rem] md:top-12 w-auto md:w-80 glass-frost rounded-2xl shadow-2xl overflow-hidden"
             style={{ border: '1px solid rgba(255,255,255,0.1)', zIndex: 9999 }}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">

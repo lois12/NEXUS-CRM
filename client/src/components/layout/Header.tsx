@@ -116,23 +116,38 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
   return (
     <>
     <header
-      className="h-14 md:h-16 nx-surface flex items-center justify-between px-3 md:px-6 sticky top-0 z-40"
+      className="h-14 md:h-16 nx-surface flex items-center justify-between gap-1.5 px-2.5 sm:px-4 md:px-6 sticky top-0 z-40"
       style={{ boxShadow: 'var(--depth-ambient), var(--depth-rim-top)' }}
     >
-      {/* Left: hamburger + search */}
-      <div className="flex items-center gap-2 flex-1">
+      {/* Left: hamburger + mobile NEXUS brand + search */}
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
         <button
           onClick={onToggleSidebar}
-          className="nx-press p-2 rounded-xl hover:bg-white/5 md:hidden"
+          className="nx-press p-2 rounded-xl hover:bg-white/5 md:hidden flex-shrink-0"
           aria-label="Открыть меню"
         >
           <Menu className="w-5 h-5 text-gray-400" />
         </button>
 
-        {/* Mobile search button */}
+        {/* Mobile brand wordmark */}
+        <Link
+          to="/"
+          onMouseEnter={() => preloadRoute('/')}
+          className="nx-press md:hidden inline-flex items-center select-none mr-1 min-w-0"
+          aria-label="NEXUS — на главную"
+        >
+          <span
+            className="text-[18px] font-bold font-mono leading-none tracking-[0.12em] neon-text truncate"
+            style={{ color: 'var(--color-primary)' }}
+          >
+            NEXUS
+          </span>
+        </Link>
+
+        {/* Mobile search button (right cluster on narrow screens, left on sm) */}
         <button
           onClick={() => setShowMobileSearch(true)}
-          className="nx-press p-2 rounded-xl hover:bg-white/5 sm:hidden"
+          className="nx-press hidden sm:flex p-2 rounded-xl hover:bg-white/5"
           aria-label="Поиск"
         >
           <Search className="w-5 h-5 text-gray-400" />
@@ -190,12 +205,21 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
       </div>
 
       {/* Right actions */}
-      <div className="flex items-center gap-1 md:gap-2">
+      <div className="flex items-center gap-0.5 sm:gap-1.5 md:gap-2 flex-shrink-0">
+        {/* Mobile search icon inside right cluster on < sm */}
+        <button
+          onClick={() => setShowMobileSearch(true)}
+          className="nx-press p-1.5 sm:hidden rounded-xl hover:bg-white/5"
+          aria-label="Поиск"
+        >
+          <Search className="w-5 h-5 text-gray-400" />
+        </button>
+
         {/* Theme Switcher */}
         <div className="relative" ref={dropdownRef}>
           <button
             onClick={() => setShowThemes(!showThemes)}
-            className="nx-press relative p-2 md:p-2.5 rounded-xl hover:bg-white/5 group"
+            className="nx-press relative p-1.5 sm:p-2 md:p-2.5 rounded-xl hover:bg-white/5 group"
             aria-label="Сменить тему"
             title="Сменить тему"
           >
@@ -211,7 +235,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
               initial={{ opacity: 0, y: -10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              className="absolute right-0 top-12 w-56 md:w-64 nx-surface rounded-2xl p-3 shadow-2xl"
+              className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-12 w-auto sm:w-56 md:w-64 nx-surface rounded-2xl p-3 shadow-2xl"
               style={{ border: '1px solid rgba(255,255,255,0.1)', zIndex: 9999 }}
             >
               <div className="text-xs font-mono mb-2 px-2" style={{ color: 'var(--color-primary)' }}>
@@ -263,10 +287,10 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
           to="/profile"
           onMouseEnter={() => preloadRoute('/profile')}
           onFocus={() => preloadRoute('/profile')}
-          className="nx-press flex items-center gap-2 md:gap-3 p-1.5 md:p-2 rounded-xl hover:bg-white/5"
+          className="nx-press flex items-center gap-2 md:gap-3 p-1 sm:p-1.5 md:p-2 rounded-xl hover:bg-white/5 flex-shrink-0"
         >
           <div className="relative">
-            <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center overflow-hidden"
+            <div className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center overflow-hidden"
               style={{ border: '2px solid var(--color-primary)', boxShadow: '0 0 12px var(--color-glow)' }}>
               {user?.avatar ? (
                 <img loading="lazy" src={user.avatar} alt={user.fullName} className="w-full h-full object-cover" />

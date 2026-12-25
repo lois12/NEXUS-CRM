@@ -48,7 +48,7 @@ export default function FeedbackButton() {
       <button
         onClick={() => setOpen(true)}
         title="Сообщить админу"
-        className="p-2 rounded-lg hover:bg-white/10 text-gray-400 hover:text-gray-200 transition-colors"
+        className="p-1.5 sm:p-2 rounded-lg hover:bg-white/10 text-gray-400 hover:text-gray-200 transition-colors"
       >
         <MessageSquare className="w-4 h-4" />
       </button>

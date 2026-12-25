@@ -93,22 +93,22 @@ export default function Breadcrumbs() {
   }
 
   return (
-    <nav className="flex items-center gap-1.5 mb-4 font-mono text-xs">
+    <nav className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mb-4 font-mono text-xs min-w-0">
       {crumbs.map((crumb, i) => {
         const isLast = i === crumbs.length - 1;
         return (
-          <div key={crumb.path + i} className="flex items-center gap-1.5">
+          <div key={crumb.path + i} className="flex items-center gap-1.5 min-w-0">
             {i > 0 && (
-              <ChevronRight className="w-3 h-3" style={{ color: 'var(--color-text-tertiary)', opacity: 0.5 }} />
+              <ChevronRight className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--color-text-tertiary)', opacity: 0.5 }} />
             )}
             {isLast ? (
-              <span key={crumb.path} className="nx-eyebrow nx-crumb-in">{crumb.label}</span>
+              <span key={crumb.path} className="nx-eyebrow nx-crumb-in truncate max-w-[200px] sm:max-w-none">{crumb.label}</span>
             ) : (
               <Link
                 to={crumb.path}
                 onMouseEnter={() => preloadRoute(crumb.path)}
                 onFocus={() => preloadRoute(crumb.path)}
-                className="hover:opacity-100 transition-opacity"
+                className="hover:opacity-100 transition-opacity truncate max-w-[120px] sm:max-w-none"
                 style={{ color: 'var(--color-text-tertiary)', opacity: 0.6 }}
               >
                 {crumb.home ? <Home className="w-3 h-3" /> : crumb.label}

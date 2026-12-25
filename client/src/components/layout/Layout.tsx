@@ -38,9 +38,8 @@ export default function Layout() {
       <PresenceToasts />
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 nx-stage">
-        <div className="flex-shrink-0" style={{ height: 'env(safe-area-inset-top, 0px)' }} />
         <Header onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-        <main ref={mainRef} className="flex-1 overflow-y-auto px-3 md:px-6 relative">
+        <main ref={mainRef} className="flex-1 overflow-y-auto overscroll-contain px-3 md:px-6 relative">
         {routeLoading && (
           <div className="nx-route-track" aria-hidden="true">
             <div className="nx-route-bar" />

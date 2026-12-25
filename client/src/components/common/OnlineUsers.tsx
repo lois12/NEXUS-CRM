@@ -44,7 +44,7 @@ export default function OnlineUsers() {
     <div className="relative">
       <button
         onClick={() => setShowList(!showList)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all hover:bg-white/5"
+        className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg transition-all hover:bg-white/5"
         style={{ border: '1px solid rgba(255,255,255,0.06)' }}
       >
         <div className="relative">
@@ -66,7 +66,7 @@ export default function OnlineUsers() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute right-0 top-full mt-2 w-56 rounded-xl overflow-hidden z-50"
+            className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-full sm:mt-2 w-auto sm:w-56 rounded-xl overflow-hidden z-50"
             style={{ background: 'linear-gradient(135deg, rgba(20,20,35,0.98), rgba(10,10,20,0.99))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 12px 32px rgba(0,0,0,0.5)' }}
           >
             <div className="px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { preloadRoute } from '../../utils/routePreload';
 import {
@@ -177,9 +177,13 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { logout, hasRole } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('nexus_sidebar_collapsed') === 'true');
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('nexus_sidebar_collapsed') === 'true'; } catch { return false; }
+  });
   const [activeGroup, setActiveGroup] = useState<string | null>(() => {
-    // Find multi-child group containing current path
     const found = navGroups.find(g => {
       const accessible = g.children.filter(c => hasRole(c.roles));
       return accessible.length > 1 && g.children.some(c => c.to === '/' ? location.pathname === '/' : location.pathname.startsWith(c.to));
@@ -187,17 +191,46 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
     return found ? found.id : null;
   });
 
-  // Lock background scroll while the mobile drawer is open
+  // Track desktop vs mobile viewport so desktop collapse never breaks mobile drawer
   useEffect(() => {
-    if (window.innerWidth >= 768) return;
-    document.body.style.overflow = isOpen ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
-  }, [isOpen]);
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const isCollapsed = isDesktop && collapsed;
+
+  // Lock background scroll while the mobile drawer is open + close on Escape
+  useEffect(() => {
+    if (isDesktop || !isOpen) return;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveGroup(null);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isDesktop, isOpen, onClose]);
+
+  // Close mobile drawer whenever route changes
+  useEffect(() => {
+    if (!isDesktop && isOpen) {
+      setActiveGroup(null);
+      onClose();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
       const next = !prev;
-      localStorage.setItem('nexus_sidebar_collapsed', String(next));
+      try { localStorage.setItem('nexus_sidebar_collapsed', String(next)); } catch { /* ignore */ }
       if (next) setActiveGroup(null);
       return next;
     });
@@ -224,7 +257,6 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       closeMenu();
       return;
     }
-    // Заранее подгружаем чанки всех доступных страниц этой группы при раскрытии
     for (const c of accessible) preloadRoute(c.to);
     setActiveGroup(group.id);
   };
@@ -239,14 +271,20 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
     <>
       {/* Mobile overlay */}
       {isOpen && (
-        <div className="fixed inset-0 bg-black/60 z-40 md:hidden" onClick={closeMenu} />
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-40 md:hidden nx-menu-swap"
+          onClick={closeMenu}
+          aria-hidden="true"
+        />
       )}
 
       {/* Sidebar */}
-      <aside className={`
+      <aside
+        className={`
           fixed md:static inset-y-0 left-0 z-50
-          ${collapsed ? 'w-[68px]' : 'w-64'} nx-surface flex flex-col
-          transform transition-all duration-300 ease-in-out
+          w-64 ${isCollapsed ? 'md:w-[68px]' : 'md:w-64'} nx-surface flex flex-col
+          transform transition-[transform,width] duration-250 ease-out
+          pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]
           ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
         `}
         style={{
@@ -254,37 +292,82 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           borderRight: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
         }}
       >
-        {/* Logo */}
-        <div className={`${collapsed ? 'p-2 flex-col justify-center gap-2' : 'p-4 md:p-6 justify-between'} border-b border-white/5 flex items-center`}>
-          {!collapsed && (
-            <div className="nx-bezel">
-              <div className="nx-core px-4 py-2">
-                <h1 className="text-xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>NEXUS</h1>
-                <p className="text-xs text-gray-500 font-mono">CRM // v2.12</p>
+        {/* Logo — big NEXUS without frame or version */}
+        <div
+          className={`${
+            isCollapsed
+              ? 'px-2 py-4 flex-col justify-center gap-3'
+              : 'px-4 py-4 md:px-5 md:py-5 justify-between'
+          } border-b border-white/5 flex items-center flex-shrink-0`}
+        >
+          {!isCollapsed ? (
+            <>
+              <Link
+                to="/"
+                onClick={closeMenu}
+                onMouseEnter={() => preloadRoute('/')}
+                onFocus={() => preloadRoute('/')}
+                className="nx-press inline-flex items-center select-none min-w-0"
+                aria-label="NEXUS — на главную"
+              >
+                <span
+                  className="text-[28px] md:text-[32px] font-bold font-mono leading-none tracking-[0.16em] neon-text truncate"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  NEXUS
+                </span>
+              </Link>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <button
+                  onClick={toggleCollapsed}
+                  className="nx-press p-2 rounded-xl hover:bg-white/5 hidden md:flex"
+                  aria-label="Свернуть боковое меню"
+                  title="Свернуть"
+                >
+                  <PanelLeftClose className="w-4 h-4 text-gray-400" />
+                </button>
+                <button
+                  onClick={closeMenu}
+                  className="nx-press p-2.5 -mr-1 rounded-xl hover:bg-white/5 md:hidden"
+                  aria-label="Закрыть меню"
+                >
+                  <X className="w-5 h-5 text-gray-400" />
+                </button>
               </div>
-            </div>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/"
+                onMouseEnter={() => preloadRoute('/')}
+                onFocus={() => preloadRoute('/')}
+                className="nx-press inline-flex items-center justify-center select-none"
+                aria-label="NEXUS — на главную"
+                title="NEXUS — на главную"
+              >
+                <span
+                  className="text-[26px] font-bold font-mono leading-none neon-text"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  N
+                </span>
+              </Link>
+              <button
+                onClick={toggleCollapsed}
+                className="nx-press p-2 rounded-xl hover:bg-white/5 hidden md:flex"
+                aria-label="Развернуть боковое меню"
+                title="Развернуть"
+              >
+                <PanelLeftOpen className="w-4 h-4 text-gray-400" />
+              </button>
+            </>
           )}
-          {collapsed && (
-            <div className="nx-bezel">
-              <div className="nx-core w-9 h-9 flex items-center justify-center">
-                <span className="text-lg font-bold font-mono" style={{ color: 'var(--color-primary)' }}>N</span>
-              </div>
-            </div>
-          )}
-          <div className="flex items-center gap-1">
-            <button onClick={toggleCollapsed} className="nx-press p-2 rounded-xl hover:bg-white/5 hidden md:flex" aria-label={collapsed ? 'Развернуть боковое меню' : 'Свернуть боковое меню'} title={collapsed ? 'Развернуть' : 'Свернуть'}>
-              {collapsed ? <PanelLeftOpen className="w-4 h-4 text-gray-400" /> : <PanelLeftClose className="w-4 h-4 text-gray-400" />}
-            </button>
-            <button onClick={closeMenu} className="nx-press p-2 rounded-xl hover:bg-white/5 md:hidden" aria-label="Закрыть меню">
-              <X className="w-5 h-5 text-gray-400" />
-            </button>
-          </div>
         </div>
 
         {/* Navigation */}
-        <nav className={`flex-1 ${collapsed ? 'p-2' : 'p-3 md:p-4'} overflow-y-auto`}>
-          {collapsed ? (
-            // COLLAPSED MENU — icons only
+        <nav className={`flex-1 ${isCollapsed ? 'p-2' : 'p-3 md:p-4'} overflow-y-auto overscroll-contain`}>
+          {isCollapsed ? (
+            // COLLAPSED MENU — icons only (desktop)
             <div className="space-y-1">
               {filteredGroups.map(group => {
                 const accessible = group.children.filter(c => hasRole(c.roles));
@@ -295,7 +378,6 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                 if (isSingle) {
                   return (
                     <NavLink key={group.id} to={target.to} end={target.to === '/'}
-                      onClick={closeMenu}
                       onMouseEnter={() => preloadRoute(target.to)}
                       onFocus={() => preloadRoute(target.to)}
                       className="nx-press flex items-center justify-center w-full h-10 rounded-xl"
@@ -307,12 +389,11 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   );
                 }
 
-                // Multi-child: expand sidebar and show sub-menu
                 return (
                   <button key={group.id}
                     onMouseEnter={() => preloadGroupChildren(group)}
                     onFocus={() => preloadGroupChildren(group)}
-                    onClick={() => { preloadGroupChildren(group); setCollapsed(false); localStorage.setItem('nexus_sidebar_collapsed', 'false'); setActiveGroup(group.id); }}
+                    onClick={() => { preloadGroupChildren(group); setCollapsed(false); try { localStorage.setItem('nexus_sidebar_collapsed', 'false'); } catch {} setActiveGroup(group.id); }}
                     className="nx-press flex items-center justify-center w-full h-10 rounded-xl"
                     style={isGroupActive ? { background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)', ...activeLift } : { color: 'var(--color-text-secondary)' }}
                     aria-label={group.label}
@@ -322,85 +403,85 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                 );
               })}
             </div>
-          ) : (
-          !activeGroup ? (
-              // MAIN MENU
-              <div key="main" className="space-y-1 nx-menu-swap">
-                {filteredGroups.map(group => {
-                  const isSingle = group.children.filter(c => hasRole(c.roles)).length === 1;
-                  const isGroupActive = group.children.some(c => c.to === '/' ? location.pathname === '/' : location.pathname.startsWith(c.to));
+          ) : !activeGroup ? (
+            // MAIN MENU
+            <div key="main" className="space-y-1 nx-menu-swap">
+              {filteredGroups.map(group => {
+                const isSingle = group.children.filter(c => hasRole(c.roles)).length === 1;
+                const isGroupActive = group.children.some(c => c.to === '/' ? location.pathname === '/' : location.pathname.startsWith(c.to));
 
-                  if (isSingle) {
-                    const child = group.children.filter(c => hasRole(c.roles))[0];
-                    return (
-                      <NavLink key={group.id} to={child.to} end={child.to === '/'}
-                        onClick={closeMenu}
-                        onMouseEnter={() => preloadRoute(child.to)}
-                        onFocus={() => preloadRoute(child.to)}
-                        className={({ isActive }) =>
-                          `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
-                            isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
-                          }`
-                        }
-                        style={({ isActive }) => isActive ? activeLift : {}}>
-                        <group.icon className="w-5 h-5 flex-shrink-0" />
-                        <span className={`text-sm flex-1 ${true ? 'font-medium' : ''}`}>{group.label}</span>
-                      </NavLink>
-                    );
-                  }
-
+                if (isSingle) {
+                  const child = group.children.filter(c => hasRole(c.roles))[0];
                   return (
-                    <button key={group.id}
-                      onMouseEnter={() => preloadGroupChildren(group)}
-                      onFocus={() => preloadGroupChildren(group)}
-                      onClick={() => handleGroupClick(group)}
-                      className={`group nx-press nx-nav-item w-full flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
-                        isGroupActive ? 'text-gray-200 bg-white/5' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
-                      }`}>
+                    <NavLink key={group.id} to={child.to} end={child.to === '/'}
+                      onClick={closeMenu}
+                      onMouseEnter={() => preloadRoute(child.to)}
+                      onFocus={() => preloadRoute(child.to)}
+                      className={({ isActive }) =>
+                        `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 min-h-[44px] rounded-xl ${
+                          isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
+                        }`
+                      }
+                      style={({ isActive }) => isActive ? activeLift : {}}>
                       <group.icon className="w-5 h-5 flex-shrink-0" />
-                      <span className="text-sm font-medium flex-1 text-left">{group.label}</span>
-                      <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-                    </button>
+                      <span className="text-sm flex-1 font-medium">{group.label}</span>
+                    </NavLink>
                   );
-                })}
+                }
+
+                return (
+                  <button key={group.id}
+                    onMouseEnter={() => preloadGroupChildren(group)}
+                    onFocus={() => preloadGroupChildren(group)}
+                    onClick={() => handleGroupClick(group)}
+                    className={`group nx-press nx-nav-item w-full flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 min-h-[44px] rounded-xl ${
+                      isGroupActive ? 'text-gray-200 bg-white/5' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
+                    }`}>
+                    <group.icon className="w-5 h-5 flex-shrink-0" />
+                    <span className="text-sm font-medium flex-1 text-left">{group.label}</span>
+                    <ChevronRight className="w-4 h-4 flex-shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            // SUB MENU
+            <div key={activeGroup} className="space-y-1 nx-menu-swap">
+              <button
+                onClick={() => setActiveGroup(null)}
+                className="nx-press nx-nav-item w-full flex items-center gap-2 px-3 py-2.5 md:px-4 min-h-[44px] rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 mb-1"
+              >
+                <ArrowLeft className="w-4 h-4 flex-shrink-0" />
+                <span className="text-sm font-mono">НАЗАД</span>
+              </button>
+              <div className="px-3 py-1.5 md:px-4 mb-1">
+                <span className="text-xs font-mono text-gray-500 uppercase">{currentGroup?.label}</span>
               </div>
-            ) : (
-              // SUB MENU
-              <div key={activeGroup} className="space-y-1 nx-menu-swap">
-                <button onClick={() => setActiveGroup(null)}
-                  className="nx-press nx-nav-item w-full flex items-center gap-2 px-3 py-2.5 md:px-4 rounded-xl text-gray-400 hover:text-gray-200 hover:bg-white/5 mb-2">
-                  <ArrowLeft className="w-4 h-4" />
-                  <span className="text-sm font-mono">НАЗАД</span>
-                </button>
-                <div className="px-3 py-2 md:px-4 mb-1">
-                  <span className="text-xs font-mono text-gray-500 uppercase">{currentGroup?.label}</span>
-                </div>
-                {filteredChildren.map((child) => (
-                  <NavLink key={child.to} to={child.to} end={child.to === '/'}
-                    onClick={closeMenu}
-                    onMouseEnter={() => preloadRoute(child.to)}
-                    onFocus={() => preloadRoute(child.to)}
-                    className={({ isActive }) =>
-                      `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 rounded-xl ${
-                        isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
-                      }`
-                    }
-                    style={({ isActive }) => isActive ? activeLift : {}}>
-                    <span className="text-sm font-medium">{child.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            )
+              {filteredChildren.map((child) => (
+                <NavLink key={child.to} to={child.to} end={child.to === '/'}
+                  onClick={closeMenu}
+                  onMouseEnter={() => preloadRoute(child.to)}
+                  onFocus={() => preloadRoute(child.to)}
+                  className={({ isActive }) =>
+                    `nx-press nx-nav-item flex items-center gap-3 px-3 py-2.5 md:px-4 md:py-3 min-h-[44px] rounded-xl ${
+                      isActive ? 'glass-accent nav-link-active' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
+                    }`
+                  }
+                  style={({ isActive }) => isActive ? activeLift : {}}>
+                  <span className="text-sm font-medium">{child.label}</span>
+                </NavLink>
+              ))}
+            </div>
           )}
         </nav>
 
         {/* User Info */}
-        <div className={`${collapsed ? 'p-2' : 'p-3 md:p-4'} border-t border-white/5`}>
+        <div className={`${isCollapsed ? 'p-2' : 'p-3 md:p-4'} border-t border-white/5 flex-shrink-0`}>
           <button onClick={logout}
-            className={`nx-press ${collapsed ? 'flex items-center justify-center w-full h-10' : 'w-full flex items-center gap-3 px-4 py-2.5'} rounded-xl text-gray-400 hover:bg-red-500/10 hover:text-red-400`}
+            className={`nx-press ${isCollapsed ? 'flex items-center justify-center w-full h-10' : 'w-full flex items-center gap-3 px-4 py-2.5 min-h-[44px]'} rounded-xl text-gray-400 hover:bg-red-500/10 hover:text-red-400`}
             title="Выйти">
-            <LogOut className="w-5 h-5" />
-            {!collapsed && <span className="text-sm font-mono">ВЫЙТИ</span>}
+            <LogOut className="w-5 h-5 flex-shrink-0" />
+            {!isCollapsed && <span className="text-sm font-mono">ВЫЙТИ</span>}
           </button>
         </div>
       </aside>
