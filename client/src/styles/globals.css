@@ -2220,6 +2220,278 @@ html.low-fx .nx-bezel {
   background: #f7f8fa;
 }
 
+/* ===== Контент-план (редакторская сетка) ===== */
+.cp-on-accent {
+  color: #ffffff !important;
+}
+.cp-subborder {
+  border-color: color-mix(in srgb, var(--color-border) 42%, transparent);
+}
+.theme-light .cp-subborder {
+  border-color: rgba(15, 118, 110, 0.14);
+}
+
+.cp-toolbar {
+  background: color-mix(in srgb, var(--color-card) 72%, transparent);
+  border-color: color-mix(in srgb, var(--color-border) 48%, transparent);
+}
+.theme-light .cp-toolbar {
+  background: #ffffff;
+  border-color: rgba(15, 118, 110, 0.14);
+}
+
+.cp-segmented {
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 45%, transparent);
+}
+.cp-segmented button {
+  color: var(--color-text-secondary);
+  border: 1px solid transparent;
+}
+.cp-segmented button:hover:not(.is-active) {
+  color: var(--color-text-primary);
+}
+.cp-segmented button.is-active {
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+}
+.theme-light .cp-segmented {
+  background: #eef2f5;
+  border-color: rgba(15, 118, 110, 0.14);
+}
+
+.cp-filter-pill {
+  color: var(--color-text-secondary);
+  border-color: color-mix(in srgb, var(--color-border) 45%, transparent);
+  background: transparent;
+}
+.cp-filter-pill:hover {
+  color: var(--color-text-primary);
+  border-color: color-mix(in srgb, var(--color-border) 80%, transparent);
+}
+.theme-light .cp-filter-pill {
+  border-color: rgba(15, 118, 110, 0.16);
+}
+
+.cp-field {
+  background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  color: var(--color-text-primary);
+  outline: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.cp-field:focus {
+  border-color: var(--color-primary);
+}
+.cp-field::placeholder {
+  color: var(--color-text-tertiary);
+}
+.theme-light .cp-field {
+  background: #ffffff !important;
+  border-color: rgba(15, 118, 110, 0.2) !important;
+  color: #1a2332 !important;
+}
+.theme-light .cp-field::placeholder {
+  color: #64748b;
+}
+
+.cp-modal-panel,
+.cp-status-menu {
+  background: linear-gradient(155deg, rgba(22, 22, 36, 0.98), rgba(12, 12, 22, 0.99));
+  border: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+.cp-status-menu {
+  animation: cp-pop-in 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+.theme-light .cp-modal-panel,
+.theme-light .cp-status-menu {
+  background: #ffffff !important;
+  border-color: rgba(15, 118, 110, 0.16) !important;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.14);
+}
+
+.cp-nav-btn {
+  border-color: color-mix(in srgb, var(--color-border) 48%, transparent);
+  background: transparent;
+}
+.cp-nav-btn:hover {
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 38%, transparent);
+}
+.theme-light .cp-nav-btn {
+  border-color: rgba(15, 118, 110, 0.18);
+  background: #ffffff;
+}
+
+.cp-blank-cell {
+  background: color-mix(in srgb, var(--color-text-primary) 1.5%, transparent);
+  border: 1px solid transparent;
+}
+.cp-day-cell {
+  background: color-mix(in srgb, var(--color-card) 45%, transparent);
+  border-color: color-mix(in srgb, var(--color-border) 35%, transparent);
+}
+.cp-day-cell.is-weekend {
+  background: color-mix(in srgb, var(--color-danger) 4%, color-mix(in srgb, var(--color-card) 35%, transparent));
+}
+.cp-day-cell:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+.cp-day-cell.is-selected {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, color-mix(in srgb, var(--color-card) 55%, transparent));
+}
+.cp-day-cell.is-today {
+  border-color: color-mix(in srgb, var(--color-primary) 65%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 8%, color-mix(in srgb, var(--color-card) 55%, transparent));
+}
+.cp-day-cell.is-drop-target {
+  border-color: var(--color-primary);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+.cp-day-num-today {
+  background: var(--color-primary);
+  color: #000000;
+}
+.cp-day-num-weekend {
+  color: var(--color-danger);
+}
+.cp-day-add {
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
+}
+.cp-day-add:hover {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+}
+
+.theme-light .cp-day-cell {
+  background: #ffffff;
+  border-color: rgba(15, 118, 110, 0.13);
+}
+.theme-light .cp-day-cell.is-weekend {
+  background: rgba(220, 38, 38, 0.035);
+}
+.theme-light .cp-day-cell.is-selected {
+  border-color: var(--color-primary);
+  background: rgba(15, 118, 110, 0.08);
+}
+.theme-light .cp-day-cell.is-today {
+  border-color: var(--color-primary);
+  background: rgba(15, 118, 110, 0.07);
+}
+.theme-light .cp-day-num-weekend {
+  color: #dc2626;
+}
+
+.cp-post-chip {
+  background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
+}
+.theme-light .cp-post-chip {
+  background: rgba(15, 118, 110, 0.07);
+}
+@media (hover: hover) and (pointer: fine) {
+  .cp-post-chip:hover {
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+    transform: translateY(-1px);
+  }
+  .theme-light .cp-post-chip:hover {
+    background: rgba(15, 118, 110, 0.13);
+  }
+}
+
+.cp-week-card {
+  background: color-mix(in srgb, var(--color-card) 65%, transparent);
+  border-color: color-mix(in srgb, var(--color-border) 42%, transparent);
+}
+.theme-light .cp-week-card {
+  background: #ffffff;
+  border-color: rgba(15, 118, 110, 0.14);
+}
+
+.cp-post-card {
+  background: color-mix(in srgb, var(--color-text-primary) 3.5%, transparent);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.theme-light .cp-post-card {
+  background: #f9fbfb;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cp-post-card:hover {
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  }
+  .theme-light .cp-post-card:hover {
+    background: #f1f6f5;
+  }
+}
+
+.cp-mini-btn,
+.cp-preset-btn,
+.cp-ghost-btn {
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 45%, transparent);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.cp-mini-btn:hover,
+.cp-preset-btn:hover,
+.cp-ghost-btn:hover {
+  color: var(--color-text-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+.theme-light .cp-mini-btn,
+.theme-light .cp-preset-btn,
+.theme-light .cp-ghost-btn {
+  background: #f1f5f8;
+  border-color: rgba(15, 118, 110, 0.15);
+  color: #334155;
+}
+.theme-light .cp-mini-btn:hover,
+.theme-light .cp-preset-btn:hover,
+.theme-light .cp-ghost-btn:hover {
+  background: rgba(15, 118, 110, 0.1);
+  color: #0f766e;
+}
+
+@keyframes cp-pop-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes cp-cal-slide-next {
+  from { opacity: 0.45; transform: translateX(8px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes cp-cal-slide-prev {
+  from { opacity: 0.45; transform: translateX(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+.cp-cal-slide-next { animation: cp-cal-slide-next 0.16s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.cp-cal-slide-prev { animation: cp-cal-slide-prev 0.16s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+html.low-fx .cp-cal-slide-next,
+html.low-fx .cp-cal-slide-prev,
+html.low-fx .cp-status-menu {
+  animation-duration: 0.08s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-cal-slide-next,
+  .cp-cal-slide-prev,
+  .cp-status-menu,
+  .cp-post-chip {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+  
+
 /* ===== SmartImage — скелет + спиннер пока картинка грузится ===== */
 .smart-image-skeleton {
   position: absolute;

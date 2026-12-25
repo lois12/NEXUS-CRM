@@ -134,12 +134,30 @@ export const updatePost = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) run(`UPDATE content_posts SET ${updates.join(', ')} WHERE id = ?`, params);
 
+    // Если обложку убрали (imageUrl === null), зануляем и миниатюру
+    if (imageUrl === null) {
+      run('UPDATE content_posts SET thumbnailUrl = NULL WHERE id = ?', [id]);
+    }
+
     if (status === 'опубликован' && post.status !== 'опубликован') {
       run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
         [uuidv4(), 'post_published', `Опубликован пост: ${title || post.title}`, req.user!.id]);
     }
 
-    res.json({ success: true, message: 'Пост обновлен' });
+    const io = req.app.get('io');
+    if (io) {
+      if (status && status !== post.status) {
+        io.emit('content:status', { postId: id, status, title: title || post.title });
+      }
+      io.emit('content:updated', { postId: id });
+    }
+
+    const updated = get(`
+      SELECT cp.*, u.fullName as authorName, u.avatar as authorAvatar
+      FROM content_posts cp LEFT JOIN users u ON cp.authorId = u.id
+      WHERE cp.id = ?
+    `, [id]);
+    res.json({ success: true, message: 'Пост обновлен', data: updated ? shapePost(updated) : undefined });
   } catch (error) {
     console.error('UpdatePost error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -158,6 +176,9 @@ export const deletePost = (req: AuthRequest, res: Response) => {
 
     run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
       [uuidv4(), 'post_deleted', `Удален пост: ${post.title}`, req.user!.id]);
+
+    const io = req.app.get('io');
+    if (io) io.emit('content:deleted', { postId: id });
 
     res.json({ success: true, message: 'Пост удален' });
   } catch (error) {

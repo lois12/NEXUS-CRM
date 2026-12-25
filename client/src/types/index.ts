@@ -67,8 +67,8 @@ export interface ContentPost {
   approvedAt?: string;
   finalizedAt?: string;
   rejectionReason?: string;
-  imageUrl?: string;
-  thumbnailUrl?: string;
+  imageUrl?: string | null;
+  thumbnailUrl?: string | null;
   images?: string[];
   authorId: string;
   authorName?: string;

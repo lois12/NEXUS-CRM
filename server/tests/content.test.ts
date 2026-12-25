@@ -170,6 +170,39 @@ describe('Content Posts API', () => {
 
       expect(res.status).toBe(200);
     });
+
+    it('should clear imageUrl and thumbnailUrl when imageUrl is null', async () => {
+      const create = await request(app)
+        .post('/api/content')
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ title: 'With Cover', content: 'Text', imageUrl: '/uploads/a.jpg' });
+
+      run('UPDATE content_posts SET thumbnailUrl = ? WHERE id = ?', ['/uploads/thumb-a.jpg', create.body.data.id]);
+
+      const res = await request(app)
+        .put(`/api/content/${create.body.data.id}`)
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ imageUrl: null });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.imageUrl).toBeNull();
+      expect(res.body.data.thumbnailUrl).toBeNull();
+    });
+
+    it('should update platforms array and return shaped post', async () => {
+      const create = await request(app)
+        .post('/api/content')
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ title: 'Multi', content: 'Text', platforms: ['telegram'] });
+
+      const res = await request(app)
+        .put(`/api/content/${create.body.data.id}`)
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ platforms: ['telegram', 'vk', 'max'] });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.platforms).toEqual(['telegram', 'vk', 'max']);
+    });
   });
 
   describe('DELETE /api/content/:id', () => {
