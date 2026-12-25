@@ -5,6 +5,7 @@ import fs from 'fs';
 import { query, get, run, transaction } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 const COLUMNS = ['queue', 'in_progress', 'review', 'done'];
 
@@ -33,6 +34,12 @@ export const createTask = (req: AuthRequest, res: Response) => {
       [id, title, description || '', finalStatus, position, priority || 'medium', dueDate || null, req.user?.id]);
 
     const task = get('SELECT * FROM kanban_tasks WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'kanban_created',
+      module: 'kanban',
+      description: `Создана задача «${title}»`,
+    });
     res.status(201).json({ success: true, data: task });
   } catch (error) {
     console.error('CreateTask error:', error);
@@ -63,6 +70,12 @@ export const updateTask = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE kanban_tasks SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'kanban_updated',
+        module: 'kanban',
+        description: `Обновлена задача «${title || task.title}»`,
+      });
     }
 
     res.json({ success: true, message: 'Задача обновлена' });
@@ -80,6 +93,12 @@ export const deleteTask = (req: AuthRequest, res: Response) => {
 
     run('DELETE FROM task_attachments WHERE taskId = ?', [id]);
     run('DELETE FROM kanban_tasks WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'kanban_deleted',
+      module: 'kanban',
+      description: `Удалена задача «${task.title}»`,
+    });
     res.json({ success: true, message: 'Задача удалена' });
   } catch (error: any) {
     console.error('DeleteTask error:', error);

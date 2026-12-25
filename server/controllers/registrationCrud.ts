@@ -7,6 +7,7 @@ import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
 import { sendEventUpdate } from '../utils/email';
 import { createNotification } from './notificationController';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Registrations CRUD ──
 
@@ -61,6 +62,12 @@ export const createRegistration = (req: AuthRequest, res: Response) => {
       [id, title, description || '', eventDate || '', eventTime || '', location || '', videoUrl || '', maxParticipants || 0, status || 'draft', slug, req.user?.id, registrationStart || '', registrationEnd || '', closedMessage || '', mapCoords || '', showLimit ?? 1, showTimer ?? 1, organizer || '', color || '', theme || 'cyberpunk', waitlistEnabled ?? 1, maxWaitlist ?? 0, checkinEnabled ?? 1, showMap ?? 1]);
 
     const reg = get('SELECT * FROM registrations WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'registration_created',
+      module: 'registrations',
+      description: `Создана регистрация «${title}»`,
+    });
     res.status(201).json({ success: true, data: reg });
   } catch (error) {
     console.error('CreateRegistration error:', error);
@@ -106,6 +113,12 @@ export const updateRegistration = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE registrations SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'registration_updated',
+        module: 'registrations',
+        description: `Обновлена регистрация «${title || reg.title}»`,
+      });
     }
 
     res.json({ success: true, message: 'Обновлено' });
@@ -224,7 +237,7 @@ export const updateAndNotify = async (req: AuthRequest, res: Response) => {
 export const deleteRegistration = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const reg = get('SELECT id, imageUrl FROM registrations WHERE id = ?', [id]);
+    const reg = get('SELECT id, title, imageUrl FROM registrations WHERE id = ?', [id]);
     if (!reg) return res.status(404).json({ success: false, error: 'Регистрация не найдена' });
     if (reg.imageUrl) {
       const filePath = path.join(UPLOADS_DIR, path.basename(reg.imageUrl));
@@ -235,6 +248,12 @@ export const deleteRegistration = (req: AuthRequest, res: Response) => {
     run('DELETE FROM registration_media WHERE registrationId = ?', [id]);
     run('DELETE FROM registration_submissions WHERE registrationId = ?', [id]);
     run('DELETE FROM registrations WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'registration_deleted',
+      module: 'registrations',
+      description: `Удалена регистрация «${reg.title}»`,
+    });
     res.json({ success: true, message: 'Удалено' });
   } catch (error: any) {
     console.error('DeleteRegistration error:', error);
@@ -265,6 +284,12 @@ export const duplicateRegistration = (req: AuthRequest, res: Response) => {
     // Return the new registration with fields
     const newReg = get('SELECT * FROM registrations WHERE id = ?', [newId]);
     const newFields = query('SELECT * FROM registration_fields WHERE registrationId = ? ORDER BY position', [newId]);
+    logActivity({
+      req,
+      type: 'registration_duplicated',
+      module: 'registrations',
+      description: `Создана копия регистрации «${reg.title}»`,
+    });
     res.status(201).json({ success: true, data: { ...newReg, fields: newFields } });
   } catch (error) {
     console.error('DuplicateRegistration error:', error);

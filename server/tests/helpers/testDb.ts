@@ -28,6 +28,9 @@ export function setupTestDb(): void {
   run('ALTER TABLE users ADD COLUMN status TEXT DEFAULT ""', [], true);
   run('ALTER TABLE users ADD COLUMN avatar TEXT', [], true);
   run('ALTER TABLE users ADD COLUMN socialLinks TEXT', [], true);
+  run('ALTER TABLE activities ADD COLUMN module TEXT', [], true);
+  run('ALTER TABLE activities ADD COLUMN actorName TEXT', [], true);
+  run('ALTER TABLE activities ADD COLUMN ip TEXT', [], true);
 
   // Tables created by migrations (not present in init.ts CREATE TABLE)
   run(`CREATE TABLE IF NOT EXISTS collage_projects (

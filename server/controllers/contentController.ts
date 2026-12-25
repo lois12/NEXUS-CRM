@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from './notificationController';
+import { logActivity } from '../utils/activityLogger';
 
 /** platforms JSON-array with legacy fallback to single `platform` column */
 function parsePlatforms(row: any): string[] {
@@ -92,8 +93,13 @@ export const createPost = (req: AuthRequest, res: Response) => {
     run(`INSERT INTO content_posts (id, title, content, platform, platforms, status, scheduledDate, imageUrl, authorId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, title, content, primary, JSON.stringify(list), status || 'черновик', scheduledDate || null, imageUrl || null, authorId]);
 
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'post_created', `Создан пост: ${title}`, authorId]);
+    logActivity({
+      req,
+      userId: authorId,
+      type: 'post_created',
+      module: 'content',
+      description: `Создан пост «${title}» (${list.join(', ')})`,
+    });
 
     res.status(201).json({ success: true, data: { id, title, content, platform: primary, platforms: list, status, scheduledDate, imageUrl, authorId } });
   } catch (error) {
@@ -140,8 +146,19 @@ export const updatePost = (req: AuthRequest, res: Response) => {
     }
 
     if (status === 'опубликован' && post.status !== 'опубликован') {
-      run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-        [uuidv4(), 'post_published', `Опубликован пост: ${title || post.title}`, req.user!.id]);
+      logActivity({
+        req,
+        type: 'post_published',
+        module: 'content',
+        description: `Опубликован пост «${title || post.title}»`,
+      });
+    } else if (updates.length > 1 || imageUrl === null) {
+      logActivity({
+        req,
+        type: 'post_updated',
+        module: 'content',
+        description: `Обновлён пост «${title || post.title}»`,
+      });
     }
 
     const io = req.app.get('io');
@@ -174,8 +191,12 @@ export const deletePost = (req: AuthRequest, res: Response) => {
     run('DELETE FROM content_approvals WHERE postId = ?', [id]);
     run('DELETE FROM content_posts WHERE id = ?', [id]);
 
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'post_deleted', `Удален пост: ${post.title}`, req.user!.id]);
+    logActivity({
+      req,
+      type: 'post_deleted',
+      module: 'content',
+      description: `Удалён пост «${post.title}»`,
+    });
 
     const io = req.app.get('io');
     if (io) io.emit('content:deleted', { postId: id });
@@ -198,8 +219,12 @@ export const publishPost = (req: AuthRequest, res: Response) => {
 
     run("UPDATE content_posts SET status = 'опубликован', publishedDate = datetime('now'), updatedAt = datetime('now') WHERE id = ?", [id]);
 
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'post_published', `Опубликован пост: ${post.title}`, req.user!.id]);
+    logActivity({
+      req,
+      type: 'post_published',
+      module: 'content',
+      description: `Опубликован пост «${post.title}»`,
+    });
 
     // Notify via socket
     const io = req.app.get('io');

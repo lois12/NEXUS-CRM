@@ -5,6 +5,7 @@ import fs from 'fs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 export const getEvents = (req: AuthRequest, res: Response) => {
   try {
@@ -27,6 +28,12 @@ export const createEvent = (req: AuthRequest, res: Response) => {
       [id, title, description || '', date || null, location || '', status || 'planned', responsiblePerson || '', budget || 0, imageUrl || '']);
 
     const event = get('SELECT * FROM events WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'event_created',
+      module: 'events',
+      description: `Создано мероприятие «${title}»`,
+    });
     res.status(201).json({ success: true, data: event });
   } catch (error) {
     console.error('CreateEvent error:', error);
@@ -59,6 +66,12 @@ export const updateEvent = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE events SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'event_updated',
+        module: 'events',
+        description: `Обновлено мероприятие «${title || event.title}»`,
+      });
     }
 
     res.json({ success: true, message: 'Мероприятие обновлено' });
@@ -71,7 +84,7 @@ export const updateEvent = (req: AuthRequest, res: Response) => {
 export const deleteEvent = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const event = get('SELECT id, imageUrl FROM events WHERE id = ?', [id]);
+    const event = get('SELECT id, title, imageUrl FROM events WHERE id = ?', [id]);
     if (!event) return res.status(404).json({ success: false, error: 'Мероприятие не найдено' });
     if (event.imageUrl) {
       const filePath = path.join(UPLOADS_DIR, path.basename(event.imageUrl));
@@ -79,6 +92,12 @@ export const deleteEvent = (req: AuthRequest, res: Response) => {
     }
     run('DELETE FROM event_blocks WHERE eventId = ?', [id]);
     run('DELETE FROM events WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'event_deleted',
+      module: 'events',
+      description: `Удалено мероприятие «${event.title}»`,
+    });
     res.json({ success: true, message: 'Мероприятие удалено' });
   } catch (error: any) {
     console.error('DeleteEvent error:', error);

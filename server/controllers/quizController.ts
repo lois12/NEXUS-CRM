@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, get, run, transaction } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { maskPhone, maskEmail, maskSurname } from '../utils/privacy';
+import { logActivity } from '../utils/activityLogger';
 
 function slugify(s: string): string {
   const base = String(s || 'quiz')
@@ -69,6 +70,12 @@ export const createQuiz = (req: AuthRequest, res: Response) => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, String(title).trim(), description, organizer, imageUrl, publicSlug, status, startsAt, endsAt, afterEndText, req.user!.id]);
     const row = get('SELECT * FROM quizzes WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'quiz_created',
+      module: 'quizzes',
+      description: `Создан квиз «${String(title).trim()}»`,
+    });
     res.status(201).json({ success: true, data: shapeQuiz(row) });
   } catch (e) {
     console.error('CreateQuiz', e);
@@ -93,6 +100,12 @@ export const updateQuiz = (req: AuthRequest, res: Response) => {
     updates.push("updatedAt = datetime('now')");
     params.push(id);
     run(`UPDATE quizzes SET ${updates.join(', ')} WHERE id = ?`, params);
+    logActivity({
+      req,
+      type: 'quiz_updated',
+      module: 'quizzes',
+      description: `Обновлён квиз «${b.title || row.title}»`,
+    });
     res.json({ success: true, data: shapeQuiz(get('SELECT * FROM quizzes WHERE id = ?', [id])) });
   } catch (e) {
     console.error('UpdateQuiz', e);
@@ -103,6 +116,7 @@ export const updateQuiz = (req: AuthRequest, res: Response) => {
 export const deleteQuiz = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
+    const qRow = get('SELECT title FROM quizzes WHERE id = ?', [id]) as any;
     transaction(() => {
       const qs = query('SELECT id FROM quiz_questions WHERE quizId = ?', [id]) as any[];
       for (const q of qs) {
@@ -113,6 +127,12 @@ export const deleteQuiz = (req: AuthRequest, res: Response) => {
       run('DELETE FROM quiz_participants WHERE quizId = ?', [id]);
       run('DELETE FROM quiz_questions WHERE quizId = ?', [id]);
       run('DELETE FROM quizzes WHERE id = ?', [id]);
+    });
+    logActivity({
+      req,
+      type: 'quiz_deleted',
+      module: 'quizzes',
+      description: `Удалён квиз «${qRow?.title || id}»`,
     });
     res.json({ success: true });
   } catch (e) {

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { logActivity } from '../utils/activityLogger';
 
 export const getAllUsers = (req: AuthRequest, res: Response) => {
   try {
@@ -70,8 +71,13 @@ export const createUser = (req: AuthRequest, res: Response) => {
     run('INSERT INTO users (id, username, password, email, fullName, role, roles) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [id, username, hashedPassword, email, fullName, finalRole, finalRoles]);
 
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'user_created', `Создан пользователь: ${fullName}`, id]);
+    logActivity({
+      req,
+      userId: req.user?.id || id,
+      type: 'user_created',
+      module: 'users',
+      description: `Создан пользователь «${fullName}» (@${username})`,
+    });
 
     res.status(201).json({
       success: true,
@@ -114,6 +120,12 @@ export const updateUser = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'user_updated',
+        module: 'users',
+        description: `Обновлён пользователь «${fullName || user.fullName}» (@${user.username})`,
+      });
     }
 
     res.json({ success: true, message: 'Пользователь обновлен' });
@@ -293,8 +305,13 @@ export const deleteUser = (req: AuthRequest, res: Response) => {
     }
 
     // Log activity BEFORE deleting user (so userId is still valid)
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'user_deleted', `Удален пользователь: ${(user as any).fullName}`, req.user?.id || '']);
+    logActivity({
+      req,
+      userId: req.user?.id || actorId,
+      type: 'user_deleted',
+      module: 'users',
+      description: `Удалён пользователь «${(user as any).fullName}» (@${(user as any).username})`,
+    });
 
     run('DELETE FROM users WHERE id = ?', [id]);
 

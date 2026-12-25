@@ -5,6 +5,7 @@ import fs from 'fs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Articles ──
 
@@ -35,6 +36,12 @@ export const createArticle = (req: AuthRequest, res: Response) => {
       [id, title, content || '', category || '', tags || '', req.user?.id]);
 
     const article = get('SELECT * FROM knowledge_base WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'knowledge_created',
+      module: 'knowledge',
+      description: `Создана статья базы знаний «${title}»`,
+    });
     res.status(201).json({ success: true, data: article });
   } catch (error) {
     console.error('CreateArticle error:', error);
@@ -63,6 +70,12 @@ export const updateArticle = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE knowledge_base SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'knowledge_updated',
+        module: 'knowledge',
+        description: `Обновлена статья «${title || article.title}»`,
+      });
     }
 
     res.json({ success: true, message: 'Статья обновлена' });
@@ -75,7 +88,7 @@ export const updateArticle = (req: AuthRequest, res: Response) => {
 export const deleteArticle = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const article = get('SELECT id, authorId FROM knowledge_base WHERE id = ?', [id]);
+    const article = get('SELECT id, title, authorId FROM knowledge_base WHERE id = ?', [id]);
     if (!article) return res.status(404).json({ success: false, error: 'Статья не найдена' });
 
     // Only author or super_admin can delete
@@ -95,6 +108,12 @@ export const deleteArticle = (req: AuthRequest, res: Response) => {
 
     run('DELETE FROM knowledge_attachments WHERE articleId = ?', [id]);
     run('DELETE FROM knowledge_base WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'knowledge_deleted',
+      module: 'knowledge',
+      description: `Удалена статья базы знаний «${article.title}»`,
+    });
     res.json({ success: true, message: 'Статья удалена' });
   } catch (error: any) {
     console.error('DeleteArticle error:', error);

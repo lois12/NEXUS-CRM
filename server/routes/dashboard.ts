@@ -7,6 +7,8 @@ import { authenticateToken, requireRole, AuthRequest } from '../middleware/auth'
 import { DB_PATH, UPLOADS_DIR, DB_BACKUP_DIR } from '../paths';
 import { asyncAuthHandler, HttpError } from '../middleware/errorHandler';
 import { getAutoBackupStatus, runDailyBackup } from '../services/autoBackup';
+import { logActivity } from '../utils/activityLogger';
+import { getActivityLog, exportActivityCsv } from '../controllers/activityController';
 
 const router = Router();
 
@@ -233,6 +235,14 @@ router.post('/effects', requireRole('super_admin'), (req: AuthRequest, res: Resp
     });
   }
   const saved = writeSiteEffects(normalizeEffectsConfig(body));
+  logActivity({
+    req,
+    type: 'effects_updated',
+    module: 'admin',
+    description: saved.effects.length
+      ? `Обновлены эффекты сайта: ${saved.effects.join(', ')}`
+      : 'Отключены все эффекты сайта',
+  });
   const io = req.app.get('io');
   if (io) {
     io.emit('site:effects', saved);
@@ -250,7 +260,14 @@ router.post('/maintenance', requireRole('super_admin'), (req: AuthRequest, res: 
     return res.status(400).json({ success: false, error: 'Нужен массив pages' });
   }
   writeMaintPages([...new Set(pages)]);
-  res.json({ success: true, data: { pages: readMaintPages() } });
+  const updated = readMaintPages();
+  logActivity({
+    req,
+    type: 'maintenance_updated',
+    module: 'admin',
+    description: updated.length ? `Включено ТО на страницах (${updated.length})` : 'Техобслуживание отключено',
+  });
+  res.json({ success: true, data: { pages: updated } });
 });
 
 // Legacy toggle → flip *all* known UI pages as a kill-switch
@@ -264,7 +281,14 @@ router.post('/maintenance/toggle', requireRole('super_admin'), (req: AuthRequest
   ];
   const cur = readMaintPages();
   writeMaintPages(cur.length > 0 ? [] : ALL);
-  res.json({ success: true, data: { pages: readMaintPages() } });
+  const updated = readMaintPages();
+  logActivity({
+    req,
+    type: 'maintenance_updated',
+    module: 'admin',
+    description: updated.length ? `Включено ТО на всех страницах (${updated.length})` : 'Техобслуживание отключено',
+  });
+  res.json({ success: true, data: { pages: updated } });
 });
 
 // ── Manual DB backup (stored on the server) ──────────────────
@@ -287,6 +311,12 @@ function listBackupFiles() {
     .slice(0, 30);
 }
 
+/** GET /api/dashboard/activity — full user activity log (super_admin only) */
+router.get('/activity', requireRole('super_admin'), getActivityLog);
+
+/** GET /api/dashboard/activity/export — CSV export of filtered activity log (super_admin only) */
+router.get('/activity/export', requireRole('super_admin'), exportActivityCsv);
+
 /** GET /api/dashboard/backups — list server-side backups */
 router.get('/backups', requireRole('super_admin'), asyncAuthHandler(async (_req: AuthRequest, res: Response) => {
   res.json({
@@ -302,7 +332,7 @@ router.post('/backups/auto/run', requireRole('super_admin'), asyncAuthHandler(as
 }));
 
 /** POST /api/dashboard/backups — create a new backup on the server */
-router.post('/backups', requireRole('super_admin'), asyncAuthHandler(async (_req: AuthRequest, res: Response) => {
+router.post('/backups', requireRole('super_admin'), asyncAuthHandler(async (req: AuthRequest, res: Response) => {
   const dir = ensureBackupDir();
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const name = `nexus_manual_${ts}.db`;
@@ -318,6 +348,12 @@ router.post('/backups', requireRole('super_admin'), asyncAuthHandler(async (_req
     fs.unlinkSync(dest);
     throw new HttpError(500, 'Бэкап повреждён (нет SQLite-заголовка)');
   }
+  logActivity({
+    req,
+    type: 'backup_created',
+    module: 'admin',
+    description: `Создан бэкап БД ${name}`,
+  });
   res.json({
     success: true,
     data: { name, size: st.size, at: st.mtimeMs, dir, files: listBackupFiles() },

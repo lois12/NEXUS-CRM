@@ -4,6 +4,7 @@ import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { sendRegistrationConfirm, sendWaitlistPromotion } from '../utils/email';
 import { createNotification } from './notificationController';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Public: get registration by slug ──
 
@@ -192,6 +193,12 @@ export const createAdminSubmission = (req: AuthRequest, res: Response) => {
 
     const submission = get('SELECT * FROM registration_submissions WHERE id = ?', [submissionId]);
     const withCheckin2 = reg.checkinEnabled !== 0 && reg.checkinEnabled !== false;
+    logActivity({
+      req,
+      type: 'submission_created',
+      module: 'registrations',
+      description: `Добавлена заявка участника «${fullName}» в «${reg.title}»`,
+    });
     res.status(201).json({ success: true, data: { ...submission, cancelToken, checkinToken: withCheckin2 ? checkinToken : '', confirmCode: withCheckin2 ? confirmCode : '' } });
 
     // Send email if requested (fire-and-forget)
@@ -279,6 +286,12 @@ export const cancelSubmission = (req: AuthRequest, res: Response) => {
     }
 
     run("UPDATE registration_submissions SET status = 'cancelled', updatedAt = datetime('now') WHERE id = ?", [subId]);
+    logActivity({
+      req,
+      type: 'submission_cancelled',
+      module: 'registrations',
+      description: `Отменена заявка участника «${sub.contactName || subId}»`,
+    });
 
     // If it was registered, promote first waitlist
     if (sub.status === 'registered') {
@@ -414,6 +427,12 @@ export const updateSubmissionStatus = (req: AuthRequest, res: Response) => {
     if (!sub) return res.status(404).json({ success: false, error: 'Заявка не найдена' });
     
     run('UPDATE registration_submissions SET status = ?, updatedAt = datetime(\'now\') WHERE id = ?', [status, subId]);
+    logActivity({
+      req,
+      type: 'submission_updated',
+      module: 'registrations',
+      description: `Изменён статус заявки «${sub.contactName || subId}» → ${status}`,
+    });
     
     // If cancelling and there are waitlisted people, promote the first one
     if (status === 'cancelled' && sub.status !== 'waitlist') {
@@ -442,6 +461,12 @@ export const deleteSubmission = (req: AuthRequest, res: Response) => {
     if (!sub) return res.status(404).json({ success: false, error: 'Заявка не найдена' });
 
     run('DELETE FROM registration_submissions WHERE id = ?', [subId]);
+    logActivity({
+      req,
+      type: 'submission_deleted',
+      module: 'registrations',
+      description: `Удалена заявка участника «${sub.contactName || subId}»`,
+    });
     res.json({ success: true, message: 'Заявка удалена' });
   } catch (error) {
     console.error('DeleteSubmission error:', error);

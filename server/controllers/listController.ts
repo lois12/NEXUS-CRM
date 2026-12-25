@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, get, run, transaction } from '../db/database';
 import { updateById } from '../db/sqlBuilder';
 import { AuthRequest } from '../middleware/auth';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Lists CRUD ──
 
@@ -52,6 +53,12 @@ export const createList = (req: AuthRequest, res: Response) => {
       [id, name, description || '', req.user?.id]);
 
     const list = get('SELECT * FROM lists WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'list_created',
+      module: 'lists',
+      description: `Создан список «${name}»`,
+    });
     res.status(201).json({ success: true, data: list });
   } catch (error) {
     console.error('CreateList error:', error);
@@ -66,6 +73,12 @@ export const updateList = (req: AuthRequest, res: Response) => {
     if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
 
     updateById('lists', id, req.body, ['name', 'description'], { touch: true });
+    logActivity({
+      req,
+      type: 'list_updated',
+      module: 'lists',
+      description: `Обновлён список «${req.body?.name || list.name}»`,
+    });
 
     res.json({ success: true, message: 'Обновлено' });
   } catch (error) {
@@ -77,7 +90,7 @@ export const updateList = (req: AuthRequest, res: Response) => {
 export const deleteList = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const list = get('SELECT id FROM lists WHERE id = ?', [id]);
+    const list = get('SELECT id, name FROM lists WHERE id = ?', [id]);
     if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
 
     // Explicit cascade — old VPS schemas may lack ON DELETE CASCADE on child tables
@@ -85,6 +98,12 @@ export const deleteList = (req: AuthRequest, res: Response) => {
       run('DELETE FROM list_fields WHERE listId = ?', [id]);
       run('DELETE FROM list_entries WHERE listId = ?', [id]);
       run('DELETE FROM lists WHERE id = ?', [id]);
+    });
+    logActivity({
+      req,
+      type: 'list_deleted',
+      module: 'lists',
+      description: `Удалён список «${list.name}»`,
     });
     res.json({ success: true, message: 'Удалено' });
   } catch (error: any) {

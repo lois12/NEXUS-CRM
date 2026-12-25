@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { get, run } from '../db/database';
 import { authenticateToken, AuthRequest, generateToken } from '../middleware/auth';
 import { JWT_SECRET } from '../config';
+import { logActivity } from '../utils/activityLogger';
 
 const router = Router();
 
@@ -68,6 +69,14 @@ router.get('/status/:token', (req: AuthRequest, res: Response) => {
       const roles = user.roles ? user.roles.split(',').map((r: string) => r.trim()) : [user.role];
       const authToken = generateToken({ id: user.id, username: user.username, role: user.role, roles });
       qrSessions.delete(token);
+      logActivity({
+        req,
+        userId: user.id,
+        actorName: user.fullName || user.username,
+        type: 'user_login',
+        module: 'auth',
+        description: `${user.fullName || user.username} вошёл в систему по QR-коду`,
+      });
       return res.json({
         success: true,
         data: {

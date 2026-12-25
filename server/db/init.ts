@@ -78,13 +78,16 @@ export function initializeDatabase() {
     )
   `);
 
-  // Create activities table for dashboard
+  // Create activities table for dashboard & user activity log
   run(`
     CREATE TABLE IF NOT EXISTS activities (
       id TEXT PRIMARY KEY,
       type TEXT NOT NULL,
       description TEXT NOT NULL,
       userId TEXT NOT NULL,
+      module TEXT,
+      actorName TEXT,
+      ip TEXT,
       createdAt TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (userId) REFERENCES users(id)
     )
@@ -654,6 +657,9 @@ export function initializeDatabase() {
   try { run('CREATE INDEX IF NOT EXISTS idx_materials_folder ON materials(folder)'); } catch {}
   try { run('CREATE INDEX IF NOT EXISTS idx_content_posts_date ON content_posts(scheduledDate)'); } catch {}
   try { run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(createdAt)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_activities_created ON activities(createdAt DESC)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_activities_user ON activities(userId, createdAt DESC)'); } catch {}
+  try { run('CREATE INDEX IF NOT EXISTS idx_activities_module ON activities(module, createdAt DESC)'); } catch {}
 
   // Create push_subscriptions table
   run(`

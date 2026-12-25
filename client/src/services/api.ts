@@ -96,6 +96,9 @@ export const authApi = {
   
   getMe: (): Promise<ApiResponse<User>> =>
     api.get('/auth/me').then((res) => res.data),
+
+  logout: (token?: string | null): Promise<ApiResponse<void>> =>
+    api.post('/auth/logout', {}, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined).then((res) => res.data),
 };
 
 // Users API
@@ -230,6 +233,71 @@ export const materialsApi = {
     api.delete(`/materials/${id}`).then((res) => res.data),
 };
 
+// Activity Log types (super_admin only)
+export interface ActivityLogItem {
+  id: string;
+  type: string;
+  module: string;
+  description: string;
+  userId: string;
+  actorName?: string;
+  userName: string;
+  username?: string | null;
+  avatar?: string | null;
+  role?: string | null;
+  position?: string | null;
+  ip: string;
+  createdAt: string;
+}
+
+export interface ActivityUserSummary {
+  userId: string;
+  fullName: string;
+  username: string;
+  avatar: string;
+  role: string;
+  position: string;
+  lastSeen: string | null;
+  online: boolean;
+  totalCount: number;
+  loginCount: number;
+  logoutCount: number;
+  uploadCount: number;
+  regCount: number;
+  postCount: number;
+  lastActionAt: string | null;
+}
+
+export interface ActivityLogQuery {
+  userId?: string;
+  module?: string;
+  type?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ActivityLogResponse {
+  items: ActivityLogItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  stats: {
+    total: number;
+    logins: number;
+    logouts: number;
+    uploads: number;
+    registrations: number;
+    posts: number;
+    totalUsers: number;
+  };
+  byUser: ActivityUserSummary[];
+  availableTypes: string[];
+  timezone: string;
+}
+
 // Dashboard API
 export const dashboardApi = {
   getStats: (): Promise<ApiResponse<DashboardStats>> =>
@@ -285,6 +353,16 @@ export const dashboardApi = {
   /** authed download (plain <a href> misses the Bearer token) */
   downloadBackup: async (name: string) => {
     const res = await api.get(`/dashboard/backups/${encodeURIComponent(name)}`, { responseType: 'blob' });
+    return res.data as Blob;
+  },
+
+  /** User activity log (super_admin only) */
+  getActivityLog: (params?: ActivityLogQuery): Promise<ApiResponse<ActivityLogResponse>> =>
+    api.get('/dashboard/activity', { params }).then((res) => res.data),
+
+  /** Download activity log as UTF-8 BOM CSV (super_admin only) */
+  exportActivityCsv: async (params?: Omit<ActivityLogQuery, 'limit' | 'offset'>): Promise<Blob> => {
+    const res = await api.get('/dashboard/activity/export', { params, responseType: 'blob' });
     return res.data as Blob;
   },
 };

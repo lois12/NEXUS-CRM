@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { get, run } from '../db/database';
 import { generateToken, AuthRequest } from '../middleware/auth';
 import { recordFailedAttempt, recordSuccessfulLogin } from '../middleware/rateLimit';
+import { logActivity } from '../utils/activityLogger';
 
 export const login = (req: AuthRequest, res: Response) => {
   try {
@@ -34,8 +35,15 @@ export const login = (req: AuthRequest, res: Response) => {
     const token = generateToken({ id: user.id, username: user.username, role: user.role, roles });
 
     // Log activity
-    run(`INSERT INTO activities (id, type, description, userId) VALUES (?, ?, ?, ?)`,
-      [uuidv4(), 'user_login', `Пользователь ${user.fullName} вошел в систему`, user.id]);
+    logActivity({
+      req,
+      userId: user.id,
+      actorName: user.fullName || user.username,
+      type: 'user_login',
+      module: 'auth',
+      description: `${user.fullName} вошёл в систему`,
+      ip,
+    });
 
     res.json({
       success: true,
@@ -56,6 +64,25 @@ export const login = (req: AuthRequest, res: Response) => {
     });
   } catch (error) {
     console.error('Login error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};
+
+export const logout = (req: AuthRequest, res: Response) => {
+  try {
+    const userRow = req.user?.id ? get('SELECT fullName, username FROM users WHERE id = ?', [req.user.id]) : null;
+    const displayName = userRow?.fullName || req.user?.username || 'Пользователь';
+    logActivity({
+      req,
+      userId: req.user!.id,
+      actorName: displayName,
+      type: 'user_logout',
+      module: 'auth',
+      description: `${displayName} вышел из системы`,
+    });
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Logout error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
   }
 };

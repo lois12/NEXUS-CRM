@@ -13,7 +13,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (data: LoginRequest, rememberMe?: boolean) => Promise<void>;
   loginWithToken: (token: string, user: User, rememberMe?: boolean) => void;
-  logout: () => void;
+  logout: (opts?: { skipServer?: boolean }) => void;
   hasRole: (role: string | string[]) => boolean;
 }
 
@@ -40,10 +40,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setUser(response.data);
               initPushNotifications();
             } else {
-              logout();
+              logout({ skipServer: true });
             }
           } catch {
-            logout();
+            logout({ skipServer: true });
           }
         }
       }
@@ -100,7 +100,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     initPushNotifications();
   };
 
-  const logout = () => {
+  const logout = (opts?: { skipServer?: boolean }) => {
+    const skipServer = opts?.skipServer === true;
+    try {
+      if (!skipServer && token) {
+        authApi.logout(token).catch(() => {});
+      }
+    } catch { /* ignore */ }
     disconnectSocket();
     clearPageCache();
     localStorage.removeItem('nexus_token');

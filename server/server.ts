@@ -48,6 +48,7 @@ import ny2027Routes, { publicRouter as publicNy2027Router } from './routes/ny202
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { errorHandler } from './middleware/errorHandler';
+import { activityAutoLogMiddleware } from './utils/activityLogger';
 
 const app = express();
 const PORT: number = Number(process.env.PORT) || 8080;
@@ -154,6 +155,9 @@ app.use('/models', express.static(MODELS_DIR, { maxAge: '30d', etag: true }));
 app.use('/models', (_req, res) => {
   res.status(404).json({ error: 'Model not found' });
 });
+
+// Auto-log any authenticated write actions across /api/* that don't have an explicit detailed log
+app.use('/api', activityAutoLogMiddleware);
 
 // API Routes
 app.use('/api/auth', authRoutes);

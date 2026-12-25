@@ -5,6 +5,7 @@ import fs from 'fs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 export const getAllMaterials = async (req: AuthRequest, res: Response) => {
   try {
@@ -101,10 +102,13 @@ export const uploadMaterial = async (req: AuthRequest, res: Response) => {
     `, [id, decodedName, type, url, thumbnailUrl, file.size, file.mimetype, folder || null, uploadedBy]);
 
     // Log activity
-    run(`
-      INSERT INTO activities (id, type, description, userId)
-      VALUES (?, ?, ?, ?)
-    `, [uuidv4(), 'material_uploaded', `Загружен файл: ${decodedName}`, uploadedBy]);
+    logActivity({
+      req,
+      userId: uploadedBy,
+      type: 'file_uploaded',
+      module: 'materials',
+      description: `Загружен файл «${decodedName}»${folder ? ` (папка: ${folder})` : ''}`,
+    });
 
     res.status(201).json({
       success: true,
@@ -151,6 +155,13 @@ export const updateMaterial = (req: AuthRequest, res: Response) => {
 
     run(`UPDATE materials SET ${updates.join(', ')} WHERE id = ?`, params);
 
+    logActivity({
+      req,
+      type: 'file_updated',
+      module: 'materials',
+      description: `Обновлён файл «${name || material.name}»`,
+    });
+
     const updated = get('SELECT * FROM materials WHERE id = ?', [id]);
     res.json({ success: true, data: updated });
   } catch (error) {
@@ -177,10 +188,12 @@ export const deleteMaterial = (req: AuthRequest, res: Response) => {
     run('DELETE FROM materials WHERE id = ?', [id]);
 
     // Log activity
-    run(`
-      INSERT INTO activities (id, type, description, userId)
-      VALUES (?, ?, ?, ?)
-    `, [uuidv4(), 'material_deleted', `Удален файл: ${material.name}`, req.user?.id]);
+    logActivity({
+      req,
+      type: 'file_deleted',
+      module: 'materials',
+      description: `Удалён файл «${material.name}»`,
+    });
 
     res.json({ success: true, message: 'Материал удален' });
   } catch (error) {

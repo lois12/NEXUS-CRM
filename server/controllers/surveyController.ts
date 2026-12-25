@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { updateById } from '../db/sqlBuilder';
 import { HttpError } from '../middleware/errorHandler';
 import { maskTextPII } from '../utils/privacy';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Admin CRUD ────────────────────────────────────────────────
 
@@ -150,6 +151,12 @@ export const createSurvey = (req: AuthRequest, res: Response) => {
       ],
     );
     const row = get('SELECT * FROM surveys WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'survey_created',
+      module: 'surveys',
+      description: `Создан опрос «${String(name).trim()}»`,
+    });
     res.status(201).json({ success: true, data: { ...publicShape(row), questions: [], responseCount: 0 } });
   } catch (error: any) {
     console.error('CreateSurvey error:', error);
@@ -204,6 +211,12 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
     if (opensVal !== undefined) run('UPDATE surveys SET opensAt = ? WHERE id = ?', [opensVal, id]);
     const closesVal = dtVal(closesAt);
     if (closesVal !== undefined) run('UPDATE surveys SET closesAt = ? WHERE id = ?', [closesVal, id]);
+    logActivity({
+      req,
+      type: 'survey_updated',
+      module: 'surveys',
+      description: `Обновлён опрос «${name || cur.name}»`,
+    });
     res.json({ success: true, message: 'Обновлено' });
   } catch (error: any) {
     console.error('UpdateSurvey error:', error);
@@ -214,12 +227,18 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
 export const deleteSurvey = (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id;
-    const cur = get('SELECT id FROM surveys WHERE id = ?', [id]);
+    const cur = get('SELECT id, name FROM surveys WHERE id = ?', [id]);
     if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
     // explicit cascade — old schemas may lack ON DELETE CASCADE
     run('DELETE FROM survey_questions WHERE surveyId = ?', [id]);
     run('DELETE FROM survey_responses WHERE surveyId = ?', [id]);
     run('DELETE FROM surveys WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'survey_deleted',
+      module: 'surveys',
+      description: `Удалён опрос «${cur.name}»`,
+    });
     res.json({ success: true, message: 'Удалено' });
   } catch (error: any) {
     console.error('DeleteSurvey error:', error);
@@ -307,6 +326,12 @@ export const duplicateSurvey = (req: AuthRequest, res: Response) => {
       );
     }
     const row = get('SELECT * FROM surveys WHERE id = ?', [newId]);
+    logActivity({
+      req,
+      type: 'survey_duplicated',
+      module: 'surveys',
+      description: `Создана копия опроса «${cur.name}»`,
+    });
     res.status(201).json({
       success: true,
       data: {

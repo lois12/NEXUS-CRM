@@ -5,6 +5,7 @@ import fs from 'fs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 export const getProjects = (req: AuthRequest, res: Response) => {
   try {
@@ -28,6 +29,12 @@ export const createProject = (req: AuthRequest, res: Response) => {
       [id, title, description || '', status || 'active', priority || 'medium', startDate || null, endDate || null, responsiblePerson || '', budget || 0, progress || 0, imageUrl || '']);
 
     const project = get('SELECT * FROM projects WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'project_created',
+      module: 'projects',
+      description: `Создан проект «${title}»`,
+    });
     res.status(201).json({ success: true, data: project });
   } catch (error) {
     console.error('CreateProject error:', error);
@@ -62,6 +69,12 @@ export const updateProject = (req: AuthRequest, res: Response) => {
 
     if (updates.length > 1) {
       run(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`, params);
+      logActivity({
+        req,
+        type: 'project_updated',
+        module: 'projects',
+        description: `Обновлён проект «${title || project.title}»`,
+      });
     }
 
     res.json({ success: true, message: 'Проект обновлён' });
@@ -74,7 +87,7 @@ export const updateProject = (req: AuthRequest, res: Response) => {
 export const deleteProject = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const project = get('SELECT id FROM projects WHERE id = ?', [id]);
+    const project = get('SELECT id, title FROM projects WHERE id = ?', [id]);
     if (!project) return res.status(404).json({ success: false, error: 'Проект не найден' });
     // Delete associated documents files from disk
     const docs = query('SELECT filePath FROM project_documents WHERE projectId = ?', [id]);
@@ -88,6 +101,12 @@ export const deleteProject = (req: AuthRequest, res: Response) => {
     run('DELETE FROM project_documents WHERE projectId = ?', [id]);
     run('DELETE FROM project_links WHERE projectId = ?', [id]);
     run('DELETE FROM projects WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'project_deleted',
+      module: 'projects',
+      description: `Удалён проект «${project.title}»`,
+    });
     res.json({ success: true, message: 'Проект удалён' });
   } catch (error: any) {
     console.error('DeleteProject error:', error);

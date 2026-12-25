@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
+import { logActivity } from '../utils/activityLogger';
 
 // ── Authenticated CRUD ──
 
@@ -51,6 +52,12 @@ export const createWidget = (req: AuthRequest, res: Response) => {
       [id, title, description || '', category || '', folder || '', req.user?.id]);
 
     const widget = get('SELECT * FROM widgets WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'widget_created',
+      module: 'widgets',
+      description: `Создан виджет «${title}»`,
+    });
     res.status(201).json({ success: true, data: widget });
   } catch (error) {
     console.error('CreateWidget error:', error);
@@ -80,6 +87,12 @@ export const updateWidget = (req: AuthRequest, res: Response) => {
     updates.push("updatedAt = datetime('now')");
     params.push(id);
     run(`UPDATE widgets SET ${updates.join(', ')} WHERE id = ?`, params);
+    logActivity({
+      req,
+      type: 'widget_updated',
+      module: 'widgets',
+      description: `Обновлён виджет «${title || widget.title}»`,
+    });
 
     const updated = get('SELECT * FROM widgets WHERE id = ?', [id]);
     res.json({ success: true, data: updated });
@@ -102,6 +115,12 @@ export const deleteWidget = (req: AuthRequest, res: Response) => {
 
     run('DELETE FROM widget_images WHERE widgetId = ?', [id]);
     run('DELETE FROM widgets WHERE id = ?', [id]);
+    logActivity({
+      req,
+      type: 'widget_deleted',
+      module: 'widgets',
+      description: `Удалён виджет «${widget.title}»`,
+    });
     res.json({ success: true });
   } catch (error: any) {
     console.error('DeleteWidget error:', error);

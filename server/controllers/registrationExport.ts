@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { logActivity } from '../utils/activityLogger';
 import { maskPhone, maskEmail, maskSurname, maskFullName } from '../utils/privacy';
 
 // ── Export CSV ──
@@ -134,6 +135,14 @@ export const toggleAttended = (req: AuthRequest, res: Response) => {
     const newAttended = sub.attended ? 0 : 1;
     const attendedAt = newAttended ? new Date().toISOString() : null;
     run('UPDATE registration_submissions SET attended = ?, attendedAt = ? WHERE id = ?', [newAttended, attendedAt, subId]);
+    logActivity({
+      req,
+      type: 'submission_attended',
+      module: 'registrations',
+      description: newAttended
+        ? `Отмечено посещение участника «${sub.contactName || subId}»`
+        : `Снята отметка посещения участника «${sub.contactName || subId}»`,
+    });
 
     res.json({ success: true, data: { attended: newAttended, attendedAt } });
   } catch (error) {
