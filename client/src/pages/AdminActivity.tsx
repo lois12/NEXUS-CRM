@@ -1,15 +1,18 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Activity, RefreshCw, Download, Search, Users, LogIn, LogOut,
   Upload, ClipboardCheck, FileText, ClipboardList, Brain, CheckSquare,
   Calendar, Rocket, BookOpen, ShieldCheck, SlidersHorizontal, Database,
   Trash2, Pencil, UserPlus, UserCog, Wrench, Zap, Globe,
-  ChevronDown, RotateCcw, Clock, X,
+  ChevronDown, RotateCcw, Clock, X, Radio, Pause, ArrowUp, Filter, UserCircle,
 } from 'lucide-react';
 import { dashboardApi, ActivityLogItem, ActivityUserSummary, ActivityLogResponse } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
+import { getSocket } from '../services/socket';
 import { showToast } from '../components/ui/NexusModal';
 import EmptyState from '../components/ui/EmptyState';
+import UserDossierModal from '../components/admin/UserDossierModal';
 
 const DEFAULT_TZ = 'Asia/Krasnoyarsk';
 const PAGE_SIZE = 50;
@@ -218,7 +221,10 @@ type UserSortMode = 'activity' | 'alpha' | 'online';
 
 export default function AdminActivity() {
   const { themeName } = useTheme();
+  const [searchParams] = useSearchParams();
   const colorScheme: React.CSSProperties['colorScheme'] = themeName === 'office-light' ? 'light' : 'dark';
+
+  const initialUserParam = searchParams.get('userId') || 'all';
 
   const [data, setData] = useState<ActivityLogResponse | null>(null);
   const [items, setItems] = useState<ActivityLogItem[]>([]);
@@ -227,8 +233,17 @@ export default function AdminActivity() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  // Live Socket.IO state
+  const [liveEnabled, setLiveEnabled] = useState(true);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [pendingLiveItems, setPendingLiveItems] = useState<ActivityLogItem[]>([]);
+  const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set());
+
+  // Employee dossier modal
+  const [dossierUserId, setDossierUserId] = useState<string | null>(null);
+
   // Filters
-  const [userId, setUserId] = useState<string>('all');
+  const [userId, setUserId] = useState<string>(initialUserParam);
   const [moduleFilter, setModuleFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -244,14 +259,43 @@ export default function AdminActivity() {
 
   const tz = data?.timezone || DEFAULT_TZ;
   const requestSeq = useRef(0);
+  const itemsCountRef = useRef(0);
+  const highlightTimersRef = useRef<number[]>([]);
   const todayYmd = useMemo(() => ymdInTz(new Date(), tz), [tz]);
   const yesterdayYmd = useMemo(() => offsetYmd(todayYmd, -1), [todayYmd]);
+
+  useEffect(() => {
+    itemsCountRef.current = items.length;
+  }, [items.length]);
+
+  useEffect(() => {
+    return () => {
+      for (const t of highlightTimersRef.current) window.clearTimeout(t);
+    };
+  }, []);
 
   // Debounce search input
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput.trim()), 300);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  const markHighlighted = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setHighlightedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      setHighlightedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }, 2200);
+    highlightTimersRef.current.push(timer);
+  }, []);
 
   const fetchPage = useCallback(
     async (offset: number, append: boolean) => {
@@ -275,6 +319,7 @@ export default function AdminActivity() {
           setData(payload);
           setTotal(payload.total);
           setItems((prev) => (append ? [...prev, ...payload.items] : payload.items));
+          if (!append) setPendingLiveItems([]);
         }
       } catch (err: any) {
         if (seq !== requestSeq.current) return;
@@ -293,6 +338,154 @@ export default function AdminActivity() {
   useEffect(() => {
     fetchPage(0, false);
   }, [fetchPage]);
+
+  // Helper: check whether an incoming live activity matches current filters
+  const matchesCurrentFilters = useCallback(
+    (ev: ActivityLogItem): boolean => {
+      if (userId !== 'all' && ev.userId !== userId) return false;
+      if (typeFilter !== 'all' && ev.type !== typeFilter) return false;
+      if (moduleFilter !== 'all') {
+        if (moduleFilter === 'auth' && ev.module !== 'auth' && ev.type !== 'user_login' && ev.type !== 'user_logout') return false;
+        else if (moduleFilter === 'materials' && ev.module !== 'materials' && !ev.type.startsWith('material_') && !ev.type.startsWith('file_')) return false;
+        else if (moduleFilter === 'content' && ev.module !== 'content' && !ev.type.startsWith('post_')) return false;
+        else if (moduleFilter === 'registrations' && ev.module !== 'registrations' && !ev.type.startsWith('registration_') && !ev.type.startsWith('submission_')) return false;
+        else if (moduleFilter === 'users' && ev.module !== 'users' && !(ev.type.startsWith('user_') && ev.type !== 'user_login' && ev.type !== 'user_logout')) return false;
+        else if (moduleFilter === 'admin' && ev.module !== 'admin' && !ev.type.startsWith('effects_') && !ev.type.startsWith('maintenance_') && !ev.type.startsWith('backup_') && !ev.type.includes('session')) return false;
+        else if (!['auth', 'materials', 'content', 'registrations', 'users', 'admin'].includes(moduleFilter) && ev.module !== moduleFilter) return false;
+      }
+      if (search) {
+        const q = search.toLowerCase();
+        const hay = `${ev.description} ${ev.userName} ${ev.username || ''} ${ev.ip || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (fromDate || toDate) {
+        const dt = parseSqliteUtc(ev.createdAt);
+        if (dt) {
+          const ymd = ymdInTz(dt, tz);
+          if (fromDate && ymd < fromDate) return false;
+          if (toDate && ymd > toDate) return false;
+        }
+      }
+      return true;
+    },
+    [userId, moduleFilter, typeFilter, search, fromDate, toDate, tz],
+  );
+
+  // Live Socket.IO subscription (admin:activity:new + users:online)
+  useEffect(() => {
+    const socket = getSocket();
+    setSocketConnected(socket.connected);
+    const onConnect = () => setSocketConnected(true);
+    const onDisconnect = () => setSocketConnected(false);
+
+    const onNewActivity = (ev: ActivityLogItem) => {
+      if (!ev || !ev.id) return;
+      if (!liveEnabled) {
+        if (matchesCurrentFilters(ev)) {
+          setPendingLiveItems((prev) => (prev.some((x) => x.id === ev.id) ? prev : [ev, ...prev]));
+        }
+        return;
+      }
+
+      const matches = matchesCurrentFilters(ev);
+      const canPrependImmediately =
+        matches &&
+        itemsCountRef.current <= PAGE_SIZE &&
+        (typeof window === 'undefined' || window.scrollY < 140);
+
+      // Live-update KPI stats & per-user counters
+      const ymd = ev.createdAt ? ymdInTz(parseSqliteUtc(ev.createdAt) || new Date(), tz) : '';
+      const withinDateRange = (!fromDate || ymd >= fromDate) && (!toDate || ymd <= toDate);
+      if (withinDateRange && (userId === 'all' || userId === ev.userId)) {
+        setData((prev) => {
+          if (!prev) return prev;
+          const s = prev.stats;
+          const nextStats = {
+            ...s,
+            total: s.total + 1,
+            logins: s.logins + (ev.type === 'user_login' ? 1 : 0),
+            logouts: s.logouts + (ev.type === 'user_logout' ? 1 : 0),
+            uploads: s.uploads + (['file_uploaded', 'material_uploaded', 'file_deleted', 'material_deleted'].includes(ev.type) ? 1 : 0),
+            registrations: s.registrations + (ev.module === 'registrations' || ev.type.startsWith('registration_') || ev.type.startsWith('submission_') ? 1 : 0),
+            posts: s.posts + (ev.module === 'content' || ev.type.startsWith('post_') ? 1 : 0),
+          };
+          const nextByUser = prev.byUser.map((u) => {
+            if (u.userId !== ev.userId) return u;
+            return {
+              ...u,
+              totalCount: u.totalCount + 1,
+              loginCount: u.loginCount + (ev.type === 'user_login' ? 1 : 0),
+              logoutCount: u.logoutCount + (ev.type === 'user_logout' ? 1 : 0),
+              uploadCount: u.uploadCount + (['file_uploaded', 'material_uploaded'].includes(ev.type) ? 1 : 0),
+              regCount: u.regCount + (ev.module === 'registrations' || ev.type.startsWith('registration_') || ev.type.startsWith('submission_') ? 1 : 0),
+              postCount: u.postCount + (ev.module === 'content' || ev.type.startsWith('post_') ? 1 : 0),
+              lastActionAt: ev.createdAt,
+            };
+          });
+          return { ...prev, stats: nextStats, byUser: nextByUser };
+        });
+      } else if (withinDateRange) {
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextByUser = prev.byUser.map((u) =>
+            u.userId === ev.userId ? { ...u, totalCount: u.totalCount + 1, lastActionAt: ev.createdAt } : u,
+          );
+          return { ...prev, byUser: nextByUser };
+        });
+      }
+
+      if (!matches) return;
+
+      if (canPrependImmediately) {
+        setItems((prev) => (prev.some((x) => x.id === ev.id) ? prev : [ev, ...prev]));
+        setTotal((t) => t + 1);
+        markHighlighted([ev.id]);
+      } else {
+        setPendingLiveItems((prev) => (prev.some((x) => x.id === ev.id) ? prev : [ev, ...prev]));
+      }
+    };
+
+    const onOnlineUsers = (ids: string[]) => {
+      const onlineSet = new Set(Array.isArray(ids) ? ids : []);
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          byUser: prev.byUser.map((u) => ({ ...u, online: onlineSet.has(u.userId) })),
+        };
+      });
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('admin:activity:new', onNewActivity);
+    socket.on('users:online', onOnlineUsers);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('admin:activity:new', onNewActivity);
+      socket.off('users:online', onOnlineUsers);
+    };
+  }, [liveEnabled, matchesCurrentFilters, fromDate, toDate, userId, tz, markHighlighted]);
+
+  const applyPendingLive = () => {
+    if (!pendingLiveItems.length) return;
+    if (!liveEnabled || items.length > PAGE_SIZE) {
+      setLiveEnabled(true);
+      fetchPage(0, false);
+      return;
+    }
+    const toAdd = pendingLiveItems.filter((ev) => matchesCurrentFilters(ev));
+    const ids = toAdd.map((x) => x.id);
+    setItems((prev) => {
+      const existing = new Set(prev.map((x) => x.id));
+      const fresh = toAdd.filter((x) => !existing.has(x.id));
+      return [...fresh, ...prev];
+    });
+    setTotal((t) => t + ids.length);
+    setPendingLiveItems([]);
+    markHighlighted(ids);
+  };
 
   // Date preset application
   const applyDatePreset = (preset: DatePreset) => {
@@ -505,6 +698,38 @@ export default function AdminActivity() {
             >
               <Clock className="w-3 h-3" /> {tz}
             </span>
+            <button
+              type="button"
+              onClick={() => setLiveEnabled((v) => !v)}
+              title={liveEnabled ? 'Живое обновление включено (нажмите, чтобы поставить на паузу)' : 'Живое обновление на паузе (нажмите, чтобы включить)'}
+              className="nx-press px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 transition-colors"
+              style={{
+                background: liveEnabled
+                  ? 'color-mix(in srgb, #10b981 13%, transparent)'
+                  : 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
+                color: liveEnabled ? '#10b981' : 'var(--color-text-secondary)',
+                border: liveEnabled
+                  ? '1px solid color-mix(in srgb, #10b981 34%, transparent)'
+                  : '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
+              }}
+            >
+              {liveEnabled ? (
+                <>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${socketConnected ? 'animate-pulse' : ''}`}
+                    style={{
+                      backgroundColor: socketConnected ? '#10b981' : '#f59e0b',
+                      boxShadow: socketConnected ? '0 0 6px rgba(16,185,129,0.8)' : 'none',
+                    }}
+                  />
+                  <Radio className="w-3 h-3" /> LIVE
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3 h-3" /> ПАУЗА
+                </>
+              )}
+            </button>
           </div>
           <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
             Журнал действий по каждому сотруднику: входы, выходы, загрузка файлов, регистрации, посты и все изменения в CRM
@@ -565,18 +790,32 @@ export default function AdminActivity() {
               ) : null}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setUserId('all')}
-            className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono"
-            style={{
-              background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
-              color: 'var(--color-primary)',
-              border: '1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)',
-            }}
-          >
-            <Users className="w-3.5 h-3.5" /> Все пользователи
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDossierUserId(selectedUserObj.userId)}
+              className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
+              style={{
+                background: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
+                color: 'var(--color-primary)',
+                border: '1px solid color-mix(in srgb, var(--color-primary) 36%, transparent)',
+              }}
+            >
+              <UserCircle className="w-3.5 h-3.5" /> Карточка сотрудника
+            </button>
+            <button
+              type="button"
+              onClick={() => setUserId('all')}
+              className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono"
+              style={{
+                background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
+                color: 'var(--color-text-secondary)',
+                border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
+              }}
+            >
+              <Users className="w-3.5 h-3.5" /> Все пользователи
+            </button>
+          </div>
         </div>
       )}
 
@@ -790,14 +1029,9 @@ export default function AdminActivity() {
                   const roleLabel = ROLE_LABELS[u.role] || u.role || '';
                   const lastTime = u.lastActionAt || u.lastSeen;
                   return (
-                    <button
+                    <div
                       key={u.userId}
-                      type="button"
-                      onClick={() => {
-                        setUserId(u.userId);
-                        setMobileUsersOpen(false);
-                      }}
-                      className="w-full nx-press text-left p-2.5 min-h-[52px] rounded-xl transition-all"
+                      className="w-full text-left p-2.5 min-h-[52px] rounded-xl transition-all"
                       style={{
                         background: isSelected
                           ? 'color-mix(in srgb, var(--color-primary) 12%, transparent)'
@@ -808,7 +1042,13 @@ export default function AdminActivity() {
                       }}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        {/* Clicking user opens unified employee dossier */}
+                        <button
+                          type="button"
+                          onClick={() => setDossierUserId(u.userId)}
+                          className="nx-press flex items-center gap-2.5 min-w-0 flex-1 text-left group"
+                          title={`Открыть карточку сотрудника: ${u.fullName}`}
+                        >
                           <div className="relative flex-shrink-0">
                             <div
                               className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-xs font-mono font-bold"
@@ -840,10 +1080,11 @@ export default function AdminActivity() {
                           </div>
                           <div className="min-w-0">
                             <div
-                              className="text-xs font-semibold truncate"
+                              className="text-xs font-semibold truncate group-hover:underline flex items-center gap-1"
                               style={{ color: isSelected ? 'var(--color-primary)' : 'var(--color-text-primary)' }}
                             >
-                              {u.fullName}
+                              <span className="truncate">{u.fullName}</span>
+                              <UserCircle className="w-3 h-3 opacity-45 group-hover:opacity-100 flex-shrink-0" />
                             </div>
                             <div
                               className="text-[10px] font-mono truncate"
@@ -852,20 +1093,43 @@ export default function AdminActivity() {
                               {u.position || roleLabel || u.username}
                             </div>
                           </div>
-                        </div>
+                        </button>
 
-                        <span
-                          className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold flex-shrink-0"
-                          style={{
-                            background:
-                              u.totalCount > 0
-                                ? 'color-mix(in srgb, var(--color-primary) 14%, transparent)'
-                                : 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
-                            color: u.totalCount > 0 ? 'var(--color-primary)' : 'var(--color-text-tertiary)',
-                          }}
-                        >
-                          {u.totalCount}
-                        </span>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <span
+                            className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold"
+                            style={{
+                              background:
+                                u.totalCount > 0
+                                  ? 'color-mix(in srgb, var(--color-primary) 14%, transparent)'
+                                  : 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
+                              color: u.totalCount > 0 ? 'var(--color-primary)' : 'var(--color-text-tertiary)',
+                            }}
+                          >
+                            {u.totalCount}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserId(isSelected ? 'all' : u.userId);
+                              setMobileUsersOpen(false);
+                            }}
+                            title={isSelected ? 'Снять фильтр по пользователю' : `Фильтровать журнал: ${u.fullName}`}
+                            aria-label={isSelected ? 'Снять фильтр по пользователю' : `Фильтровать журнал: ${u.fullName}`}
+                            className="p-1.5 min-w-[30px] min-h-[30px] rounded-lg inline-flex items-center justify-center transition-colors"
+                            style={{
+                              background: isSelected
+                                ? 'color-mix(in srgb, var(--color-primary) 20%, transparent)'
+                                : 'color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
+                              color: isSelected ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                              border: isSelected
+                                ? '1px solid color-mix(in srgb, var(--color-primary) 38%, transparent)'
+                                : '1px solid color-mix(in srgb, var(--color-border) 32%, transparent)',
+                            }}
+                          >
+                            <Filter className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Mini breakdown per user */}
@@ -894,7 +1158,7 @@ export default function AdminActivity() {
                           )}
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })
               )}
@@ -1078,7 +1342,7 @@ export default function AdminActivity() {
             </div>
           </div>
 
-          {/* Counter summary */}
+          {/* Counter summary + live pending banner */}
           <div
             className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] font-mono"
             style={{
@@ -1094,6 +1358,23 @@ export default function AdminActivity() {
               <Globe className="w-3 h-3" /> Время: Красноярск (UTC+7)
             </span>
           </div>
+
+          {pendingLiveItems.length > 0 && (
+            <button
+              type="button"
+              onClick={applyPendingLive}
+              className="nx-press w-full py-2.5 px-4 rounded-xl text-xs font-mono font-bold inline-flex items-center justify-center gap-2 transition-all"
+              style={{
+                background: 'color-mix(in srgb, #10b981 14%, transparent)',
+                color: '#10b981',
+                border: '1px solid color-mix(in srgb, #10b981 36%, transparent)',
+                boxShadow: '0 0 16px color-mix(in srgb, #10b981 12%, transparent)',
+              }}
+            >
+              <ArrowUp className="w-4 h-4" />
+              Показать новые действия (+{pendingLiveItems.length})
+            </button>
+          )}
 
           {/* Feed content */}
           {loading ? (
@@ -1144,15 +1425,19 @@ export default function AdminActivity() {
                       const Icon = meta.icon;
                       const dt = parseSqliteUtc(item.createdAt);
                       const roleLabel = item.role ? ROLE_LABELS[item.role] || item.role : '';
-                      const isSelectedUser = userId === item.userId;
+                      const isHighlighted = highlightedIds.has(item.id);
 
                       return (
                         <div
                           key={item.id}
-                          className="rounded-xl px-3 py-2.5 flex items-start justify-between gap-3 transition-colors duration-150"
+                          className="rounded-xl px-3 py-2.5 flex items-start justify-between gap-3 transition-all duration-300"
                           style={{
-                            background: 'color-mix(in srgb, var(--color-text-primary) 3%, transparent)',
-                            border: '1px solid color-mix(in srgb, var(--color-border) 28%, transparent)',
+                            background: isHighlighted
+                              ? 'color-mix(in srgb, #10b981 10%, transparent)'
+                              : 'color-mix(in srgb, var(--color-text-primary) 3%, transparent)',
+                            border: isHighlighted
+                              ? '1px solid color-mix(in srgb, #10b981 45%, transparent)'
+                              : '1px solid color-mix(in srgb, var(--color-border) 28%, transparent)',
                           }}
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1190,15 +1475,15 @@ export default function AdminActivity() {
                               </div>
 
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono">
-                                {/* Clickable user pill */}
+                                {/* Clickable user pill -> opens employee dossier */}
                                 <button
                                   type="button"
-                                  onClick={() => setUserId(isSelectedUser ? 'all' : item.userId)}
+                                  onClick={() => setDossierUserId(item.userId)}
                                   className="inline-flex items-center gap-1.5 hover:underline transition-colors"
                                   style={{
-                                    color: isSelectedUser ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                                    color: 'var(--color-text-secondary)',
                                   }}
-                                  title={isSelectedUser ? 'Показать всех пользователей' : `Показать все действия: ${item.userName}`}
+                                  title={`Открыть карточку сотрудника: ${item.userName}`}
                                 >
                                   <span
                                     className="w-4 h-4 rounded-full overflow-hidden inline-flex items-center justify-center text-[9px] font-bold flex-shrink-0"
@@ -1293,6 +1578,13 @@ export default function AdminActivity() {
           )}
         </section>
       </div>
+
+      {/* Unified employee dossier modal */}
+      <UserDossierModal
+        userId={dossierUserId}
+        onClose={() => setDossierUserId(null)}
+        onDataChanged={() => fetchPage(0, false)}
+      />
     </div>
   );
 }

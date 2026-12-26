@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { get, run } from '../db/database';
+import { broadcastAdminActivity } from './adminLive';
 
 export interface LogActivityParams {
   userId?: string | null;
@@ -37,7 +38,7 @@ export function logActivity(params: LogActivityParams): void {
       req._activityLogged = true;
     }
 
-    const userRow = get('SELECT id, fullName, username FROM users WHERE id = ?', [userId]);
+    const userRow = get('SELECT id, fullName, username, avatar, role, position FROM users WHERE id = ?', [userId]);
     if (!userRow) return;
 
     const actorName = (params.actorName || userRow.fullName || userRow.username || '').slice(0, 120);
@@ -45,12 +46,30 @@ export function logActivity(params: LogActivityParams): void {
     const description = String(params.description || '').trim().slice(0, 400);
     if (!description) return;
 
+    const id = uuidv4();
+    const mod = params.module || 'other';
     run(
       `INSERT INTO activities (id, type, description, userId, module, actorName, ip)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [uuidv4(), params.type, description, userId, params.module || 'other', actorName, ip || null],
+      [id, params.type, description, userId, mod, actorName, ip || null],
       true,
     );
+
+    broadcastAdminActivity({
+      id,
+      type: params.type,
+      module: mod,
+      description,
+      userId,
+      actorName,
+      userName: actorName,
+      username: userRow.username || '',
+      avatar: userRow.avatar || null,
+      role: userRow.role || null,
+      position: userRow.position || null,
+      ip: ip || '',
+      createdAt: new Date().toISOString(),
+    });
   } catch (err) {
     console.error('logActivity error:', err);
   }

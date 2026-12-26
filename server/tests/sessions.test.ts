@@ -8,6 +8,7 @@ import dashboardRoutes from '../routes/dashboard';
 import { generateToken } from '../middleware/auth';
 import { run, query } from '../db/database';
 import { parseUserAgent } from '../utils/sessionTracker';
+import { setAdminLiveBridge } from '../utils/adminLive';
 import { setupTestDb } from './helpers/testDb';
 
 const app = express();
@@ -226,5 +227,104 @@ describe('Session Management API (/api/sessions)', () => {
     const after = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${jwt}`);
     expect(after.status).toBe(401);
     expect(after.body.code).toBe('SESSION_REVOKED');
+  });
+
+  it('returns unified employee dossier at GET /api/sessions/user/:userId/summary for super_admin only', async () => {
+    // Create a fresh boss user so earlier revoke-all-others test doesn't invalidate its iat
+    const hash = bcrypt.hashSync('secret123', 10);
+    run(
+      `INSERT OR IGNORE INTO users (id, username, password, email, fullName, role, roles, position)
+       VALUES ('sess-boss-2', 'sessboss2', ?, 'sessboss2@test.local', 'Борис Рук', 'руководитель', 'руководитель', 'Руководитель')`,
+      [hash],
+    );
+    const freshBossToken = generateToken({
+      id: 'sess-boss-2',
+      username: 'sessboss2',
+      role: 'руководитель',
+      roles: ['руководитель'],
+    });
+
+    // Non-super denied
+    const denied = await request(app)
+      .get('/api/sessions/user/sess-worker-1/summary')
+      .set('Authorization', `Bearer ${freshBossToken}`);
+    expect(denied.status).toBe(403);
+
+    // Seed content created by worker
+    run(
+      `INSERT INTO content_posts (id, title, content, platform, status, authorId)
+       VALUES ('post-dossier-1', 'Пост от Марии', 'Текст', 'telegram', 'черновик', 'sess-worker-1')`,
+    );
+    run(
+      `INSERT INTO registrations (id, title, publicSlug, createdBy, status)
+       VALUES ('reg-dossier-1', 'Экскурсия Марии', 'exc-maria', 'sess-worker-1', 'active')`,
+    );
+    run(
+      `INSERT INTO materials (id, name, type, url, size, uploadedBy)
+       VALUES ('mat-dossier-1', 'смета.xlsx', 'document', '/uploads/smeta.xlsx', 2048, 'sess-worker-1')`,
+    );
+
+    // Login worker to have an active session and login activity
+    await request(app)
+      .post('/api/auth/login')
+      .set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0 Safari/537.36')
+      .send({ username: 'sessworker', password: 'secret123' });
+
+    const res = await request(app)
+      .get('/api/sessions/user/sess-worker-1/summary')
+      .set('Authorization', `Bearer ${superToken()}`);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.user.id).toBe('sess-worker-1');
+    expect(res.body.data.user.fullName).toBe('Мария Редактор');
+    expect(res.body.data.counts.posts).toBe(1);
+    expect(res.body.data.counts.registrations).toBe(1);
+    expect(res.body.data.counts.files).toBe(1);
+    expect(res.body.data.counts.activeSessions).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.sessions.length).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.recentActivities.length).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.createdContent.posts[0].title).toBe('Пост от Марии');
+    expect(res.body.data.createdContent.registrations[0].title).toBe('Экскурсия Марии');
+    expect(res.body.data.createdContent.files[0].name).toBe('смета.xlsx');
+
+    const missing = await request(app)
+      .get('/api/sessions/user/nonexistent-id/summary')
+      .set('Authorization', `Bearer ${superToken()}`);
+    expect(missing.status).toBe(404);
+  });
+
+  it('emits real-time admin:activity:new and admin:sessions:changed events via adminLive bridge', async () => {
+    const events: { event: string; payload: any }[] = [];
+    setAdminLiveBridge(
+      (event, payload) => events.push({ event, payload }),
+      () => ['sess-worker-1'],
+    );
+    try {
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'sessworker', password: 'secret123' });
+      expect(loginRes.status).toBe(200);
+
+      const sessEv = events.find((e) => e.event === 'admin:sessions:changed' && e.payload?.reason === 'login');
+      expect(sessEv).toBeDefined();
+      expect(sessEv.payload.session.userId).toBe('sess-worker-1');
+      expect(sessEv.payload.session.deviceLabel).toBeDefined();
+
+      const actEv = events.find((e) => e.event === 'admin:activity:new' && e.payload?.type === 'user_login');
+      expect(actEv).toBeDefined();
+      expect(actEv.payload.userId).toBe('sess-worker-1');
+      expect(actEv.payload.userName).toBe('Мария Редактор');
+
+      const sid = sessEv.payload.session.id;
+      const revRes = await request(app)
+        .delete(`/api/sessions/${sid}`)
+        .set('Authorization', `Bearer ${superToken()}`);
+      expect(revRes.status).toBe(200);
+      const revEv = events.find((e) => e.event === 'admin:sessions:changed' && e.payload?.reason === 'revoked');
+      expect(revEv).toBeDefined();
+      expect(revEv.payload.sessionId).toBe(sid);
+    } finally {
+      setAdminLiveBridge(() => {}, () => []);
+    }
   });
 });

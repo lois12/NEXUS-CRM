@@ -123,7 +123,7 @@ export const usersApi = {
   create: (data: Partial<User> & { password: string }): Promise<ApiResponse<User>> =>
     api.post('/users', data).then((res) => res.data),
   
-  update: (id: string, data: Partial<User>): Promise<ApiResponse<User>> =>
+  update: (id: string, data: Partial<User> & { password?: string }): Promise<ApiResponse<User>> =>
     api.put(`/users/${id}`, data).then((res) => res.data),
   
   delete: (id: string): Promise<ApiResponse<void>> =>
@@ -445,9 +445,50 @@ export interface SessionsResponse {
   timezone: string;
 }
 
+export interface UserDossierResponse {
+  user: {
+    id: string;
+    username: string;
+    email: string;
+    fullName: string;
+    role: string;
+    roles: string[];
+    avatar: string;
+    position: string;
+    about: string;
+    status: string;
+    lastSeen: string | null;
+    createdAt: string | null;
+    online: boolean;
+    sessionsRevokedBefore: string | null;
+  };
+  counts: {
+    totalActions: number;
+    logins: number;
+    logouts: number;
+    uploads: number;
+    posts: number;
+    registrations: number;
+    files: number;
+    tasks: number;
+    activeSessions: number;
+  };
+  sessions: UserSessionItem[];
+  recentActivities: ActivityLogItem[];
+  createdContent: {
+    posts: { id: string; title: string; platform?: string; platforms?: string; status?: string; scheduledDate?: string | null; createdAt: string }[];
+    registrations: { id: string; title: string; eventDate?: string | null; status?: string; createdAt: string }[];
+    files: { id: string; name: string; type?: string; size?: number; url?: string; createdAt: string }[];
+  };
+  timezone: string;
+}
+
 export const sessionsApi = {
   getAll: (params?: SessionsQuery): Promise<ApiResponse<SessionsResponse>> =>
     api.get('/sessions', { params }).then((res) => res.data),
+
+  getUserDossier: (userId: string): Promise<ApiResponse<UserDossierResponse>> =>
+    api.get(`/sessions/user/${encodeURIComponent(userId)}/summary`).then((res) => res.data),
 
   revoke: (sessionId: string): Promise<ApiResponse<void>> =>
     api.delete(`/sessions/${encodeURIComponent(sessionId)}`).then((res) => res.data),

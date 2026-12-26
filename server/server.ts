@@ -56,6 +56,7 @@ import {
   hashToken,
   setSessionSocketBridge,
 } from './utils/sessionTracker';
+import { setAdminLiveBridge } from './utils/adminLive';
 
 const app = express();
 const PORT: number = Number(process.env.PORT) || 8080;
@@ -320,6 +321,16 @@ async function start() {
 
     const onlineUsers = new Map<string, string>();
 
+    const getOnlineUserIds = () => Array.from(new Set(onlineUsers.values()));
+
+    // Real-time live feed strictly for super_admin sockets
+    setAdminLiveBridge(
+      (event, payload) => {
+        io.to('admin:live').emit(event, payload);
+      },
+      getOnlineUserIds,
+    );
+
     // Immediate Socket.IO disconnect & notification when admin revokes a session
     setSessionSocketBridge({
       disconnectSession(sessionId, userId, reason, tokenHash) {
@@ -357,7 +368,11 @@ async function start() {
       if (sessionId) {
         socket.join(`session:${sessionId}`);
       }
-      io.emit('users:online', Array.from(new Set(onlineUsers.values())));
+      const callerRoles: string[] = Array.isArray(user.roles) ? user.roles : [user.role];
+      if (user.role === 'super_admin' || callerRoles.includes('super_admin')) {
+        socket.join('admin:live');
+      }
+      io.emit('users:online', getOnlineUserIds());
 
       socket.on('chat:join', (conversationId: string) => {
         // General chat — any authenticated user can join
@@ -376,7 +391,7 @@ async function start() {
 
       socket.on('disconnect', () => {
         onlineUsers.delete(socket.id);
-        io.emit('users:online', Array.from(new Set(onlineUsers.values())));
+        io.emit('users:online', getOnlineUserIds());
       });
     });
 

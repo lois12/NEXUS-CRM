@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { get, run } from '../db/database';
+import { broadcastAdminSessionEvent } from './adminLive';
 
 export type DeviceType = 'desktop' | 'mobile' | 'tablet' | 'api';
 export type LoginMethod = 'password' | 'qr' | 'legacy';
@@ -199,8 +200,48 @@ export function createUserSession(params: {
       true,
     );
     // Store precise ms timestamp so a fresh login in the same second as a global revoke is accepted
-    run(`UPDATE user_sessions SET createdAt = ? WHERE id = ?`, [new Date(nowMs).toISOString(), id], true);
+    const createdIso = new Date(nowMs).toISOString();
+    run(`UPDATE user_sessions SET createdAt = ? WHERE id = ?`, [createdIso, id], true);
     maybeCleanupOldSessions();
+
+    const uRow = get<any>(
+      'SELECT fullName, username, avatar, role, position FROM users WHERE id = ?',
+      [params.userId],
+    );
+    broadcastAdminSessionEvent({
+      reason: 'login',
+      userId: params.userId,
+      sessionId: id,
+      session: {
+        id,
+        userId: params.userId,
+        userName: uRow?.fullName || uRow?.username || 'Пользователь',
+        username: uRow?.username || '',
+        avatar: uRow?.avatar || '',
+        role: uRow?.role || '',
+        position: uRow?.position || '',
+        deviceLabel: parsed.deviceLabel,
+        deviceType: parsed.deviceType,
+        browser: parsed.browser,
+        os: parsed.os,
+        userAgent: ua,
+        ip,
+        loginMethod,
+        rememberMe: Boolean(rememberMe),
+        createdAt: createdIso,
+        lastActiveAt: createdIso,
+        expiresAt,
+        revokedAt: null,
+        revokedBy: null,
+        revokedByName: null,
+        revokeReason: '',
+        revokeReasonLabel: '',
+        isActive: true,
+        isExpired: false,
+        isOnline: true,
+        isCurrent: false,
+      },
+    });
   } catch (err) {
     console.error('createUserSession error:', err);
   }
@@ -404,6 +445,7 @@ export function revokeCurrentSession(decoded: DecodedJwtPayload | undefined, tok
         [reason, decoded.sid],
         true,
       );
+      broadcastAdminSessionEvent({ reason: 'logout', userId: decoded.id, sessionId: decoded.sid });
       return;
     }
     if (token) {
@@ -414,6 +456,7 @@ export function revokeCurrentSession(decoded: DecodedJwtPayload | undefined, tok
         [reason, th],
         true,
       );
+      broadcastAdminSessionEvent({ reason: 'logout', userId: decoded.id, sessionId: null });
     }
   } catch { /* ignore */ }
 }
