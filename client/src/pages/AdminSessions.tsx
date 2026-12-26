@@ -138,6 +138,14 @@ export default function AdminSessions() {
     highlightTimersRef.current.push(timer);
   }, []);
 
+  const openDossier = useCallback((id?: string | null) => {
+    if (!id) {
+      showToast('Карточка для этой записи недоступна', 'error');
+      return;
+    }
+    setDossierUserId(id);
+  }, []);
+
   const fetchSessions = useCallback(async (silent = false) => {
     const seq = ++requestSeq.current;
     if (!silent) setLoading(true);
@@ -596,7 +604,7 @@ export default function AdminSessions() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setDossierUserId(selectedUserObj.userId)}
+              onClick={() => openDossier(selectedUserObj.userId)}
               className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
               style={{
                 background: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
@@ -851,7 +859,10 @@ export default function AdminSessions() {
                         {/* Clicking user opens unified employee dossier */}
                         <button
                           type="button"
-                          onClick={() => setDossierUserId(u.userId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDossier(u.userId);
+                          }}
                           className="nx-press flex items-center gap-2.5 min-w-0 flex-1 text-left group"
                           title={`Открыть карточку сотрудника: ${u.fullName}`}
                         >
@@ -1245,7 +1256,10 @@ export default function AdminSessions() {
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono">
                             <button
                               type="button"
-                              onClick={() => setDossierUserId(s.userId)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDossier(s.userId);
+                              }}
                               className="inline-flex items-center gap-1.5 hover:underline"
                               style={{ color: 'var(--color-text-primary)' }}
                               title={`Открыть карточку сотрудника: ${s.userName}`}

@@ -2084,8 +2084,10 @@ input[type="file"]::file-selector-button:hover {
 .nx-rise-5 { animation-delay: 240ms; }
 
 /* ===== Плавные переходы между страницами ===== */
+/* Важно: используем fill-mode: backwards, а не both — иначе в Chromium анимация
+   с transform остаётся containing block для position: fixed во всех потомках. */
 @keyframes nx-page-enter {
-  from { opacity: 0; transform: translateY(7px); }
+  from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
 @keyframes nx-page-enter-lite {
@@ -2093,7 +2095,7 @@ input[type="file"]::file-selector-button:hover {
   to   { opacity: 1; }
 }
 .nx-page-enter {
-  animation: nx-page-enter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nx-page-enter 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Скелетон загрузки чанка: появляется с задержкой 90ms, чтобы на быстрых переходах не мигал */

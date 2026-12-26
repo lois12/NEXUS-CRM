@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   X, RefreshCw, KeyRound, Activity, FileText, ClipboardCheck, Upload,
   LogOut, Monitor, Smartphone, Tablet, Terminal, Globe,
-  ExternalLink, Lock, Eye, EyeOff, Wand2, ChevronRight, Mail,
+  ExternalLink, Lock, Eye, EyeOff, Wand2, ChevronRight, Mail, AlertTriangle,
 } from 'lucide-react';
 import { sessionsApi, usersApi, UserDossierResponse, UserSessionItem } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -134,11 +135,13 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
   const { themeName } = useTheme();
   const { user: currentUser } = useAuth();
   const navigate = useNavigate();
-  const colorScheme: React.CSSProperties['colorScheme'] = themeName === 'office-light' ? 'light' : 'dark';
+  const isLight = themeName === 'office-light';
+  const colorScheme: React.CSSProperties['colorScheme'] = isLight ? 'light' : 'dark';
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
 
   const [data, setData] = useState<UserDossierResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<DossierTab>('sessions');
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
@@ -155,17 +158,33 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
     async (silent = false) => {
       if (!userId) return;
       const seq = ++reqSeq.current;
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
       try {
         const res = await sessionsApi.getUserDossier(userId);
         if (seq !== reqSeq.current) return;
-        if (res.success && res.data) {
+        if (res.success && res.data && res.data.user) {
           setData(res.data);
+          setErrorMsg(null);
+        } else {
+          setErrorMsg(res.error || 'Не удалось загрузить данные сотрудника');
         }
       } catch (err: any) {
         if (seq !== reqSeq.current) return;
+        const msg =
+          err?.response?.data?.error ||
+          (err?.response?.status === 404
+            ? 'Пользователь не найден (возможно, был удалён)'
+            : err?.response?.status === 403
+              ? 'Недостаточно прав для просмотра карточки'
+              : err?.response?.status === 500
+                ? 'Ошибка сервера при загрузке карточки'
+                : 'Не удалось загрузить карточку сотрудника');
         if (!silent) {
-          showToast(err?.response?.data?.error || 'Не удалось загрузить карточку сотрудника', 'error');
+          setErrorMsg(msg);
+          showToast(msg, 'error');
         }
       } finally {
         if (seq === reqSeq.current && !silent) setLoading(false);
@@ -177,15 +196,30 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
   useEffect(() => {
     if (!userId) {
       setData(null);
+      setLoading(false);
+      setErrorMsg(null);
       setShowPassForm(false);
       setNewPassword('');
       return;
     }
+    setData(null);
     setTab('sessions');
     setShowPassForm(false);
     setNewPassword('');
+    setErrorMsg(null);
+    setLoading(true);
     loadDossier(false);
   }, [userId, loadDossier]);
+
+  // Lock background scroll while modal is open
+  useEffect(() => {
+    if (!userId || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [userId]);
 
   // Escape to close
   useEffect(() => {
@@ -221,13 +255,14 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
     };
   }, [userId, loadDossier]);
 
-  if (!userId) return null;
+  if (!userId || typeof document === 'undefined') return null;
 
   const tz = data?.timezone || DEFAULT_TZ;
   const u = data?.user;
   const counts = data?.counts;
   const isSelf = Boolean(u && currentUser && u.id === currentUser.id);
 
+  const cardBg = isLight ? '#ffffff' : 'var(--color-bg)';
   const inputStyle: React.CSSProperties = {
     background: 'color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
     border: '1px solid color-mix(in srgb, var(--color-border) 50%, transparent)',
@@ -308,13 +343,13 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
     navigate(`/admin/sessions?userId=${encodeURIComponent(u.id)}`);
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       style={{
-        backgroundColor: 'rgba(0, 0, 0, 0.58)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        backgroundColor: isLight ? 'rgba(15, 23, 42, 0.45)' : 'rgba(0, 0, 0, 0.65)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
       }}
       onClick={onClose}
       role="presentation"
@@ -332,11 +367,13 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
       />
 
       <div
-        className="glass w-full max-w-3xl max-h-[88vh] rounded-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl max-h-[calc(100dvh-2rem)] rounded-2xl flex flex-col overflow-hidden relative my-auto"
         style={{
-          backgroundColor: 'var(--color-bg)',
-          borderColor: 'color-mix(in srgb, var(--color-primary) 32%, transparent)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
+          backgroundColor: cardBg,
+          border: '1px solid color-mix(in srgb, var(--color-primary) 32%, var(--color-border))',
+          boxShadow: isLight
+            ? '0 24px 64px rgba(15, 23, 42, 0.22)'
+            : '0 24px 72px rgba(0, 0, 0, 0.72), 0 0 24px color-mix(in srgb, var(--color-primary) 10%, transparent)',
           colorScheme,
         }}
         onClick={(e) => e.stopPropagation()}
@@ -350,11 +387,20 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
           style={{ borderColor: 'color-mix(in srgb, var(--color-border) 35%, transparent)' }}
         >
           {loading && !u ? (
-            <div className="flex items-center gap-3 animate-pulse flex-1">
-              <div className="w-14 h-14 rounded-full bg-white/10" />
-              <div className="space-y-2 flex-1">
-                <div className="h-5 w-48 rounded bg-white/10" />
-                <div className="h-3.5 w-32 rounded bg-white/10" />
+            <div className="flex items-center gap-3 animate-pulse flex-1 min-w-0">
+              <div
+                className="w-14 h-14 rounded-2xl flex-shrink-0"
+                style={{ background: 'color-mix(in srgb, var(--color-text-primary) 10%, transparent)' }}
+              />
+              <div className="space-y-2 flex-1 min-w-0">
+                <div
+                  className="h-5 w-48 max-w-full rounded"
+                  style={{ background: 'color-mix(in srgb, var(--color-text-primary) 10%, transparent)' }}
+                />
+                <div
+                  className="h-3.5 w-32 rounded"
+                  style={{ background: 'color-mix(in srgb, var(--color-text-primary) 7%, transparent)' }}
+                />
               </div>
             </div>
           ) : u ? (
@@ -380,7 +426,7 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
                     style={{
                       backgroundColor: '#10b981',
                       boxShadow: '0 0 8px rgba(16,185,129,0.85)',
-                      border: '2px solid var(--color-bg)',
+                      border: `2px solid ${cardBg}`,
                     }}
                     title="Сейчас в сети"
                   />
@@ -434,18 +480,29 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono"
                   style={{ color: 'var(--color-text-secondary)' }}
                 >
-                  <span>@{u.username}</span>
+                  {u.username && <span>@{u.username}</span>}
                   {u.position && <span>· {u.position}</span>}
                   {u.email && (
                     <span className="inline-flex items-center gap-1">
                       · <Mail className="w-3 h-3" /> {u.email}
                     </span>
                   )}
-                  {u.createdAt && <span style={{ color: 'var(--color-text-tertiary)' }}>· в CRM с {formatDateTimeTz(u.createdAt, tz)}</span>}
+                  {u.createdAt && (
+                    <span style={{ color: 'var(--color-text-tertiary)' }}>
+                      · в CRM с {formatDateTimeTz(u.createdAt, tz)}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0" style={{ color: '#f59e0b' }} />
+              <h2 id="dossier-title" className="text-base font-bold font-mono" style={{ color: 'var(--color-text-primary)' }}>
+                Карточка сотрудника
+              </h2>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
@@ -453,6 +510,7 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
               onClick={() => loadDossier(false)}
               disabled={loading}
               aria-label="Обновить карточку"
+              title="Обновить карточку"
               className="nx-press p-2 min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center"
               style={{
                 background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
@@ -466,21 +524,84 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
               type="button"
               onClick={onClose}
               aria-label="Закрыть карточку"
-              className="nx-press p-2 min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center"
+              className="nx-press inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-mono font-semibold"
               style={{
-                background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
-                color: 'var(--color-text-secondary)',
-                border: '1px solid color-mix(in srgb, var(--color-border) 40%, transparent)',
+                background: 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
+                color: 'var(--color-text-primary)',
+                border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
               }}
             >
               <X className="w-4 h-4" />
+              <span className="hidden sm:inline">Закрыть</span>
             </button>
           </div>
         </div>
 
         {/* ── Scrollable body ── */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {u && counts && (
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+          {loading && !u ? (
+            <div className="space-y-3 py-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Array.from({ length: 5 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="h-14 rounded-xl animate-pulse"
+                    style={{ background: 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)' }}
+                  />
+                ))}
+              </div>
+              <div
+                className="h-28 rounded-xl animate-pulse"
+                style={{ background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)' }}
+              />
+              <div
+                className="h-28 rounded-xl animate-pulse"
+                style={{ background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)' }}
+              />
+            </div>
+          ) : errorMsg && !u ? (
+            <div className="py-8 px-4 text-center space-y-3">
+              <div
+                className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                style={{
+                  background: 'color-mix(in srgb, #ef4444 12%, transparent)',
+                  color: '#ef4444',
+                  border: '1px solid color-mix(in srgb, #ef4444 30%, transparent)',
+                }}
+              >
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-sm font-bold font-mono" style={{ color: 'var(--color-text-primary)' }}>
+                  Не удалось открыть карточку
+                </div>
+                <p className="text-xs font-mono max-w-md mx-auto" style={{ color: 'var(--color-text-secondary)' }}>
+                  {errorMsg}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => loadDossier(false)}
+                  className="btn-primary nx-press inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-mono font-bold"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Повторить
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="nx-press inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-mono"
+                  style={{
+                    background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
+                    color: 'var(--color-text-secondary)',
+                    border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
+                  }}
+                >
+                  Закрыть
+                </button>
+              </div>
+            </div>
+          ) : u && counts ? (
             <>
               {/* Quick management actions */}
               <div className="flex flex-wrap items-center gap-2">
@@ -930,9 +1051,10 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
                 </div>
               )}
             </>
-          )}
+          ) : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

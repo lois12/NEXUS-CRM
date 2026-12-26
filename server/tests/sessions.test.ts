@@ -42,6 +42,13 @@ function superToken() {
   });
 }
 
+async function freshSuperToken() {
+  const res = await request(app)
+    .post('/api/auth/login')
+    .send({ username: 'sesssuper', password: 'secret123' });
+  return res.body.data.token as string;
+}
+
 function bossToken() {
   return generateToken({
     id: 'test-admin-id',
@@ -270,9 +277,10 @@ describe('Session Management API (/api/sessions)', () => {
       .set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0 Safari/537.36')
       .send({ username: 'sessworker', password: 'secret123' });
 
+    const superJwt = await freshSuperToken();
     const res = await request(app)
       .get('/api/sessions/user/sess-worker-1/summary')
-      .set('Authorization', `Bearer ${superToken()}`);
+      .set('Authorization', `Bearer ${superJwt}`);
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.user.id).toBe('sess-worker-1');
@@ -289,8 +297,22 @@ describe('Session Management API (/api/sessions)', () => {
 
     const missing = await request(app)
       .get('/api/sessions/user/nonexistent-id/summary')
-      .set('Authorization', `Bearer ${superToken()}`);
+      .set('Authorization', `Bearer ${superJwt}`);
     expect(missing.status).toBe(404);
+
+    // User with zero sessions and zero content should still return a valid 200 dossier
+    run(
+      `INSERT OR IGNORE INTO users (id, username, password, email, fullName, role, roles)
+       VALUES ('sess-empty-1', 'emptyuser', 'hash', 'emptyuser@test.local', 'Пустой Сотрудник', 'редактор', 'редактор')`,
+    );
+    const emptyDossier = await request(app)
+      .get('/api/sessions/user/sess-empty-1/summary')
+      .set('Authorization', `Bearer ${superJwt}`);
+    expect(emptyDossier.status).toBe(200);
+    expect(emptyDossier.body.data.user.fullName).toBe('Пустой Сотрудник');
+    expect(emptyDossier.body.data.counts.activeSessions).toBe(0);
+    expect(emptyDossier.body.data.sessions).toEqual([]);
+    expect(emptyDossier.body.data.recentActivities).toEqual([]);
   });
 
   it('emits real-time admin:activity:new and admin:sessions:changed events via adminLive bridge', async () => {
@@ -316,9 +338,10 @@ describe('Session Management API (/api/sessions)', () => {
       expect(actEv.payload.userName).toBe('Мария Редактор');
 
       const sid = sessEv.payload.session.id;
+      const superJwt = await freshSuperToken();
       const revRes = await request(app)
         .delete(`/api/sessions/${sid}`)
-        .set('Authorization', `Bearer ${superToken()}`);
+        .set('Authorization', `Bearer ${superJwt}`);
       expect(revRes.status).toBe(200);
       const revEv = events.find((e) => e.event === 'admin:sessions:changed' && e.payload?.reason === 'revoked');
       expect(revEv).toBeDefined();

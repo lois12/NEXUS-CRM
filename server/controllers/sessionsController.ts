@@ -460,17 +460,26 @@ function safeQuery<T = any>(sql: string, params: any[] = []): T[] {
   }
 }
 
+function safeGet<T = any>(sql: string, params: any[] = []): T | null {
+  try {
+    return get<T>(sql, params);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * GET /api/sessions/user/:userId/summary — unified employee dossier (super_admin only)
  */
 export const getUserDossier = (req: AuthRequest, res: Response) => {
   try {
     const { userId } = req.params;
-    const user = get<any>(
-      `SELECT id, username, email, fullName, role, roles, avatar, position, about, status, lastSeen, createdAt, updatedAt, sessionsRevokedBefore
-       FROM users WHERE id = ?`,
-      [userId],
-    );
+    if (!userId) {
+      throw new HttpError(400, 'Не указан идентификатор пользователя');
+    }
+
+    // SELECT * never fails if an optional column is missing on older VPS schemas
+    const user = safeGet<any>('SELECT * FROM users WHERE id = ?', [userId]);
     if (!user) {
       throw new HttpError(404, 'Пользователь не найден');
     }
@@ -479,16 +488,11 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
     const currentSessionId = req.sessionId || req.user?.sid || null;
     const currentTokenHash = getCallerTokenHash(req);
 
-    // Active sessions of this user
+    // Active sessions of this user (no JOIN needed — user already loaded via SELECT *)
     const sessionRows = safeQuery<any>(
-      `SELECT s.id, s.userId, s.tokenHash, s.deviceLabel, s.deviceType, s.browser, s.os,
-              s.userAgent, s.ip, s.loginMethod, s.rememberMe, s.createdAt, s.lastActiveAt,
-              s.expiresAt, s.revokedAt, s.revokedBy, s.revokeReason,
-              u.fullName as userName, u.username, u.avatar, u.role, u.position, u.lastSeen
-       FROM user_sessions s
-       LEFT JOIN users u ON s.userId = u.id
-       WHERE s.userId = ? AND s.revokedAt IS NULL AND (s.expiresAt IS NULL OR s.expiresAt > datetime('now'))
-       ORDER BY COALESCE(s.lastActiveAt, s.createdAt) DESC, s.rowid DESC`,
+      `SELECT * FROM user_sessions
+       WHERE userId = ? AND revokedAt IS NULL AND (expiresAt IS NULL OR expiresAt > datetime('now'))
+       ORDER BY COALESCE(lastActiveAt, createdAt) DESC, rowid DESC`,
       [userId],
     );
 
@@ -501,11 +505,11 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
       return {
         id: r.id,
         userId: r.userId,
-        userName: r.userName || user.fullName || user.username,
-        username: r.username || user.username,
-        avatar: r.avatar || user.avatar || '',
-        role: r.role || user.role || '',
-        position: r.position || user.position || '',
+        userName: user.fullName || user.username,
+        username: user.username,
+        avatar: user.avatar || '',
+        role: user.role || '',
+        position: user.position || '',
         deviceLabel: r.deviceLabel || 'Неизвестное устройство',
         deviceType: r.deviceType || 'desktop',
         browser: r.browser || '',
@@ -529,10 +533,9 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
       };
     });
 
-    // Recent 12 activities
+    // Recent 12 activities — SELECT * tolerates missing module/actorName/ip on older schemas
     const activityRows = safeQuery<any>(
-      `SELECT id, type, module, description, userId, actorName, ip, createdAt
-       FROM activities
+      `SELECT * FROM activities
        WHERE userId = ?
        ORDER BY createdAt DESC, rowid DESC
        LIMIT 12`,
@@ -541,9 +544,9 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
 
     const recentActivities = activityRows.map((a) => ({
       id: a.id,
-      type: a.type,
+      type: a.type || '',
       module: a.module || 'other',
-      description: a.description,
+      description: a.description || '',
       userId: a.userId,
       actorName: a.actorName || user.fullName || user.username,
       userName: a.actorName || user.fullName || user.username,
@@ -555,8 +558,8 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
       createdAt: a.createdAt,
     }));
 
-    // Activity totals
-    const actStatsRow = get<any>(
+    // Activity totals (safe even if activities is empty or legacy)
+    const actStatsRow = safeGet<any>(
       `SELECT
          COUNT(*) as totalActions,
          SUM(CASE WHEN type = 'user_login' THEN 1 ELSE 0 END) as logins,
@@ -566,40 +569,47 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
       [userId],
     );
 
-    // Created content: posts, registrations, files
-    const postsCountRow = (() => {
-      try { return get<{ count: number }>('SELECT COUNT(*) as count FROM content_posts WHERE authorId = ?', [userId]); } catch { return null; }
-    })();
+    // Created content: posts, registrations, files (SELECT * tolerates optional columns)
+    const postsCountRow = safeGet<{ count: number }>('SELECT COUNT(*) as count FROM content_posts WHERE authorId = ?', [userId]);
     const posts = safeQuery<any>(
-      `SELECT id, title, platform, platforms, status, scheduledDate, createdAt
-       FROM content_posts WHERE authorId = ?
-       ORDER BY createdAt DESC LIMIT 5`,
+      `SELECT * FROM content_posts WHERE authorId = ? ORDER BY createdAt DESC LIMIT 5`,
       [userId],
-    );
+    ).map((p) => ({
+      id: p.id,
+      title: p.title || 'Без названия',
+      platform: p.platform || '',
+      platforms: p.platforms || '',
+      status: p.status || '',
+      scheduledDate: p.scheduledDate || p.scheduledAt || null,
+      createdAt: p.createdAt,
+    }));
 
-    const regsCountRow = (() => {
-      try { return get<{ count: number }>('SELECT COUNT(*) as count FROM registrations WHERE createdBy = ?', [userId]); } catch { return null; }
-    })();
+    const regsCountRow = safeGet<{ count: number }>('SELECT COUNT(*) as count FROM registrations WHERE createdBy = ?', [userId]);
     const registrations = safeQuery<any>(
-      `SELECT id, title, eventDate, status, createdAt
-       FROM registrations WHERE createdBy = ?
-       ORDER BY createdAt DESC LIMIT 5`,
+      `SELECT * FROM registrations WHERE createdBy = ? ORDER BY createdAt DESC LIMIT 5`,
       [userId],
-    );
+    ).map((r) => ({
+      id: r.id,
+      title: r.title || 'Без названия',
+      eventDate: r.eventDate || null,
+      status: r.status || '',
+      createdAt: r.createdAt,
+    }));
 
-    const filesCountRow = (() => {
-      try { return get<{ count: number }>('SELECT COUNT(*) as count FROM materials WHERE uploadedBy = ?', [userId]); } catch { return null; }
-    })();
+    const filesCountRow = safeGet<{ count: number }>('SELECT COUNT(*) as count FROM materials WHERE uploadedBy = ?', [userId]);
     const files = safeQuery<any>(
-      `SELECT id, name, type, size, url, createdAt
-       FROM materials WHERE uploadedBy = ?
-       ORDER BY createdAt DESC LIMIT 5`,
+      `SELECT * FROM materials WHERE uploadedBy = ? ORDER BY createdAt DESC LIMIT 5`,
       [userId],
-    );
+    ).map((f) => ({
+      id: f.id,
+      name: f.name || 'Файл',
+      type: f.type || '',
+      size: Number(f.size || 0),
+      url: f.url || '',
+      createdAt: f.createdAt,
+    }));
 
-    const tasksCountRow = (() => {
-      try { return get<{ count: number }>('SELECT COUNT(*) as count FROM kanban_tasks WHERE userId = ?', [userId]); } catch { return null; }
-    })();
+    const tasksCountRow = safeGet<{ count: number }>('SELECT COUNT(*) as count FROM kanban_tasks WHERE userId = ?', [userId]);
 
     const liveOnline = new Set(getLiveOnlineUserIds()).has(userId);
     const lastSeenMs = parseSqliteUtcMs(user.lastSeen);
@@ -610,9 +620,9 @@ export const getUserDossier = (req: AuthRequest, res: Response) => {
       data: {
         user: {
           id: user.id,
-          username: user.username,
+          username: user.username || '',
           email: user.email || '',
-          fullName: user.fullName || user.username,
+          fullName: user.fullName || user.username || 'Сотрудник',
           role: user.role || '',
           roles: user.roles ? String(user.roles).split(',').map((r: string) => r.trim()).filter(Boolean) : [user.role].filter(Boolean),
           avatar: user.avatar || '',

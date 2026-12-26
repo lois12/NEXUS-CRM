@@ -297,6 +297,14 @@ export default function AdminActivity() {
     highlightTimersRef.current.push(timer);
   }, []);
 
+  const openDossier = useCallback((id?: string | null) => {
+    if (!id) {
+      showToast('Карточка для этой записи недоступна', 'error');
+      return;
+    }
+    setDossierUserId(id);
+  }, []);
+
   const fetchPage = useCallback(
     async (offset: number, append: boolean) => {
       const seq = ++requestSeq.current;
@@ -793,7 +801,7 @@ export default function AdminActivity() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setDossierUserId(selectedUserObj.userId)}
+              onClick={() => openDossier(selectedUserObj.userId)}
               className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
               style={{
                 background: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
@@ -1045,7 +1053,10 @@ export default function AdminActivity() {
                         {/* Clicking user opens unified employee dossier */}
                         <button
                           type="button"
-                          onClick={() => setDossierUserId(u.userId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDossier(u.userId);
+                          }}
                           className="nx-press flex items-center gap-2.5 min-w-0 flex-1 text-left group"
                           title={`Открыть карточку сотрудника: ${u.fullName}`}
                         >
@@ -1478,7 +1489,10 @@ export default function AdminActivity() {
                                 {/* Clickable user pill -> opens employee dossier */}
                                 <button
                                   type="button"
-                                  onClick={() => setDossierUserId(item.userId)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openDossier(item.userId);
+                                  }}
                                   className="inline-flex items-center gap-1.5 hover:underline transition-colors"
                                   style={{
                                     color: 'var(--color-text-secondary)',
