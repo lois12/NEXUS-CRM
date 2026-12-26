@@ -1,17 +1,15 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   KeyRound, RefreshCw, Search, Users, Monitor, Smartphone, Tablet, Terminal,
-  LogOut, ShieldAlert, Globe, Clock, Trash2, X, QrCode, AlertTriangle,
-  CheckCircle2, HardDrive, Radio, Pause, ArrowUp, Filter, UserCircle,
+  LogOut, ShieldAlert, Globe, Trash2, X, QrCode, AlertTriangle,
+  CheckCircle2, HardDrive, ArrowUp, Filter, UserCircle, Activity,
 } from 'lucide-react';
-import { sessionsApi, UserSessionItem, SessionUserSummary, SessionsResponse } from '../services/api';
-import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
-import { getSocket } from '../services/socket';
-import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
-import EmptyState from '../components/ui/EmptyState';
-import UserDossierModal from '../components/admin/UserDossierModal';
+import { sessionsApi, UserSessionItem, SessionUserSummary, SessionsResponse } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import { getSocket } from '../../services/socket';
+import { showToast, useNexusConfirm, ConfirmModal } from '../ui/NexusModal';
+import EmptyState from '../ui/EmptyState';
 
 const DEFAULT_TZ = 'Asia/Krasnoyarsk';
 
@@ -70,14 +68,31 @@ function deviceIcon(type: UserSessionItem['deviceType']) {
 
 type StatusTab = 'active' | 'revoked' | 'expired' | 'all';
 
-export default function AdminSessions() {
+export interface SessionsPanelProps {
+  selectedUserId: string;
+  onSelectUser: (userId: string) => void;
+  onOpenDossier: (userId: string) => void;
+  onSwitchTab: (tab: 'activity' | 'sessions') => void;
+  liveEnabled: boolean;
+  onEnableLive: () => void;
+  onStatsChange?: (info: { activeSessions: number; onlineNow: number; selectedUserName?: string | null }) => void;
+  refreshKey?: number;
+}
+
+export default function SessionsPanel({
+  selectedUserId,
+  onSelectUser,
+  onOpenDossier,
+  onSwitchTab,
+  liveEnabled,
+  onEnableLive,
+  onStatsChange,
+  refreshKey = 0,
+}: SessionsPanelProps) {
   const { themeName } = useTheme();
   const { logout } = useAuth();
-  const [searchParams] = useSearchParams();
   const colorScheme: React.CSSProperties['colorScheme'] = themeName === 'office-light' ? 'light' : 'dark';
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
-
-  const initialUserParam = searchParams.get('userId') || 'all';
 
   const [data, setData] = useState<SessionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,23 +102,18 @@ export default function AdminSessions() {
   const [cleaning, setCleaning] = useState(false);
 
   // Live Socket.IO state
-  const [liveEnabled, setLiveEnabled] = useState(true);
-  const [socketConnected, setSocketConnected] = useState(false);
   const [pendingLiveSessions, setPendingLiveSessions] = useState<UserSessionItem[]>([]);
   const [pendingRefreshCount, setPendingRefreshCount] = useState(0);
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set());
 
-  // Employee dossier modal
-  const [dossierUserId, setDossierUserId] = useState<string | null>(null);
-
   // Filters
   const [statusTab, setStatusTab] = useState<StatusTab>('active');
-  const [userId, setUserId] = useState<string>(initialUserParam);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [mobileUsersOpen, setMobileUsersOpen] = useState(false);
 
+  const userId = selectedUserId;
   const tz = data?.timezone || DEFAULT_TZ;
   const requestSeq = useRef(0);
   const silentDebounceRef = useRef<number | null>(null);
@@ -138,14 +148,6 @@ export default function AdminSessions() {
     highlightTimersRef.current.push(timer);
   }, []);
 
-  const openDossier = useCallback((id?: string | null) => {
-    if (!id) {
-      showToast('Карточка для этой записи недоступна', 'error');
-      return;
-    }
-    setDossierUserId(id);
-  }, []);
-
   const fetchSessions = useCallback(async (silent = false) => {
     const seq = ++requestSeq.current;
     if (!silent) setLoading(true);
@@ -176,9 +178,8 @@ export default function AdminSessions() {
 
   useEffect(() => {
     fetchSessions(false);
-  }, [fetchSessions]);
+  }, [fetchSessions, refreshKey]);
 
-  // Helper: check whether a live session event matches current filters
   const sessionMatchesFilters = useCallback(
     (sess: UserSessionItem): boolean => {
       if (statusTab === 'revoked' || statusTab === 'expired') return false;
@@ -196,9 +197,6 @@ export default function AdminSessions() {
   // Live Socket.IO subscription (admin:sessions:changed + users:online)
   useEffect(() => {
     const socket = getSocket();
-    setSocketConnected(socket.connected);
-    const onConnect = () => setSocketConnected(true);
-    const onDisconnect = () => setSocketConnected(false);
 
     const scheduleSilentRefresh = () => {
       if (silentDebounceRef.current) window.clearTimeout(silentDebounceRef.current);
@@ -239,7 +237,6 @@ export default function AdminSessions() {
         return;
       }
 
-      // Revocation / logout / cleanup
       if (!liveEnabled || (typeof window !== 'undefined' && window.scrollY >= 180)) {
         setPendingRefreshCount((n) => n + 1);
         return;
@@ -280,13 +277,9 @@ export default function AdminSessions() {
       });
     };
 
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
     socket.on('admin:sessions:changed', onSessionChanged);
     socket.on('users:online', onOnlineUsers);
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
       socket.off('admin:sessions:changed', onSessionChanged);
       socket.off('users:online', onOnlineUsers);
     };
@@ -294,7 +287,7 @@ export default function AdminSessions() {
 
   const applyPendingSessions = () => {
     if (!liveEnabled || pendingRefreshCount > 0) {
-      setLiveEnabled(true);
+      onEnableLive();
       fetchSessions(false);
       return;
     }
@@ -316,7 +309,6 @@ export default function AdminSessions() {
     }
   };
 
-  // Revoke single session
   const handleRevokeSingle = (session: UserSessionItem) => {
     const isSelf = session.isCurrent;
     const msg = isSelf
@@ -346,13 +338,12 @@ export default function AdminSessions() {
     );
   };
 
-  // Revoke all sessions of a specific user
   const handleRevokeUser = (u: SessionUserSummary, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const isSelf = u.userId === data?.sessions.find((s) => s.isCurrent)?.userId;
     const keepCurrent = isSelf;
     const msg = isSelf
-      ? `Завершить все остальные ваши сессии на других устройствах? Текущая сессия останется активной.`
+      ? 'Завершить все остальные ваши сессии на других устройствах? Текущая сессия останется активной.'
       : `Принудительно завершить все активные сессии пользователя «${u.fullName}» (${u.activeCount})? Все его устройства будут немедленно отключены.`;
     showConfirm(
       'ЗАВЕРШИТЬ ВСЕ СЕССИИ ПОЛЬЗОВАТЕЛЯ?',
@@ -373,7 +364,6 @@ export default function AdminSessions() {
     );
   };
 
-  // Revoke all other sessions across all users
   const handleRevokeAllOthers = () => {
     showConfirm(
       'ЗАВЕРШИТЬ ВСЕ ЧУЖИЕ СЕССИИ?',
@@ -394,7 +384,6 @@ export default function AdminSessions() {
     );
   };
 
-  // Cleanup old revoked/expired records
   const handleCleanupHistory = () => {
     showConfirm(
       'ОЧИСТИТЬ ИСТОРИЮ СЕССИЙ?',
@@ -434,6 +423,16 @@ export default function AdminSessions() {
     return (data?.byUser || []).find((u) => u.userId === userId) || null;
   }, [data?.byUser, userId]);
 
+  useEffect(() => {
+    if (data) {
+      onStatsChange?.({
+        activeSessions: data.stats.activeSessions,
+        onlineNow: data.stats.onlineNow,
+        selectedUserName: selectedUserObj?.fullName || null,
+      });
+    }
+  }, [data?.stats.activeSessions, data?.stats.onlineNow, selectedUserObj?.fullName, onStatsChange]);
+
   const stats = data?.stats;
   const sessions = data?.sessions || [];
 
@@ -449,7 +448,7 @@ export default function AdminSessions() {
   };
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4">
       <ConfirmModal
         isOpen={confirmState.isOpen}
         onConfirm={() => {
@@ -462,90 +461,17 @@ export default function AdminSessions() {
         type={confirmState.type}
       />
 
-      {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1
-              className="text-xl sm:text-2xl font-bold font-mono tracking-wide flex items-center gap-2.5"
-              style={{ color: 'var(--color-text-primary)' }}
-            >
-              <span
-                className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{
-                  background: 'color-mix(in srgb, var(--color-primary) 14%, transparent)',
-                  border: '1px solid color-mix(in srgb, var(--color-primary) 32%, transparent)',
-                  color: 'var(--color-primary)',
-                }}
-              >
-                <KeyRound className="w-5 h-5" />
-              </span>
-              АКТИВНЫЕ СЕССИИ
-            </h1>
-            <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider"
-              style={{
-                background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
-                color: 'var(--color-primary)',
-                border: '1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)',
-              }}
-            >
-              SUPER ADMIN
-            </span>
-            <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-mono inline-flex items-center gap-1"
-              style={{
-                background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
-                color: 'var(--color-text-secondary)',
-                border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
-              }}
-            >
-              <Clock className="w-3 h-3" /> {tz}
-            </span>
-            <button
-              type="button"
-              onClick={() => setLiveEnabled((v) => !v)}
-              title={liveEnabled ? 'Живое обновление включено (нажмите, чтобы поставить на паузу)' : 'Живое обновление на паузе (нажмите, чтобы включить)'}
-              className="nx-press px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 transition-colors"
-              style={{
-                background: liveEnabled
-                  ? 'color-mix(in srgb, #10b981 13%, transparent)'
-                  : 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
-                color: liveEnabled ? '#10b981' : 'var(--color-text-secondary)',
-                border: liveEnabled
-                  ? '1px solid color-mix(in srgb, #10b981 34%, transparent)'
-                  : '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
-              }}
-            >
-              {liveEnabled ? (
-                <>
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${socketConnected ? 'animate-pulse' : ''}`}
-                    style={{
-                      backgroundColor: socketConnected ? '#10b981' : '#f59e0b',
-                      boxShadow: socketConnected ? '0 0 6px rgba(16,185,129,0.8)' : 'none',
-                    }}
-                  />
-                  <Radio className="w-3 h-3" /> LIVE
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3 h-3" /> ПАУЗА
-                </>
-              )}
-            </button>
-          </div>
-          <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-            Управление устройствами и входами пользователей: просмотр активных сессий и принудительное завершение любого аккаунта
-          </p>
+      {/* Panel action bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+          Устройства и входы пользователей: просмотр активных сессий и принудительное завершение любого аккаунта
         </div>
-
         <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={() => fetchSessions(false)}
             disabled={loading}
-            className="nx-press inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-mono font-semibold transition-colors disabled:opacity-50"
+            className="nx-press inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-mono font-semibold transition-colors disabled:opacity-50"
             style={{
               background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
               border: '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
@@ -560,7 +486,7 @@ export default function AdminSessions() {
             type="button"
             onClick={handleRevokeAllOthers}
             disabled={revokingAll || !stats || stats.activeSessions <= 1}
-            className="nx-press inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-mono font-bold transition-colors disabled:opacity-45"
+            className="nx-press inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-mono font-bold transition-colors disabled:opacity-45"
             style={{
               background: 'color-mix(in srgb, #ef4444 12%, transparent)',
               color: '#ef4444',
@@ -574,7 +500,7 @@ export default function AdminSessions() {
         </div>
       </div>
 
-      {/* ── Active user filter banner ── */}
+      {/* Active user filter banner */}
       {selectedUserObj && (
         <div
           className="glass rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
@@ -604,7 +530,19 @@ export default function AdminSessions() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => openDossier(selectedUserObj.userId)}
+              onClick={() => onSwitchTab('activity')}
+              className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
+              style={{
+                background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
+                color: 'var(--color-primary)',
+                border: '1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)',
+              }}
+            >
+              <Activity className="w-3.5 h-3.5" /> Его действия
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenDossier(selectedUserObj.userId)}
               className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold"
               style={{
                 background: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
@@ -616,7 +554,7 @@ export default function AdminSessions() {
             </button>
             <button
               type="button"
-              onClick={() => setUserId('all')}
+              onClick={() => onSelectUser('all')}
               className="nx-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono"
               style={{
                 background: 'color-mix(in srgb, var(--color-text-primary) 5%, transparent)',
@@ -630,7 +568,7 @@ export default function AdminSessions() {
         </div>
       )}
 
-      {/* ── KPI Strip ── */}
+      {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <button
           type="button"
@@ -687,7 +625,7 @@ export default function AdminSessions() {
 
         <button
           type="button"
-          onClick={() => setUserId('all')}
+          onClick={() => onSelectUser('all')}
           className="glass rounded-xl p-3.5 text-left flex items-center gap-3 nx-press"
         >
           <div
@@ -742,7 +680,7 @@ export default function AdminSessions() {
         </button>
       </div>
 
-      {/* ── Main 2-column layout ── */}
+      {/* Main 2-column layout */}
       <div className="grid grid-cols-1 xl:grid-cols-[310px_1fr] gap-4 items-start">
         {/* Left column: Accounts list */}
         <aside className="glass rounded-2xl p-3.5 space-y-3 xl:sticky xl:top-4">
@@ -782,11 +720,10 @@ export default function AdminSessions() {
               />
             </div>
 
-            {/* All accounts */}
             <button
               type="button"
               onClick={() => {
-                setUserId('all');
+                onSelectUser('all');
                 setMobileUsersOpen(false);
               }}
               className="w-full nx-press flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] rounded-xl text-left transition-all"
@@ -831,7 +768,6 @@ export default function AdminSessions() {
               </span>
             </button>
 
-            {/* Users list */}
             <div className="space-y-1.5 max-h-[560px] overflow-y-auto pr-1">
               {filteredUsers.length === 0 ? (
                 <div className="text-center py-6 text-xs font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -856,12 +792,11 @@ export default function AdminSessions() {
                       }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        {/* Clicking user opens unified employee dossier */}
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            openDossier(u.userId);
+                            onOpenDossier(u.userId);
                           }}
                           className="nx-press flex items-center gap-2.5 min-w-0 flex-1 text-left group"
                           title={`Открыть карточку сотрудника: ${u.fullName}`}
@@ -925,7 +860,7 @@ export default function AdminSessions() {
                           <button
                             type="button"
                             onClick={() => {
-                              setUserId(isSelected ? 'all' : u.userId);
+                              onSelectUser(isSelected ? 'all' : u.userId);
                               setMobileUsersOpen(false);
                             }}
                             title={isSelected ? 'Снять фильтр по аккаунту' : `Фильтровать сессии: ${u.fullName}`}
@@ -985,7 +920,6 @@ export default function AdminSessions() {
 
         {/* Right column: Sessions cards */}
         <section className="glass rounded-2xl p-3.5 sm:p-4 space-y-3.5 min-w-0">
-          {/* Status tabs + search */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1067,7 +1001,7 @@ export default function AdminSessions() {
 
               <select
                 value={userId}
-                onChange={(e) => setUserId(e.target.value)}
+                onChange={(e) => onSelectUser(e.target.value)}
                 aria-label="Фильтр по аккаунту"
                 className="w-full px-3 py-2 min-h-[40px] rounded-xl text-xs font-mono outline-none cursor-pointer"
                 style={{ ...inputStyle, colorScheme }}
@@ -1082,7 +1016,6 @@ export default function AdminSessions() {
             </div>
           </div>
 
-          {/* Counter */}
           <div
             className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] font-mono"
             style={{
@@ -1117,7 +1050,6 @@ export default function AdminSessions() {
             </button>
           )}
 
-          {/* List */}
           {loading ? (
             <div className="space-y-2.5 py-1">
               {Array.from({ length: 4 }).map((_, idx) => (
@@ -1183,7 +1115,6 @@ export default function AdminSessions() {
                     }}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                      {/* Left: Device + User */}
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div
                           className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
@@ -1252,13 +1183,12 @@ export default function AdminSessions() {
                             </span>
                           </div>
 
-                          {/* User + IP + times */}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openDossier(s.userId);
+                                onOpenDossier(s.userId);
                               }}
                               className="inline-flex items-center gap-1.5 hover:underline"
                               style={{ color: 'var(--color-text-primary)' }}
@@ -1294,7 +1224,6 @@ export default function AdminSessions() {
                             )}
                           </div>
 
-                          {/* Timestamps & revocation info */}
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
                             <span>Вход: {formatDateTimeTz(s.createdAt, tz)}</span>
                             {s.isActive ? (
@@ -1314,7 +1243,6 @@ export default function AdminSessions() {
                         </div>
                       </div>
 
-                      {/* Right: Action button */}
                       <div className="flex sm:flex-col items-end justify-end gap-2 flex-shrink-0">
                         {s.isActive ? (
                           <button
@@ -1359,13 +1287,6 @@ export default function AdminSessions() {
           )}
         </section>
       </div>
-
-      {/* Unified employee dossier modal */}
-      <UserDossierModal
-        userId={dossierUserId}
-        onClose={() => setDossierUserId(null)}
-        onDataChanged={() => fetchSessions(true)}
-      />
     </div>
   );
 }

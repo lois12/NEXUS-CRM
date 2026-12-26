@@ -334,13 +334,13 @@ export default function UserDossierModal({ userId, onClose, onDataChanged }: Use
   const handleGoActivity = () => {
     if (!u) return;
     onClose();
-    navigate(`/admin/activity?userId=${encodeURIComponent(u.id)}`);
+    navigate(`/admin/activity?tab=activity&userId=${encodeURIComponent(u.id)}`);
   };
 
   const handleGoSessions = () => {
     if (!u) return;
     onClose();
-    navigate(`/admin/sessions?userId=${encodeURIComponent(u.id)}`);
+    navigate(`/admin/activity?tab=sessions&userId=${encodeURIComponent(u.id)}`);
   };
 
   return createPortal(
