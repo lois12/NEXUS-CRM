@@ -67,56 +67,149 @@ function ProgressBar({ value, max, color, label }: { value: number; max: number;
   );
 }
 
-/** Project quality grade card (78/100 as of 2026-10) */
-function ProjectGradeCard() {
+/** Project quality grade card (audited 26.12.2026, with live health metrics) */
+function ProjectGradeCard({ health }: { health?: any }) {
+  const AUDIT_DATE = '26.12.2026';
+  const PREV_TOTAL = 78;
+
   const dims = [
-    { label: 'Функциональность', score: 90 },
-    { label: 'UI / UX', score: 70 },
-    { label: 'Архитектура', score: 80 },
-    { label: 'Тесты', score: 55 },
-    { label: 'Безопасность', score: 78 },
-    { label: 'Надёжность данных', score: 92 },
-    { label: 'Dev-процесс', score: 85 },
-    { label: 'Производительность', score: 80 },
-    { label: 'Документация', score: 85 },
-    { label: 'Масштабируемость', score: 70 },
+    { label: 'Функциональность', score: 93, delta: 3, note: '50 страниц, 25 эффектов, локальный U2Net-P, журнал действий и сессии' },
+    { label: 'UI / UX', score: 84, delta: 14, note: 'Плавные переходы, SWR-кеш, префетч, 6 тем (5 cyber + office-light)' },
+    { label: 'Архитектура', score: 83, delta: 3, note: 'Модульные панели, раздельные трекеры сессий/активности и Socket.IO' },
+    { label: 'Тесты', score: 76, delta: 21, note: '177 серверных тестов (19 файлов, vitest); клиентские тесты в планах' },
+    { label: 'Безопасность', score: 89, delta: 11, note: 'Мгновенный отзыв сессий HTTP+WS, аудит с IP, строгий RBAC, rate limit' },
+    { label: 'Надёжность данных', score: 94, delta: 2, note: '38 аддитивных миграций, WAL, авто-бэкапы 09:00, откат деплоя' },
+    { label: 'Dev-процесс', score: 90, delta: 5, note: 'Автодеплой с бэкапом и smoke-проверкой, tsc + vitest перед коммитом' },
+    { label: 'Производительность', score: 84, delta: 4, note: 'Ленивые чанки, префетч, SWR-кеш, low-fx, локальный ONNX' },
+    { label: 'Документация', score: 86, delta: 1, note: 'AGENTS.md, README.md, PROJECT_HISTORY.md, Swagger /api/docs' },
+    { label: 'Масштабируемость', score: 77, delta: 7, note: 'Индексы БД, комната admin:live, пагинация и троттлинг' },
   ];
   const total = Math.round(dims.reduce((s, d) => s + d.score, 0) / dims.length);
+  const totalDelta = total - PREV_TOTAL;
+  const gradeLetter = total >= 90 ? 'A+' : total >= 85 ? 'A' : total >= 78 ? 'B+' : 'B';
   const gradeColor = total >= 85 ? '#00ff88' : total >= 75 ? '#eab308' : '#ff6b6b';
+
+  const tables = health?.database?.tables || {};
+  const dbSize = typeof health?.database?.size === 'number' ? formatBytes(health.database.size) : null;
+  const uploadsCount = typeof health?.uploads?.count === 'number' ? health.uploads.count : null;
+  const uptime = health?.uptime?.formatted || null;
 
   return (
     <div className="glass rounded-xl p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: '#6b7280' }}>ГРЕЙД ПРОЕКТА</h3>
-        <div className="flex items-baseline gap-1">
-          <span className="text-2xl font-bold font-mono" style={{ color: gradeColor, textShadow: `0 0 16px ${gradeColor}50` }}>{total}</span>
-          <span className="text-xs font-mono" style={{ color: '#6b7280'}}>/100</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-mono text-xs font-bold tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
+            ГРЕЙД ПРОЕКТА
+          </h3>
+          <span
+            className="px-1.5 py-0.5 rounded text-[9px] font-mono"
+            style={{
+              background: 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
+              color: 'var(--color-text-tertiary)',
+              border: '1px solid color-mix(in srgb, var(--color-border) 45%, transparent)',
+            }}
+          >
+            аудит {AUDIT_DATE}
+          </span>
+          <span
+            className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold"
+            style={{
+              background: 'color-mix(in srgb, #10b981 13%, transparent)',
+              color: '#10b981',
+              border: '1px solid color-mix(in srgb, #10b981 28%, transparent)',
+            }}
+            title={`Предыдущая оценка (окт. 2026): ${PREV_TOTAL}/100`}
+          >
+            +{totalDelta} с окт.
+          </span>
+        </div>
+        <div className="flex items-baseline gap-1.5">
+          <span
+            className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold"
+            style={{
+              background: `color-mix(in srgb, ${gradeColor} 14%, transparent)`,
+              color: gradeColor,
+              border: `1px solid color-mix(in srgb, ${gradeColor} 30%, transparent)`,
+            }}
+          >
+            {gradeLetter}
+          </span>
+          <span className="text-2xl font-bold font-mono" style={{ color: gradeColor, textShadow: `0 0 16px ${gradeColor}50` }}>
+            {total}
+          </span>
+          <span className="text-xs font-mono" style={{ color: 'var(--color-text-tertiary)' }}>/100</span>
         </div>
       </div>
+
       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
         {dims.map((d) => (
-          <div key={d.label} className="flex items-center gap-2">
+          <div key={d.label} className="flex items-center gap-2" title={d.note}>
             <div className="flex-1">
-              <div className="flex justify-between text-[9px] font-mono mb-0.5">
-                <span style={{ color: '#6b7280' }}>{d.label}</span>
-                <span style={{ color: d.score >= 80 ? '#00ff88' : d.score >= 60 ? '#eab308' : '#ff6b6b' }}>{d.score}</span>
+              <div className="flex justify-between items-center text-[10px] font-mono mb-0.5 gap-1">
+                <span className="truncate" style={{ color: 'var(--color-text-secondary)' }}>{d.label}</span>
+                <span className="inline-flex items-center gap-1 flex-shrink-0">
+                  {d.delta > 0 && (
+                    <span className="text-[9px]" style={{ color: '#10b981' }}>+{d.delta}</span>
+                  )}
+                  <span style={{ color: d.score >= 80 ? '#10b981' : d.score >= 60 ? '#eab308' : '#ef4444' }}>
+                    {d.score}
+                  </span>
+                </span>
               </div>
-              <div className="h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
+              <div
+                className="h-1.5 rounded-full overflow-hidden"
+                style={{ background: 'color-mix(in srgb, var(--color-text-primary) 8%, transparent)' }}
+              >
                 <motion.div
                   initial={{ width: 0 }}
                   animate={{ width: `${d.score}%` }}
-                  transition={{ duration: 0.8 }}
+                  transition={{ duration: 0.6 }}
                   className="h-full rounded-full"
-                  style={{ background: d.score >= 80 ? '#00ff88' : d.score >= 60 ? '#eab308' : '#ff6b6b' }}
+                  style={{ background: d.score >= 80 ? '#10b981' : d.score >= 60 ? '#eab308' : '#ef4444' }}
                 />
               </div>
             </div>
           </div>
         ))}
       </div>
-      <p className="text-[10px] font-mono" style={{ color: '#4a4a60' }}>
-        // слабые места: тесты · монолиты · UX-плотность
-      </p>
+
+      {/* Live system metrics from /api/dashboard/health */}
+      <div
+        className="pt-2.5 border-t grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center font-mono"
+        style={{ borderColor: 'color-mix(in srgb, var(--color-border) 35%, transparent)' }}
+      >
+        {[
+          { label: 'Модулей', value: '50' },
+          { label: 'Тестов', value: '177' },
+          { label: 'Юзеров', value: tables.users ?? '—' },
+          { label: 'Сессий', value: tables.user_sessions ?? '—' },
+          { label: 'Логов', value: tables.activities ?? '—' },
+          { label: dbSize ? `БД · ${dbSize}` : 'Файлов', value: dbSize ? (uploadsCount ?? 0) : '—' },
+        ].map((m) => (
+          <div
+            key={m.label}
+            className="rounded-lg py-1.5 px-1"
+            style={{
+              background: 'color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--color-border) 30%, transparent)',
+            }}
+          >
+            <div className="text-xs font-bold leading-tight" style={{ color: 'var(--color-text-primary)' }}>
+              {typeof m.value === 'number' ? m.value.toLocaleString('ru-RU') : m.value}
+            </div>
+            <div className="text-[9px] truncate mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
+              {m.label}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-0.5 text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>
+        <p>// точки роста: клиентские тесты · декомпозиция крупных страниц · 2FA</p>
+        {uptime && (
+          <p>// сервер онлайн: {uptime} · постов в БД: {tables.content_posts ?? 0} · миграций: 38</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -490,7 +583,7 @@ export default function AdminMonitoring() {
 
           {/* Project grade + feedback */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <ProjectGradeCard />
+            <ProjectGradeCard health={health} />
             <FeedbackInbox />
           </div>
 

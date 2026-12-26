@@ -511,6 +511,7 @@ router.get('/health', requireRole('super_admin'), (req: AuthRequest, res: Respon
       'users', 'content_posts', 'materials', 'ideas', 'kanban_tasks',
       'partners', 'vacations', 'inventory', 'events', 'projects',
       'knowledge_base', 'brand_assets', 'chat_messages', 'chat_conversations',
+      'registrations', 'surveys', 'quizzes', 'activities', 'user_sessions',
     ];
     const tableStats: Record<string, number> = {};
     for (const t of tables) {
