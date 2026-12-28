@@ -1659,15 +1659,6 @@ export default function Registrations() {
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
-                      title="Заявки"
-                      aria-label="Заявки"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
                       title="Статистика"
                       aria-label="Статистика"
                       className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
