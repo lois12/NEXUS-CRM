@@ -1,35 +1,72 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, LayoutDashboard, CheckSquare, Rocket, PartyPopper,
   Lightbulb, Users, Package, FolderOpen, BookOpen, FileText,
   Calendar, Image, Zap, ArrowRight, Plus, ClipboardList,
-  Brain, ClipboardCheck,
+  Brain, ClipboardCheck, Globe, Layers, ListTodo,
 } from 'lucide-react';
 import { searchApi } from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
 import { preloadRoute } from '../../utils/routePreload';
 
-const typeIcons: Record<string, typeof Search> = {
-  user: Users, task: CheckSquare, project: Rocket, event: PartyPopper,
-  idea: Lightbulb, partner: Users, inventory: Package, material: FolderOpen,
-  knowledge: BookOpen, content: FileText,
-  quiz: Brain, survey: ClipboardList, registration: ClipboardCheck,
+type IconComp = typeof Search;
+
+const typeIcons: Record<string, IconComp> = {
+  user: Users,
+  task: CheckSquare,
+  project: Rocket,
+  event: PartyPopper,
+  idea: Lightbulb,
+  partner: Users,
+  inventory: Package,
+  material: FolderOpen,
+  knowledge: BookOpen,
+  content: FileText,
+  quiz: Brain,
+  survey: ClipboardList,
+  registration: ClipboardCheck,
+  list: ListTodo,
+  widget: Layers,
+  brand: Image,
+  activity: Globe,
 };
 
 const typeLabels: Record<string, string> = {
-  user: 'Пользователь', task: 'Задача', project: 'Проект', event: 'Мероприятие',
-  idea: 'Идея', partner: 'Партнёр', inventory: 'Оборудование', material: 'Материал',
-  knowledge: 'Знание', content: 'Контент',
-  quiz: 'Квиз', survey: 'Опрос', registration: 'Регистрация',
+  user: 'Пользователь',
+  task: 'Задача',
+  project: 'Проект',
+  event: 'Мероприятие',
+  idea: 'Идея',
+  partner: 'Партнёр',
+  inventory: 'Оборудование',
+  material: 'Материал',
+  knowledge: 'База знаний',
+  content: 'Контент',
+  quiz: 'Квиз',
+  survey: 'Опрос',
+  registration: 'Регистрация',
+  list: 'Список',
+  widget: 'Виджет',
+  brand: 'Банк промо',
+  activity: 'Активность',
 };
 
 interface PaletteItem {
   label: string;
-  icon: typeof Search;
+  icon: IconComp;
   link: string;
+  type?: string;
   hint?: string;
+  create?: boolean;
+}
+
+/** Stored safely in localStorage — plain primitives only (NEVER React icon objects!) */
+interface StoredRecent {
+  label: string;
+  link: string;
+  type?: string;
   create?: boolean;
 }
 
@@ -37,12 +74,18 @@ const quickActions: PaletteItem[] = [
   { label: 'Дашборд', icon: LayoutDashboard, link: '/' },
   { label: 'Задачи', icon: CheckSquare, link: '/kanban' },
   { label: 'Контент-план', icon: Calendar, link: '/content' },
-  { label: 'Проекты', icon: Rocket, link: '/projects' },
-  { label: 'Мероприятия', icon: PartyPopper, link: '/events' },
-  { label: 'Материалы', icon: FolderOpen, link: '/materials' },
+  { label: 'Проекты', icon: Rocket, link: '/projects', type: 'project' },
+  { label: 'Мероприятия', icon: PartyPopper, link: '/events', type: 'event' },
+  { label: 'Регистрация', icon: ClipboardCheck, link: '/registrations', type: 'registration' },
+  { label: 'Опросы', icon: ClipboardList, link: '/surveys', type: 'survey' },
+  { label: 'Квизы', icon: Brain, link: '/quizzes', type: 'quiz' },
+  { label: 'Активности на visit-norilsk', icon: Globe, link: '/ny2027', type: 'activity' },
+  { label: 'Материалы', icon: FolderOpen, link: '/materials', type: 'material' },
   { label: 'Генератор изображений', icon: Image, link: '/images' },
   { label: 'AI Чат', icon: Zap, link: '/ai-chat' },
-  { label: 'Опросы', icon: ClipboardList, link: '/surveys' },
+  { label: 'База знаний', icon: BookOpen, link: '/knowledge', type: 'knowledge' },
+  { label: 'Списки', icon: ListTodo, link: '/lists', type: 'list' },
+  { label: 'Виджеты', icon: Layers, link: '/widgets', type: 'widget' },
   { label: 'Создать пост', icon: Plus, link: '/content?new=1', hint: 'Ctrl+N', create: true },
   { label: 'Новый опрос', icon: Plus, link: '/surveys?new=1', create: true },
   { label: 'Новая задача', icon: Plus, link: '/kanban?new=1', create: true },
@@ -51,19 +94,89 @@ const quickActions: PaletteItem[] = [
 
 const RECENT_KEY = 'nexus_cmd_recent';
 
+/** Guard against plain objects / undefined / corrupted localStorage values causing React error #130 */
+function isRenderableComponent(comp: unknown): comp is IconComp {
+  if (typeof comp === 'function') return true;
+  if (typeof comp === 'object' && comp !== null && '$$typeof' in comp) return true;
+  return false;
+}
+
+function resolveSafeIcon(item: { icon?: unknown; type?: string; link?: string; create?: boolean }): IconComp {
+  if (isRenderableComponent(item.icon)) return item.icon;
+  if (item.type && isRenderableComponent(typeIcons[item.type])) return typeIcons[item.type];
+  if (item.create) return Plus;
+  if (item.link) {
+    const baseLink = item.link.split('?')[0];
+    const quick = quickActions.find((q) => q.link === item.link || q.link === baseLink);
+    if (quick && isRenderableComponent(quick.icon)) return quick.icon;
+    if (baseLink.startsWith('/projects')) return Rocket;
+    if (baseLink.startsWith('/events')) return PartyPopper;
+    if (baseLink.startsWith('/content')) return Calendar;
+    if (baseLink.startsWith('/registrations')) return ClipboardCheck;
+    if (baseLink.startsWith('/surveys')) return ClipboardList;
+    if (baseLink.startsWith('/quizzes')) return Brain;
+    if (baseLink.startsWith('/ny2027')) return Globe;
+    if (baseLink.startsWith('/knowledge')) return BookOpen;
+    if (baseLink.startsWith('/lists')) return ListTodo;
+    if (baseLink.startsWith('/widgets')) return Layers;
+    if (baseLink.startsWith('/materials')) return FolderOpen;
+    if (baseLink.startsWith('/kanban')) return CheckSquare;
+    if (baseLink.startsWith('/users')) return Users;
+  }
+  return ArrowRight;
+}
+
 function loadRecent(): PaletteItem[] {
   try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const cleaned: StoredRecent[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const link = typeof item.link === 'string' ? item.link.trim() : '';
+      if (!link) continue;
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : link;
+      const type = typeof item.type === 'string' ? item.type : undefined;
+      const create = Boolean(item.create);
+      cleaned.push({ label, link, type, create });
+      if (cleaned.length >= 6) break;
+    }
+    // Rewrite clean primitive-only records if old corrupted data (e.g. icon: {}) was present
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(cleaned)); } catch { /* ignore */ }
+    return cleaned.map((r) => ({
+      ...r,
+      icon: resolveSafeIcon(r),
+    }));
   } catch {
+    try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
     return [];
   }
 }
 
-function pushRecent(item: PaletteItem) {
+function pushRecent(item: { label?: string; title?: string; link: string; type?: string; create?: boolean }) {
   try {
-    const list = loadRecent().filter((x) => x.link !== item.link);
-    list.unshift({ ...item });
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8)));
+    const existing: StoredRecent[] = [];
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    if (Array.isArray(raw)) {
+      for (const x of raw) {
+        if (x && typeof x === 'object' && typeof x.link === 'string' && x.link && x.link !== item.link) {
+          existing.push({
+            label: typeof x.label === 'string' && x.label.trim() ? x.label.trim() : x.link,
+            link: x.link,
+            type: typeof x.type === 'string' ? x.type : undefined,
+            create: Boolean(x.create),
+          });
+        }
+      }
+    }
+    const nextItem: StoredRecent = {
+      label: (item.label || item.title || item.link).trim(),
+      link: item.link,
+      type: item.type,
+      create: Boolean(item.create),
+    };
+    const list = [nextItem, ...existing].slice(0, 6);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   } catch { /* noop */ }
 }
 
@@ -77,10 +190,8 @@ export default function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
-  // Global keyboard shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Multiple combos — browsers steal Ctrl+K (address bar)
       const key = e.key?.toLowerCase();
       const wantsPalette =
         ((e.ctrlKey || e.metaKey) && (key === 'k')) ||
@@ -90,7 +201,7 @@ export default function CommandPalette() {
       if (wantsPalette) {
         e.preventDefault();
         e.stopPropagation();
-        setIsOpen(prev => !prev);
+        setIsOpen((prev) => !prev);
         return;
       }
       if (e.key === 'Escape' && isOpen) {
@@ -100,15 +211,13 @@ export default function CommandPalette() {
 
     const openFromUi = () => setIsOpen(true);
     window.addEventListener('nexus-open-palette', openFromUi as EventListener);
-
     window.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('nexus-open-palette', openFromUi as EventListener);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isOpen]);
 
-  // Focus input when opened
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 50);
@@ -121,56 +230,80 @@ export default function CommandPalette() {
 
   // Search
   useEffect(() => {
-    if (query.length < 2) {
+    const q = query.trim();
+    if (q.length < 2) {
       setResults([]);
       setSelectedIndex(0);
+      setLoading(false);
       return;
     }
     setLoading(true);
     const timeout = setTimeout(async () => {
       try {
-        const res = await searchApi.search(query);
-        if (res.success && res.data) {
-          setResults(res.data);
+        const res = await searchApi.search(q);
+        if (res.success && Array.isArray(res.data)) {
+          setResults(res.data.filter((item: any) => item && typeof item === 'object' && typeof item.link === 'string'));
           setSelectedIndex(0);
         }
-      } catch {} finally { setLoading(false); }
+      } catch {
+        setResults([]);
+      } finally {
+        setLoading(false);
+      }
     }, 150);
     return () => clearTimeout(timeout);
   }, [query]);
 
-  const handleSelect = useCallback((item: PaletteItem | { link: string; label?: string; icon?: any }) => {
-    const link = item.link;
-    preloadRoute(link);
-    pushRecent({
-      label: (item as PaletteItem).label || link,
-      icon: (item as PaletteItem).icon || ArrowRight,
-      link,
-      create: (item as PaletteItem).create,
-    });
-    navigate(link);
-    setIsOpen(false);
-  }, [navigate]);
+  // Local quick section matches so typing "проекты" / "мандарины" / "регистрация" always navigates cleanly
+  const matchedQuickSections = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return quickActions
+      .filter((a) => {
+        const hay = a.label.toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, 4);
+  }, [query]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    const items = query.length >= 2 ? results : quickActions;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, items.length - 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex(prev => Math.max(prev - 1, 0));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (query.length >= 2 && results[selectedIndex]) {
-        handleSelect(results[selectedIndex]);
-      } else if (query.length < 2 && quickActions[selectedIndex]) {
-        handleSelect(quickActions[selectedIndex]);
-      }
-    }
-  };
+  const combinedResults = useMemo(() => {
+    const seenLinks = new Set(results.map((r) => r.link));
+    const sectionHits = matchedQuickSections
+      .filter((q) => !seenLinks.has(q.link))
+      .map((q) => ({
+        id: `nav-${q.link}`,
+        title: q.label,
+        subtitle: 'Раздел CRM',
+        type: q.type || 'nav',
+        link: q.link,
+        avatar: '',
+        _icon: q.icon,
+      }));
+    return [...results.slice(0, 24), ...sectionHits];
+  }, [results, matchedQuickSections]);
 
-  const showQuickActions = query.length < 2;
+  const handleSelect = useCallback(
+    (item: { link: string; label?: string; title?: string; type?: string; create?: boolean }) => {
+      if (!item?.link) return;
+      const link = item.link;
+      try {
+        preloadRoute(link);
+        pushRecent({
+          label: item.label,
+          title: item.title,
+          link,
+          type: item.type,
+          create: item.create,
+        });
+      } catch { /* ignore storage errors */ }
+      navigate(link);
+      setIsOpen(false);
+    },
+    [navigate]
+  );
+
+  const showQuickActions = query.trim().length < 2;
   const { themeName } = useTheme();
   const isLight = themeName === 'office-light';
 
@@ -195,6 +328,24 @@ export default function CommandPalette() {
     iconBg: isLight ? 'rgba(15,118,110,0.12)' : 'rgba(255,255,255,0.03)',
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const items = !showQuickActions ? combinedResults : [...recent, ...quickActions];
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (items.length > 0) setSelectedIndex((prev) => Math.min(prev + 1, items.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (items.length > 0) setSelectedIndex((prev) => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!showQuickActions && combinedResults[selectedIndex]) {
+        handleSelect(combinedResults[selectedIndex]);
+      } else if (showQuickActions && items[selectedIndex]) {
+        handleSelect(items[selectedIndex]);
+      }
+    }
+  };
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -202,7 +353,7 @@ export default function CommandPalette() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[200] flex items-start justify-center pt-[15vh]"
+          className="fixed inset-0 z-[200] flex items-start justify-center pt-[12vh] px-3"
           style={{ background: c.overlay, backdropFilter: 'blur(4px)' }}
           onClick={() => setIsOpen(false)}
         >
@@ -213,7 +364,7 @@ export default function CommandPalette() {
             transition={{ duration: 0.15 }}
             className="w-full max-w-lg rounded-2xl overflow-hidden"
             style={{ background: c.panel, border: `1px solid ${c.panelBorder}`, boxShadow: c.panelShadow }}
-            onClick={e => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
             {/* Input */}
             <div className="flex items-center gap-3 px-5 py-4" style={{ borderBottom: `1px solid ${c.divider}` }}>
@@ -221,9 +372,9 @@ export default function CommandPalette() {
               <input
                 ref={inputRef}
                 value={query}
-                onChange={e => setQuery(e.target.value)}
+                onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Поиск по всему..."
+                placeholder="Поиск по всей CRM..."
                 className="flex-1 bg-transparent text-sm outline-none font-mono"
                 style={{ color: c.text }}
               />
@@ -231,7 +382,7 @@ export default function CommandPalette() {
             </div>
 
             {/* Results */}
-            <div className="max-h-80 overflow-y-auto py-2">
+            <div className="max-h-[65vh] overflow-y-auto py-2">
               {showQuickActions ? (
                 <>
                   {recent.length > 0 && (
@@ -239,76 +390,102 @@ export default function CommandPalette() {
                       <div className="px-5 py-1.5">
                         <span className="text-[10px] font-mono tracking-wider" style={{ color: c.textFaint }}>НЕДАВНИЕ</span>
                       </div>
-                      {recent.map((action, i) => (
-                        <button
-                          key={'r-' + action.link}
-                          onClick={() => handleSelect(action)}
-                          className="w-full flex items-center gap-3 px-5 py-2 transition-colors text-left"
-                          style={selectedIndex === i ? { background: c.hoverBg } : {}}
-                          onMouseEnter={() => { setSelectedIndex(i); preloadRoute(action.link); }}
-                          onFocus={() => preloadRoute(action.link)}
-                        >
-                          <action.icon className="w-3.5 h-3.5" style={{ color: selectedIndex === i ? 'var(--color-primary)' : c.textFaint }} />
-                          <span className="text-xs flex-1 truncate" style={{ color: selectedIndex === i ? c.text : c.textMuted }}>{action.label}</span>
-                        </button>
-                      ))}
+                      {recent.map((action, i) => {
+                        const ActionIcon = resolveSafeIcon(action);
+                        const active = selectedIndex === i;
+                        return (
+                          <button
+                            key={'r-' + action.link + '-' + i}
+                            type="button"
+                            onClick={() => handleSelect(action)}
+                            className="w-full flex items-center gap-3 px-5 py-2 transition-colors text-left"
+                            style={active ? { background: c.hoverBg } : {}}
+                            onMouseEnter={() => { setSelectedIndex(i); preloadRoute(action.link); }}
+                            onFocus={() => preloadRoute(action.link)}
+                          >
+                            <ActionIcon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: active ? 'var(--color-primary)' : c.textFaint }} />
+                            <span className="text-xs flex-1 truncate" style={{ color: active ? c.text : c.textMuted }}>{action.label}</span>
+                          </button>
+                        );
+                      })}
                     </>
                   )}
                   <div className="px-5 py-1.5">
                     <span className="text-[10px] font-mono tracking-wider" style={{ color: c.textFaint }}>БЫСТРЫЙ ДОСТУП</span>
                   </div>
-                  {quickActions.map((action, i) => (
-                    <button
-                      key={action.link}
-                      onClick={() => handleSelect(action)}
-                      className="w-full flex items-center gap-3 px-5 py-2.5 transition-colors text-left"
-                      style={selectedIndex === i ? { background: c.hoverBg } : {}}
-                      onMouseEnter={() => { setSelectedIndex(i); preloadRoute(action.link); }}
-                      onFocus={() => preloadRoute(action.link)}
-                    >
-                      <action.icon className="w-4 h-4" style={{ color: selectedIndex === i ? 'var(--color-primary)' : action.create ? c.accent : c.textFaint }} />
-                      <span className="text-sm flex-1" style={{ color: selectedIndex === i ? c.text : action.create ? c.textSoft : c.textMuted }}>{action.label}</span>
-                      {action.hint && (
-                        <kbd className="px-1.5 py-0.5 rounded text-[9px] font-mono" style={{ background: c.chipBg, color: c.textFaint }}>{action.hint}</kbd>
-                      )}
-                      <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100" style={{ color: c.textFaint }} />
-                    </button>
-                  ))}
+                  {quickActions.map((action, i) => {
+                    const ActionIcon = resolveSafeIcon(action);
+                    const idx = recent.length + i;
+                    const active = selectedIndex === idx;
+                    return (
+                      <button
+                        key={action.link}
+                        type="button"
+                        onClick={() => handleSelect(action)}
+                        className="w-full flex items-center gap-3 px-5 py-2.5 transition-colors text-left"
+                        style={active ? { background: c.hoverBg } : {}}
+                        onMouseEnter={() => { setSelectedIndex(idx); preloadRoute(action.link); }}
+                        onFocus={() => preloadRoute(action.link)}
+                      >
+                        <ActionIcon className="w-4 h-4 flex-shrink-0" style={{ color: active ? 'var(--color-primary)' : action.create ? c.accent : c.textFaint }} />
+                        <span className="text-sm flex-1 truncate" style={{ color: active ? c.text : action.create ? c.textSoft : c.textMuted }}>{action.label}</span>
+                        {action.hint && (
+                          <kbd className="px-1.5 py-0.5 rounded text-[9px] font-mono" style={{ background: c.chipBg, color: c.textFaint }}>{action.hint}</kbd>
+                        )}
+                        <ArrowRight className="w-3 h-3 flex-shrink-0 opacity-0 group-hover:opacity-100" style={{ color: c.textFaint }} />
+                      </button>
+                    );
+                  })}
                 </>
-              ) : loading ? (
+              ) : loading && combinedResults.length === 0 ? (
                 <div className="px-5 py-8 text-center">
                   <div className="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin mx-auto" style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }} />
                 </div>
-              ) : results.length > 0 ? (
+              ) : combinedResults.length > 0 ? (
                 <>
-                  <div className="px-5 py-1.5">
-                    <span className="text-[10px] font-mono tracking-wider" style={{ color: c.textFaint }}>РЕЗУЛЬТАТЫ ({results.length})</span>
+                  <div className="px-5 py-1.5 flex items-center justify-between">
+                    <span className="text-[10px] font-mono tracking-wider" style={{ color: c.textFaint }}>
+                      РЕЗУЛЬТАТЫ ({combinedResults.length})
+                    </span>
+                    {loading && <span className="text-[10px] font-mono" style={{ color: c.textFaint }}>поиск…</span>}
                   </div>
-                  {results.slice(0, 15).map((r, i) => {
-                    const Icon = typeIcons[r.type] || Search;
+                  {combinedResults.map((r, i) => {
+                    const ResultIcon = resolveSafeIcon({ icon: r._icon || typeIcons[r.type], type: r.type, link: r.link });
+                    const active = selectedIndex === i;
                     return (
                       <button
                         key={`${r.type}-${r.id}`}
+                        type="button"
                         onClick={() => handleSelect(r)}
                         className="w-full flex items-center gap-3 px-5 py-2.5 transition-colors text-left"
-                        style={selectedIndex === i ? { background: c.hoverBg } : {}}
-                        onMouseEnter={() => setSelectedIndex(i)}
+                        style={active ? { background: c.hoverBg } : {}}
+                        onMouseEnter={() => { setSelectedIndex(i); preloadRoute(r.link); }}
+                        onFocus={() => preloadRoute(r.link)}
                       >
-                        <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                          style={{ background: selectedIndex === i ? c.hoverBg : c.iconBg }}>
-                          <Icon className="w-3.5 h-3.5" style={{ color: selectedIndex === i ? 'var(--color-primary)' : c.textFaint }} />
+                        <div
+                          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
+                          style={{ background: active ? c.hoverBg : c.iconBg }}
+                        >
+                          {r.avatar ? (
+                            <img src={r.avatar} alt="" className="w-full h-full object-cover rounded-lg" />
+                          ) : (
+                            <ResultIcon className="w-3.5 h-3.5" style={{ color: active ? 'var(--color-primary)' : c.textFaint }} />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <span className="text-sm truncate block" style={{ color: selectedIndex === i ? c.text : c.textSoft }}>{r.title}</span>
-                          <span className="text-[10px] font-mono" style={{ color: c.textFaint }}>{typeLabels[r.type]}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
+                          <span className="text-sm truncate block" style={{ color: active ? c.text : c.textSoft }}>{r.title}</span>
+                          <span className="text-[10px] font-mono truncate block" style={{ color: c.textFaint }}>
+                            {typeLabels[r.type] || 'Раздел'}{r.subtitle ? ` · ${r.subtitle}` : ''}
+                          </span>
                         </div>
                       </button>
                     );
                   })}
                 </>
               ) : (
-                <div className="px-5 py-8 text-center">
+                <div className="px-5 py-8 text-center space-y-1">
                   <p className="text-xs font-mono" style={{ color: c.textFaint }}>Ничего не найдено</p>
+                  <p className="text-[11px]" style={{ color: c.textMuted }}>Попробуйте другое слово или часть названия</p>
                 </div>
               )}
             </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import Loader from '../components/ui/Loader';
 import SmartImage from '../components/ui/SmartImage';
 import DocumentPreview from '../components/common/DocumentPreview';
@@ -91,10 +92,20 @@ function formatFileSize(bytes: number): string {
 }
 
 export default function Projects() {
+  const location = useLocation();
   const [projects, setProjects] = useCachedState<Project[]>('projects:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('projects:list'));
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => {
+    try { return new URLSearchParams(location.search).get('q') || ''; } catch { return ''; }
+  });
   const [filterStatus, setFilterStatus] = useState('all');
+
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(location.search).get('q');
+      if (q !== null) setSearch(q);
+    } catch { /* ignore */ }
+  }, [location.search]);
   const [viewing, setViewing] = useState<Project | null>(null);
   const [viewTab, setViewTab] = useState<'desc' | 'media' | 'docs' | 'timeline' | 'links'>('desc');
   const [showModal, setShowModal] = useState(false);
@@ -169,7 +180,9 @@ export default function Projects() {
   useEffect(() => { fetchProjects(); }, []);
 
   const filtered = projects.filter(p => {
-    const matchSearch = p.title.toLowerCase().includes(search.toLowerCase());
+    const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = `${p.title || ''} ${p.description || ''} ${p.responsiblePerson || ''}`.toLowerCase();
+    const matchSearch = tokens.length === 0 || tokens.every(t => hay.includes(t));
     const matchStatus = filterStatus === 'all' || p.status === filterStatus;
     return matchSearch && matchStatus;
   });

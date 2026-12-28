@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeName } from '../../types';
-import { Search, Palette, Check, Menu, X, User, CheckSquare, Rocket, PartyPopper, Lightbulb, Users, Package, FolderOpen, BookOpen, FileText } from 'lucide-react';
+import { Search, Palette, Check, Menu, X, User, CheckSquare, Rocket, PartyPopper, Lightbulb, Users, Package, FolderOpen, BookOpen, FileText, Brain, ClipboardList, ClipboardCheck, Globe, Layers, ListTodo, Image as ImageIcon } from 'lucide-react';
 import NotificationBell from '../notifications/NotificationBell';
 import OnlineUsers from '../common/OnlineUsers';
 import FeedbackButton from '../common/FeedbackButton';
@@ -20,7 +20,7 @@ const themeColors: Record<ThemeName, string> = {
   'office-light': '#0f766e',
 };
 
-const typeIcons: Record<string, typeof User> = {
+const typeIcons: Record<string, typeof Search> = {
   user: User,
   task: CheckSquare,
   project: Rocket,
@@ -31,6 +31,13 @@ const typeIcons: Record<string, typeof User> = {
   material: FolderOpen,
   knowledge: BookOpen,
   content: FileText,
+  quiz: Brain,
+  survey: ClipboardList,
+  registration: ClipboardCheck,
+  list: ListTodo,
+  widget: Layers,
+  brand: ImageIcon,
+  activity: Globe,
 };
 
 const typeLabels: Record<string, string> = {
@@ -42,9 +49,20 @@ const typeLabels: Record<string, string> = {
   partner: 'Партнёр',
   inventory: 'Оборудование',
   material: 'Материал',
-  knowledge: 'Знание',
+  knowledge: 'База знаний',
   content: 'Контент',
+  quiz: 'Квиз',
+  survey: 'Опрос',
+  registration: 'Регистрация',
+  list: 'Список',
+  widget: 'Виджет',
+  brand: 'Банк промо',
+  activity: 'Активность',
 };
+
+function isValidIcon(comp: unknown): comp is typeof Search {
+  return typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
+}
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
@@ -175,21 +193,21 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
           </div>
           {showSearch && searchResults.length > 0 && (
             <div className="absolute top-full left-0 right-0 mt-1 nx-surface rounded-xl overflow-hidden shadow-2xl max-h-80 overflow-y-auto" style={{ border: '1px solid rgba(255,255,255,0.1)', zIndex: 9999 }}>
-              {searchResults.slice(0, 15).map(r => {
-                const Icon = typeIcons[r.type] || Search;
+              {searchResults.slice(0, 20).map(r => {
+                const Icon = isValidIcon(typeIcons[r.type]) ? typeIcons[r.type] : Search;
                 return (
                   <button key={`${r.type}-${r.id}`}
                     onMouseEnter={() => preloadRoute(r.link)}
-                    onClick={() => { preloadRoute(r.link); navigate(r.link); setShowSearch(false); setSearchQuery(''); }}
+                    onClick={() => { preloadRoute(r.link); navigate(r.link); setShowSearch(false); setShowMobileSearch(false); setSearchQuery(''); }}
                     className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left">
-                    <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
                       style={{ background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)' }}>
                       {r.avatar ? <img loading="lazy" src={r.avatar} alt="" className="w-full h-full object-cover rounded-lg" />
                       : <Icon className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className="text-sm text-gray-200 truncate block">{r.title}</span>
-                      <span className="text-[9px] font-mono text-gray-500">{typeLabels[r.type]}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
+                      <span className="text-[9px] font-mono text-gray-500">{typeLabels[r.type] || 'Раздел'}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
                     </div>
                   </button>
                 );
@@ -345,19 +363,19 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
           </div>
           {showSearch && searchResults.length > 0 && (
             <div className="mt-2 nx-surface rounded-xl overflow-hidden max-h-[70vh] overflow-y-auto" style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
-              {searchResults.slice(0, 15).map(r => {
-                const Icon = typeIcons[r.type] || Search;
+              {searchResults.slice(0, 20).map(r => {
+                const Icon = isValidIcon(typeIcons[r.type]) ? typeIcons[r.type] : Search;
                 return (
                   <button key={`${r.type}-${r.id}`} onClick={() => { navigate(r.link); setShowMobileSearch(false); setShowSearch(false); setSearchQuery(''); }}
                     className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 transition-colors text-left">
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                    <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
                       style={{ background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)' }}>
                       {r.avatar ? <img loading="lazy" src={r.avatar} alt="" className="w-full h-full object-cover rounded-lg" />
                       : <Icon className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className="text-sm text-gray-200 truncate block">{r.title}</span>
-                      <span className="text-[10px] font-mono text-gray-500">{typeLabels[r.type]}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
+                      <span className="text-[10px] font-mono text-gray-500">{typeLabels[r.type] || 'Раздел'}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
                     </div>
                   </button>
                 );
