@@ -58,6 +58,7 @@ export default function Breadcrumbs() {
   if (
     location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/reg/') ||
+    location.pathname.startsWith('/embed/') ||
     location.pathname.startsWith('/control') ||
     location.pathname.startsWith('/opros/') ||
     location.pathname.startsWith('/survey/') ||

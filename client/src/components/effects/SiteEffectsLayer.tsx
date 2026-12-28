@@ -165,7 +165,7 @@ export default function SiteEffectsLayer() {
 
   const isEmbeddedReg =
     location.pathname.startsWith('/reg/') ||
-    location.pathname.startsWith('/embed/reg/') ||
+    location.pathname.startsWith('/embed/') ||
     (typeof window !== 'undefined' && (() => {
       try { return window.self !== window.top; } catch { return true; }
     })());

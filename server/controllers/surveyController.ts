@@ -346,6 +346,26 @@ export const duplicateSurvey = (req: AuthRequest, res: Response) => {
   }
 };
 
+export const ensureSurveySlug = (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const cur = get('SELECT id, name, publicSlug FROM surveys WHERE id = ?', [id]);
+    if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
+    if (cur.publicSlug) {
+      return res.json({ success: true, data: { publicSlug: cur.publicSlug } });
+    }
+    let slug = slugify(cur.name);
+    for (let i = 0; i < 5 && get('SELECT 1 FROM surveys WHERE publicSlug = ? AND id != ?', [slug, id]); i++) {
+      slug = `${slug}-${Math.random().toString(36).slice(2, 5)}`;
+    }
+    run('UPDATE surveys SET publicSlug = ?, updatedAt = datetime(\'now\') WHERE id = ?', [slug, id]);
+    res.json({ success: true, data: { publicSlug: slug } });
+  } catch (error: any) {
+    console.error('EnsureSurveySlug error:', error);
+    res.status(500).json({ success: false, error: error?.message || 'Ошибка сервера' });
+  }
+};
+
 // ── Questions ─────────────────────────────────────────────────
 
 export const createQuestion = (req: AuthRequest, res: Response) => {

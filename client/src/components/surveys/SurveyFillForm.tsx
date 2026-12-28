@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Send, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Loader2, ListChecks, Shield } from 'lucide-react';
 import SurveyConsent from './SurveyConsent';
 import { publicSurveyApi, getSurveyDeviceId, type Survey, type SurveyQuestion } from '../../services/surveyApi';
 import { showToast } from '../ui/NexusModal';
@@ -7,13 +7,25 @@ import { showToast } from '../ui/NexusModal';
 interface Props {
   survey: Survey & { questions: SurveyQuestion[] };
   slug: string;
+  isEmbed?: boolean;
+  onStateChange?: () => void;
 }
 
-const DEFAULT_THANKS = 'Спасибо что уделили время и проши опрос, Ваше мнение важно для нас';
+const DEFAULT_THANKS = 'Спасибо что уделили время и прошли опрос, Ваше мнение важно для нас';
 const DEFAULT_THANKS_URL = 'https://visit-norilsk.ru';
 
-/** Public survey fill form (one response per device) */
-export default function SurveyFillForm({ survey, slug }: Props) {
+function ButtonArrowIcon() {
+  return (
+    <span aria-hidden="true" className="reg-btn-arrow">
+      <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <path d="M2.5 7h9M8 3.5 11.5 7 8 10.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
+/** Public survey fill form (useform design, NEXUS CRM colors, iframe-safe) */
+export default function SurveyFillForm({ survey, slug, isEmbed = false, onStateChange }: Props) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
@@ -29,7 +41,6 @@ export default function SurveyFillForm({ survey, slug }: Props) {
   const questions = survey.questions || [];
   const draftKey = `survey_draft_${slug}`;
 
-  // restore draft
   useEffect(() => {
     try {
       const raw = localStorage.getItem(draftKey);
@@ -44,7 +55,6 @@ export default function SurveyFillForm({ survey, slug }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
 
-  // save draft
   useEffect(() => {
     if (done) {
       localStorage.removeItem(draftKey);
@@ -58,12 +68,17 @@ export default function SurveyFillForm({ survey, slug }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers, contactName, contactPhone, contactEmail, consent, done, draftKey]);
 
+  // Notify parent iframe when state/answers change height
+  useEffect(() => {
+    onStateChange?.();
+  }, [done, answers, consent, errors, onStateChange]);
+
   const answeredCount = questions.filter((q) => (answers[q.id || ''] || '').trim()).length;
   const progress = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
 
-  // after submit: 5s then redirect
+  // After submit: 5s then redirect (skipped in iframe embed mode so external site isn't hijacked)
   useEffect(() => {
-    if (!done) return;
+    if (!done || isEmbed) return;
     const t = setInterval(() => {
       setSecondsLeft((s) => {
         if (s <= 1) {
@@ -75,7 +90,7 @@ export default function SurveyFillForm({ survey, slug }: Props) {
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [done, thanksUrl]);
+  }, [done, thanksUrl, isEmbed]);
 
   const setAns = (qid: string, v: string) => setAnswers((a) => ({ ...a, [qid]: v }));
 
@@ -86,15 +101,15 @@ export default function SurveyFillForm({ survey, slug }: Props) {
         showToast('Заполните ФИО, телефон и email', 'error');
         return false;
       }
-      if (!consent) {
-        err.privacy = 'Нужно согласие с политиками';
-        setErrors(err);
-        return false;
-      }
     }
-    for (const q of survey.questions || []) {
+    if (!consent) {
+      err.privacy = 'Необходимо согласие на обработку персональных данных';
+      setErrors(err);
+      return false;
+    }
+    for (const q of questions) {
       if (q.required && !(answers[q.id!] || '').trim()) {
-        showToast(`Ответьте: ${q.title}`, 'error');
+        showToast(`Ответьте на вопрос: ${q.title}`, 'error');
         return false;
       }
     }
@@ -102,7 +117,8 @@ export default function SurveyFillForm({ survey, slug }: Props) {
     return true;
   };
 
-  const submit = async () => {
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!validate()) return;
     setSubmitting(true);
     try {
@@ -112,10 +128,11 @@ export default function SurveyFillForm({ survey, slug }: Props) {
         contactPhone: isAnon ? '' : contactPhone.trim(),
         contactEmail: isAnon ? '' : contactEmail.trim(),
         answers,
+        consent: true,
       });
       setDone(true);
-    } catch (e: any) {
-      showToast(e?.response?.data?.error || e?.message || 'Ошибка отправки', 'error');
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || err?.message || 'Ошибка отправки', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -123,124 +140,305 @@ export default function SurveyFillForm({ survey, slug }: Props) {
 
   if (done) {
     return (
-      <div className="glass rounded-xl p-10 text-center">
-        <CheckCircle2 className="w-12 h-12 mx-auto mb-4" style={{ color: 'var(--color-primary)' }} />
-        <p className="font-mono text-sm text-gray-300 leading-relaxed mb-4">{thanksText}</p>
-        <p className="font-mono text-[10px] text-gray-600">
-          через {secondsLeft} сек. → {thanksUrl}
-        </p>
-        <button
-          onClick={() => { if (thanksUrl) window.location.href = thanksUrl; }}
-          className="mt-4 px-4 py-2 rounded-lg font-mono text-xs font-bold"
-          style={{ background: 'var(--color-primary)', color: '#000' }}
-        >
-          ПЕРЕЙТИ СЕЙЧАС
-        </button>
+      <div className="reg-shell w-full reg-fade-up">
+        <div className="reg-core relative overflow-hidden px-6 py-10 text-center sm:px-10 sm:py-12 space-y-4">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: 'radial-gradient(ellipse at top, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 62%)',
+            }}
+          />
+          <div className="relative space-y-4">
+            <div
+              className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl"
+              style={{
+                background: 'color-mix(in srgb, var(--color-primary) 15%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--color-primary) 32%, transparent)',
+                boxShadow: '0 0 28px var(--color-glow)',
+              }}
+            >
+              <CheckCircle2 className="h-7 w-7" style={{ color: 'var(--color-primary)' }} />
+            </div>
+            <p className="reg-caption" style={{ color: 'var(--color-primary)' }}>
+              Ответ принят
+            </p>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[var(--color-text-primary)]">
+              Спасибо за участие!
+            </h2>
+            <p className="mx-auto max-w-md text-sm leading-relaxed text-[var(--reg-text-soft)]">
+              {thanksText}
+            </p>
+            {thanksUrl && (
+              <div className="pt-3 space-y-3">
+                {!isEmbed && (
+                  <p className="text-xs text-[var(--reg-text-muted)]">
+                    Переход через {secondsLeft} сек. → {thanksUrl}
+                  </p>
+                )}
+                <a
+                  href={thanksUrl}
+                  target={isEmbed ? '_blank' : undefined}
+                  rel={isEmbed ? 'noopener noreferrer' : undefined}
+                  className="reg-btn-primary inline-flex no-underline"
+                >
+                  <span>Перейти на сайт</span>
+                  <ButtonArrowIcon />
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      {survey.imageUrl && (
-        <img src={survey.imageUrl} alt="" className="w-full max-h-48 object-cover rounded-xl border border-white/10" />
-      )}
-      <div className="glass rounded-xl p-4 space-y-1">
-        <h1 className="font-mono text-xl font-bold text-white">{survey.name}</h1>
-        {survey.description && (
-          <p className="font-mono text-xs text-gray-400 leading-relaxed break-words">{survey.description}</p>
-        )}
-        <p className="font-mono text-[9px] text-gray-600">
-          {isAnon ? 'Анонимный опрос' : 'Опрос с указанием контактов'} · 1 ответ с устройства
-        </p>
+    <div className={isEmbed ? 'w-full space-y-4' : 'grid grid-cols-1 gap-6 lg:grid-cols-5 lg:gap-8 items-start'}>
+      {/* Main form card */}
+      <div className={isEmbed ? 'w-full' : 'lg:col-span-3'}>
+        <div className={`reg-card ${isEmbed ? 'p-4 sm:p-6' : 'p-5 sm:p-7 lg:p-8'} reg-fade-up reg-fade-2`}>
+          <div className="mb-6">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+              {isAnon ? 'Вопросы опроса' : 'Анкета участника и вопросы'}
+            </h2>
+            <p className="mt-1 text-xs text-[var(--reg-text-muted)]">
+              Поля, отмеченные <span className="reg-required">*</span>, обязательны для заполнения
+            </p>
+          </div>
+
+          <form noValidate onSubmit={submit} className="space-y-6">
+            {/* Contacts (identified survey) */}
+            {!isAnon && (
+              <div className="space-y-4">
+                <h3 className="reg-caption">Контактные данные</h3>
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label htmlFor="survey-contact-name" className="reg-label">
+                      ФИО<span className="reg-required">*</span>
+                    </label>
+                    <input
+                      id="survey-contact-name"
+                      autoComplete="name"
+                      value={contactName}
+                      onChange={(e) => setContactName(e.target.value)}
+                      placeholder="Иванов Иван Иванович"
+                      className="reg-field"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label htmlFor="survey-contact-phone" className="reg-label">
+                        Телефон<span className="reg-required">*</span>
+                      </label>
+                      <input
+                        id="survey-contact-phone"
+                        type="tel"
+                        autoComplete="tel"
+                        inputMode="tel"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        placeholder="+7 (999) 123-45-67"
+                        className="reg-field"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="survey-contact-email" className="reg-label">
+                        E-mail<span className="reg-required">*</span>
+                      </label>
+                      <input
+                        id="survey-contact-email"
+                        type="email"
+                        autoComplete="email"
+                        inputMode="email"
+                        value={contactEmail}
+                        onChange={(e) => setContactEmail(e.target.value)}
+                        placeholder="name@example.com"
+                        className="reg-field"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Compact inline progress on mobile / embed */}
+            {questions.length > 0 && (isEmbed || true) && (
+              <div className={`${isEmbed ? '' : 'lg:hidden'} reg-inset p-3.5 space-y-2`}>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="reg-caption">Прогресс</span>
+                  <span className="font-mono font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {answeredCount} из {questions.length} · {progress}%
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full overflow-hidden bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)]">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `${progress}%`, background: 'linear-gradient(90deg, var(--color-primary), var(--color-accent))' }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Questions */}
+            <div className={`space-y-6 ${!isAnon ? 'border-t border-[var(--reg-hairline)] pt-5' : ''}`}>
+              {questions.map((q, qi) => {
+                const qid = q.id || `q${qi}`;
+                return (
+                  <div key={qid} className="space-y-2.5">
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-lg font-mono text-xs font-bold shrink-0"
+                        style={{
+                          background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
+                          color: 'var(--color-primary)',
+                        }}
+                      >
+                        {qi + 1}
+                      </span>
+                      <p className="reg-label !text-sm sm:!text-[15px] leading-snug">
+                        {q.title}
+                        {!!q.required && <span className="reg-required">*</span>}
+                      </p>
+                    </div>
+
+                    {q.type === 'choice' ? (
+                      <div className="space-y-2 pl-0 sm:pl-8">
+                        {(q.options || []).map((opt, oi) => {
+                          const selected = answers[qid] === opt;
+                          return (
+                            <label
+                              key={oi}
+                              className="flex cursor-pointer items-center gap-3 rounded-xl px-4 py-3 transition-all select-none"
+                              style={{
+                                border: selected
+                                  ? '1px solid color-mix(in srgb, var(--color-primary) 40%, transparent)'
+                                  : '1px solid var(--reg-hairline)',
+                                background: selected
+                                  ? 'color-mix(in srgb, var(--color-primary) 6%, transparent)'
+                                  : 'var(--reg-inset-bg)',
+                              }}
+                            >
+                              <input
+                                type="radio"
+                                name={qid}
+                                value={opt}
+                                checked={selected}
+                                onChange={() => setAns(qid, opt)}
+                                className="sr-only"
+                              />
+                              <span
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+                                style={{ borderColor: selected ? 'var(--color-primary)' : 'var(--reg-hairline-strong)' }}
+                              >
+                                {selected && <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--color-primary)' }} />}
+                              </span>
+                              <span className="text-sm text-[var(--color-text-primary)]">{opt}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="pl-0 sm:pl-8">
+                        <textarea
+                          value={answers[qid] || ''}
+                          onChange={(e) => setAns(qid, e.target.value)}
+                          rows={3}
+                          className="reg-field resize-y min-h-[92px]"
+                          placeholder="Ваш ответ"
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Privacy consent (always required by 152-FZ & backend) */}
+            <div className="border-t border-[var(--reg-hairline)] pt-5">
+              <SurveyConsent checked={consent} onChange={setConsent} errors={errors} />
+            </div>
+
+            {/* Sticky submit button */}
+            <div className="reg-sticky-submit">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="reg-btn-primary w-full"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Отправка…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Отправить ответы</span>
+                    <ButtonArrowIcon />
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
 
-      {!isAnon && (
-        <div className="glass rounded-xl p-4 space-y-2">
-          <label className="font-mono text-xs text-gray-500 block">КОНТАКТЫ</label>
-          <input
-            value={contactName}
-            onChange={(e) => setContactName(e.target.value)}
-            placeholder="ФИО *"
-            className="w-full px-2 py-2 rounded font-mono text-xs bg-black/30 border border-gray-700 text-gray-200 focus:outline-none"
-          />
-          <input
-            value={contactPhone}
-            onChange={(e) => setContactPhone(e.target.value)}
-            placeholder="Телефон *"
-            className="w-full px-2 py-2 rounded font-mono text-xs bg-black/30 border border-gray-700 text-gray-200 focus:outline-none"
-          />
-          <input
-            value={contactEmail}
-            onChange={(e) => setContactEmail(e.target.value)}
-            type="email"
-            placeholder="Email *"
-            className="w-full px-2 py-2 rounded font-mono text-xs bg-black/30 border border-gray-700 text-gray-200 focus:outline-none"
-          />
-          <SurveyConsent checked={consent} onChange={setConsent} errors={errors} />
-        </div>
-      )}
-
-      {questions.length > 0 && (
-        <div className="glass rounded-xl px-4 py-3 space-y-1.5">
-          <div className="flex justify-between font-mono text-[10px] text-gray-500">
-            <span>ПРОГРЕСС</span>
-            <span>{answeredCount} из {questions.length} · {progress}%</span>
-          </div>
-          <div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.06)' }}>
-            <div
-              className="h-full rounded-full transition-[width] duration-300"
-              style={{ width: `${progress}%`, background: 'var(--color-primary)' }}
-            />
-          </div>
-        </div>
-      )}
-
-      {questions.map((q, qi) => {
-        const qid = q.id || `q${qi}`;
-        return (
-          <div key={qid} className="glass rounded-xl p-4 space-y-2">
-            <p className="font-mono text-sm text-gray-200">
-              {qi + 1}. {q.title}
-              {!!q.required && <span className="text-red-400 ml-1">*</span>}
-            </p>
-            {q.type === 'choice' ? (
-              <div className="space-y-1">
-                {(q.options || []).map((opt, oi) => (
-                  <label key={oi} className="flex items-center gap-2 cursor-pointer px-3 py-2.5 min-h-[40px] rounded hover:bg-white/5">
-                    <input
-                      type="radio"
-                      name={qid}
-                      checked={answers[qid] === opt}
-                      onChange={() => setAns(qid, opt)}
-                      style={{ accentColor: 'var(--color-primary)' }}
-                    />
-                    <span className="font-mono text-xs text-gray-300">{opt}</span>
-                  </label>
-                ))}
+      {/* Right sidebar (desktop non-embed — useform 3+2 pattern) */}
+      {!isEmbed && (
+        <aside className="lg:col-span-2">
+          <div className="lg:sticky lg:top-6 space-y-4">
+            {questions.length > 0 && (
+              <div className="reg-card p-5 space-y-3 reg-fade-up reg-fade-3">
+                <h3 className="flex items-center gap-2 reg-caption">
+                  <ListChecks className="h-3.5 w-3.5" style={{ color: 'var(--color-primary)' }} />
+                  Прогресс заполнения
+                </h3>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-2xl font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
+                    {answeredCount}
+                    <span className="text-sm font-normal text-[var(--reg-text-muted)]"> / {questions.length}</span>
+                  </span>
+                  <span className="font-mono text-sm font-semibold" style={{ color: 'var(--color-primary)' }}>
+                    {progress}%
+                  </span>
+                </div>
+                <div className="h-2 rounded-full overflow-hidden bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)]">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `${progress}%`, background: 'linear-gradient(90deg, var(--color-primary), var(--color-accent))' }}
+                  />
+                </div>
+                <p className="text-xs text-[var(--reg-text-muted)]">
+                  {progress === 100 ? 'Все вопросы заполнены — можно отправлять!' : 'Черновик ответов сохраняется автоматически на этом устройстве.'}
+                </p>
               </div>
-            ) : (
-              <textarea
-                value={answers[qid] || ''}
-                onChange={(e) => setAns(qid, e.target.value)}
-                rows={3}
-                className="w-full px-2 py-2 rounded font-mono text-xs bg-black/30 border border-gray-700 text-gray-200 focus:outline-none resize-none"
-                placeholder="Ваш ответ"
-              />
             )}
-          </div>
-        );
-      })}
 
-      <button
-        onClick={submit}
-        disabled={submitting || (!isAnon && !consent)}
-        className="btn-primary w-full py-3 rounded-xl font-mono text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
-        
-      >
-        <Send className="w-4 h-4" />
-        {submitting ? 'ОТПРАВКА…' : 'ОТПРАВИТЬ'}
-      </button>
+            <div className="reg-card p-5 space-y-3 reg-fade-up reg-fade-4">
+              <h3 className="flex items-center gap-2 reg-caption">
+                <Shield className="h-3.5 w-3.5" style={{ color: 'var(--color-primary)' }} />
+                О формате опроса
+              </h3>
+              <div className="space-y-2 text-sm text-[var(--reg-text-soft)]">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--reg-hairline)] pb-2">
+                  <span className="text-xs text-[var(--reg-text-muted)]">Режим</span>
+                  <span className="font-medium text-[var(--color-text-primary)]">
+                    {isAnon ? 'Анонимный' : 'С контактами'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--reg-hairline)] pb-2">
+                  <span className="text-xs text-[var(--reg-text-muted)]">Вопросов</span>
+                  <span className="font-mono font-medium text-[var(--color-text-primary)]">{questions.length}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--reg-text-muted)]">Лимит</span>
+                  <span className="text-xs font-medium text-[var(--color-text-primary)]">1 ответ с устройства</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

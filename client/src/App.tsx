@@ -174,10 +174,12 @@ function AppRoutes() {
       <Route path="/lists/public/:slug" element={<PageWrapper><PublicList /></PageWrapper>} />
       <Route path="/survey/:slug" element={<PageWrapper><PublicSurvey /></PageWrapper>} />
       <Route path="/opros/:slug" element={<PageWrapper><PublicSurvey /></PageWrapper>} />
+      <Route path="/embed/opros/:slug" element={<PageWrapper><PublicSurvey /></PageWrapper>} />
       <Route path="/survey/:slug/stats" element={<PageWrapper><PublicSurveyStats /></PageWrapper>} />
       <Route path="/opros/:slug/stats" element={<PageWrapper><PublicSurveyStats /></PageWrapper>} />
       <Route path="/pd-request" element={<PageWrapper><PublicPdRequest /></PageWrapper>} />
       <Route path="/quiz/:slug" element={<PageWrapper><PublicQuiz /></PageWrapper>} />
+      <Route path="/embed/quiz/:slug" element={<PageWrapper><PublicQuiz /></PageWrapper>} />
       <Route path="/kviz/:slug" element={<PageWrapper><PublicQuiz /></PageWrapper>} />
       <Route
         path="/"
@@ -272,7 +274,7 @@ function ChatWidgetWrapper() {
   const { isAuthenticated } = useAuth();
   const { pathname } = useLocation();
   if (!isAuthenticated) return null;
-  if (pathname.startsWith('/reg/') || pathname.startsWith('/embed/reg/') || pathname.startsWith('/control') || pathname.startsWith('/w/')) return null;
+  if (pathname.startsWith('/reg/') || pathname.startsWith('/embed/') || pathname.startsWith('/control') || pathname.startsWith('/w/')) return null;
   // в опросах / регистрации / квизах на мобиле виджет перекрывает контент — прячем
   const hideOnMobile =
     pathname.startsWith('/surveys') ||
@@ -294,7 +296,7 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/login') ||
     pathname.startsWith('/reg/') ||
     pathname.startsWith('/reg') ||
-    pathname.startsWith('/embed/reg/') ||
+    pathname.startsWith('/embed/') ||
     pathname.startsWith('/control') ||
     pathname.startsWith('/w/') ||
     pathname.startsWith('/opros/') ||

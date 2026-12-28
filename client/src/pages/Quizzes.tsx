@@ -2,24 +2,18 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import SmartImage from '../components/ui/SmartImage';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Plus, Search, Edit3, Trash2, Copy, QrCode, Calendar, Play, FolderOpen,
-  X, Save, Image as ImageIcon, Link2, ArrowLeft, ChevronDown, ChevronRight,
-  Film, Music, BarChart3, ChevronsUp, ChevronsDown, Eye, Download,
+  Plus, Trash2, X, Save, Image as ImageIcon, ArrowLeft, ChevronDown, ChevronRight,
+  Film, Music, BarChart3, ChevronsUp, ChevronsDown, Eye,
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
 import { quizzesApi, materialsApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import EmptyState from '../components/ui/EmptyState';
 import ExportMenu, { downloadHtml, downloadCsv } from '../components/ui/ExportMenu';
+import FormEmbedModal from '../components/ui/FormEmbedModal';
+import QuizListView from '../components/quizzes/QuizListView';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
 import type { Quiz, QuizQuestion, QuizStatus } from '../types';
-
-const STATUS: Record<QuizStatus, { label: string; color: string }> = {
-  draft: { label: 'ЧЕРНОВИК', color: '#6b7280' },
-  scheduled: { label: 'ЗАПЛАНИРОВАН', color: '#eab308' },
-  conducted: { label: 'ПРОВЕДЁН', color: '#22c55e' },
-};
 
 const emptyQ = (): QuizQuestion => ({
   type: 'choice',
@@ -56,26 +50,15 @@ export default function Quizzes() {
   const [quizzes, setQuizzes] = useCachedState<Quiz[]>('quizzes:list', []);
   const [loading, setLoading] = useState(() => !hasCached('quizzes:list'));
   const hasQuizzesRef = useRef(hasCached('quizzes:list'));
-  const [folder, setFolder] = useState<'all' | QuizStatus>('all');
-  const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Quiz | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [embedTarget, setEmbedTarget] = useState<Quiz | null>(null);
   const [form, setForm] = useState({
     title: '', description: '', organizer: '', imageUrl: '',
     startsAt: '', endsAt: '', afterEndText: '', status: 'draft' as QuizStatus,
   });
-  const [openStatus, setOpenStatus] = useState<string | null>(null);
-  const [statusPos, setStatusPos] = useState<{ x: number; y: number } | null>(null);
   const [showPreviewQ, setShowPreviewQ] = useState(false);
   const [previewQ, setPreviewQ] = useState<any | null>(null);
-
-  // клик мимо — закрываем выпадашку статуса
-  useEffect(() => {
-    if (!openStatus) return;
-    const close = () => setOpenStatus(null);
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
-  }, [openStatus]);
 
   /** textarea растёт по содержимому */
   const autoGrow = (el: HTMLTextAreaElement | null) => {
@@ -88,8 +71,6 @@ export default function Quizzes() {
   const [step, setStep] = useState<1 | 2>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploads, setUploads] = useState<Record<UploadKey, number>>({});
-  const [qrFor, setQrFor] = useState<Quiz | null>(null);
-  const [showQrFormats, setShowQrFormats] = useState(false);
   const [view, setView] = useState<'list' | 'results'>('list');
   const [resultsFor, setResultsFor] = useState<Quiz | null>(null);
   const [results, setResults] = useState<any[]>([]);
@@ -138,12 +119,6 @@ export default function Quizzes() {
     finally { setLoading(false); }
   };
   useEffect(() => { load(hasQuizzesRef.current); }, []);
-
-  const filtered = quizzes.filter((q) => {
-    if (folder !== 'all' && q.status !== folder) return false;
-    if (search && !q.title.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  });
 
   const openCreate = () => {
     setStep(1);
@@ -354,45 +329,35 @@ export default function Quizzes() {
 
   const copyLink = (q: Quiz) => {
     const url = `${window.location.origin}/quiz/${q.publicSlug || q.id}`;
-    navigator.clipboard?.writeText(url).then(
-      () => showToast('Ссылка скопирована', 'success'),
-      () => showToast(url, 'info')
-    );
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => showToast('Ссылка скопирована', 'success'),
+        () => showToast(url, 'info')
+      );
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.cssText = 'position:fixed;left:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Ссылка скопирована', 'success');
+    }
   };
 
-  /** Скачать QR в выбранном формате */
-  const downloadQr = (format: 'svg' | 'png' | 'jpg') => {
-    const svg = document.getElementById('quiz-qr-svg');
-    if (!svg || !qrFor) return;
-    const base = `qr-${qrFor.publicSlug || qrFor.id}`;
-    if (format === 'svg') {
-      const xml = new XMLSerializer().serializeToString(svg);
-      const blob = new Blob([xml], { type: 'image/svg+xml' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${base}.svg`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    } else {
-      const xml = new XMLSerializer().serializeToString(svg);
-      const img = new Image();
-      const url = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = 512; c.height = 512;
-        const ctx = c.getContext('2d')!;
-        // белый фон обязателен для JPG
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, 512, 512);
-        ctx.drawImage(img, 0, 0, 512, 512);
-        const a = document.createElement('a');
-        a.href = c.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png', 0.92);
-        a.download = `${base}.${format}`;
-        a.click();
-      };
-      img.src = url;
-    }
-    setShowQrFormats(false);
+  const handlePreviewCard = async (q: Quiz) => {
+    let full: any = q;
+    try {
+      const res = await quizzesApi.get(q.id);
+      if (res.success && res.data) full = res.data;
+    } catch { /* fallback */ }
+    setPreviewQ({
+      title: full.title, organizer: full.organizer, imageUrl: full.imageUrl,
+      description: full.description, startsAt: full.startsAt, endsAt: full.endsAt,
+      afterEndText: full.afterEndText, questions: full.questions || [],
+    });
+    setShowPreviewQ(true);
   };
 
   /** Экспорт итогов: PDF / PDF блюр / CSV / HTML */
@@ -439,13 +404,6 @@ export default function Quizzes() {
       showToast('Удалён', 'success');
       load();
     }, 'danger');
-  };
-
-  const counts = {
-    all: quizzes.length,
-    draft: quizzes.filter((q) => q.status === 'draft').length,
-    scheduled: quizzes.filter((q) => q.status === 'scheduled').length,
-    conducted: quizzes.filter((q) => q.status === 'conducted').length,
   };
 
   if (loading) {
@@ -628,132 +586,23 @@ export default function Quizzes() {
   }
 
   return (
-    <div className="space-y-3 md:space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 md:gap-3">
-        <div>
-          <h1 className="text-lg md:text-3xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>КВИЗЫ</h1>
-          <p className="text-gray-400 mt-0.5 md:mt-1 font-mono text-[10px] md:text-sm">// СОРЕВНОВАНИЯ · ВИКТОРИНЫ · ЧЕЛЛЕНДЖИ</p>
-        </div>
-        <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl font-mono text-[10px] md:text-xs flex-shrink-0">
-          <Plus className="w-4 h-4" /> НОВЫЙ КВИЗ
-        </button>
-      </div>
-
-      {/* folders */}
-      <div className="flex flex-wrap items-center gap-1.5 pb-0.5 -mx-1 px-1">
-        {([['all', `Все (${counts.all})`], ['draft', `Черновики (${counts.draft})`], ['scheduled', `Запланирован (${counts.scheduled})`], ['conducted', `Проведён (${counts.conducted})`]] as const).map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => setFolder(k as any)}
-            className={`flex items-center gap-1.5 px-2.5 md:px-3 py-2 rounded-lg text-[10px] md:text-xs font-mono transition-all nx-press flex-shrink-0 ${
-              folder === k ? 'glass-accent' : 'bg-white/5 text-gray-400 hover:text-gray-200'
-            }`}
-            style={folder === k ? { color: 'var(--color-primary)' } : {}}
-          >
-            <FolderOpen className="w-3.5 h-3.5" /> {label}
-          </button>
-        ))}
-        <div className="relative w-full basis-full mt-1.5 md:mt-0 md:w-auto md:basis-0 md:flex-1 md:min-w-[140px] flex-shrink-0">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Поиск квиза…"
-            className="w-full pl-9 pr-3 py-2 rounded-lg text-sm bg-white/5 border border-white/10 text-gray-200 [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]"
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState
-          title={search || folder !== 'all' ? 'Ничего не найдено' : 'Квизов пока нет'}
-          description="Создайте первый квиз — вопросы, таймер, QR и рейтинг."
-          actionLabel={!search && folder === 'all' ? 'СОЗДАТЬ КВИЗ' : undefined}
-          onAction={!search && folder === 'all' ? openCreate : undefined}
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 md:gap-4">
-          {filtered.map((q) => (
-            <div key={q.id} className={`nx-tile p-3 md:p-4 relative ${openStatus === q.id ? 'z-30' : ''}`}>
-<div className="flex items-start gap-2 md:gap-3">
-                {q.imageUrl ? (
-                  <SmartImage loading="lazy" src={q.imageUrl} alt="" className="w-10 h-10 md:w-14 md:h-14 rounded-xl object-cover flex-shrink-0" />
-                ) : (
-                  <div className="w-10 h-10 md:w-14 md:h-14 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(0,255,136,0.1)', border: '1px solid var(--color-border)' }}>
-                    <span className="text-base md:text-lg">🧠</span>
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-bold text-gray-200 line-clamp-2 text-sm md:text-base min-w-0 break-words">{q.title}</h3>
-                    {/* Статус — компактная выпадашка */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (openStatus === q.id) { setOpenStatus(null); return; }
-                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                        setStatusPos({ x: Math.min(r.left, window.innerWidth - 170), y: r.bottom + 6 });
-                        setOpenStatus(q.id);
-                      }}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-full nx-press flex-shrink-0"
-                      style={{
-                        background: `${STATUS[q.status]?.color || '#6b7280'}26`,
-                        color: STATUS[q.status]?.color || '#6b7280',
-                        border: `1px solid ${STATUS[q.status]?.color || '#6b7280'}55`,
-                        minHeight: 28,
-                      }}
-                      title="Сменить статус"
-                      aria-label="Сменить статус"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS[q.status]?.color }} />
-                      <span className="font-mono text-[9px] whitespace-nowrap">{STATUS[q.status]?.label}</span>
-                    </button>
-                  </div>
-                  <p className="text-[10px] font-mono text-gray-500 line-clamp-2 break-words">{q.organizer || '—'}</p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    <span className="text-[9px] font-mono text-gray-500 flex items-center gap-1">
-                      <Calendar className="w-3 h-3" /> {q.startsAt ? new Date(q.startsAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-1.5 mt-2 md:mt-3 flex-wrap">
-                <button onClick={() => openEdit(q)} title="Редактировать" aria-label="Редактировать" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={() => { setQrFor(q); }} title="QR-код" aria-label="QR-код" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><QrCode className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={() => copyLink(q)} title="Скопировать ссылку" aria-label="Скопировать ссылку" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Link2 className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={() => openResults(q)} title="Итоги" aria-label="Итоги" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Play className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={async () => {
-                  // в списке нет вопросов — подгружаем квиз целиком
-                  let full: any = q;
-                  try {
-                    const res = await quizzesApi.get(q.id);
-                    if (res.success && res.data) full = res.data;
-                  } catch { /* показываем хотя бы то, что есть */ }
-                  setPreviewQ({
-                    title: full.title, organizer: full.organizer, imageUrl: full.imageUrl,
-                    description: full.description, startsAt: full.startsAt, endsAt: full.endsAt,
-                    afterEndText: full.afterEndText, questions: full.questions || [],
-                  });
-                  setShowPreviewQ(true);
-                }} title="Предпросмотр" aria-label="Предпросмотр" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Eye className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button
-                  onClick={async () => {
-                    await quizzesApi.duplicate(q.id);
-                    showToast('Копия создана', 'success');
-                    load();
-                  }}
-                  title="Дублировать" aria-label="Дублировать"
-                  className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"
-                ><Copy className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={() => del(q)} title="Удалить" aria-label="Удалить" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0" style={{ color: '#ff6b6b' }}>
-                  <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+    <div>
+      <QuizListView
+        quizzes={quizzes}
+        onCreate={openCreate}
+        onEdit={openEdit}
+        onResults={openResults}
+        onPreview={handlePreviewCard}
+        onChangeStatus={changeStatus}
+        onDuplicate={async (q) => {
+          await quizzesApi.duplicate(q.id);
+          showToast('Копия создана', 'success');
+          load();
+        }}
+        onDelete={del}
+        onCopyLink={copyLink}
+        onEmbed={(q) => setEmbedTarget(q)}
+      />
 
       {/* EDITOR — закрывается ТОЛЬКО кнопками ОТМЕНА / СОХРАНИТЬ */}
       <AnimatePresence>
@@ -1209,95 +1058,18 @@ export default function Quizzes() {
         </div>
       )}
 
-      {/* QR модалка — как в опросах */}
-      {qrFor && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}
-          onClick={() => setQrFor(null)}
-        >
-          <div className="nx-bezel" onClick={(e) => e.stopPropagation()}>
-            <div className="nx-core p-6 text-center">
-              <div className="flex items-center justify-between mb-3">
-                <span className="nx-eyebrow">QR-КОД</span>
-                <div className="flex items-center gap-1 relative">
-                  <button
-                    onClick={() => copyLink(qrFor)}
-                    className="flex items-center justify-center p-1 rounded-lg hover:bg-white/10 nx-press"
-                    aria-label="Скопировать ссылку"
-                    title="Скопировать ссылку"
-                  >
-                    <Copy className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  </button>
-                  <button
-                    onClick={() => setShowQrFormats(v => !v)}
-                    className="flex items-center justify-center p-1 rounded-lg hover:bg-white/10 nx-press"
-                    aria-label="Скачать QR"
-                    title="Скачать"
-                  >
-                    <Download className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  </button>
-                  {showQrFormats && (
-                    <div
-                      className="absolute top-full right-0 mt-1 flex gap-1 p-1 rounded-xl z-10"
-                      style={{ background: 'rgba(20,20,35,0.98)', border: '1px solid rgba(255,255,255,0.12)' }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {(['svg', 'png', 'jpg'] as const).map(f => (
-                        <button
-                          key={f}
-                          onClick={() => downloadQr(f)}
-                          className="px-2 py-1 rounded-lg font-mono text-[9px] font-bold uppercase hover:bg-white/10 nx-press"
-                          style={{ color: 'var(--color-primary)' }}
-                        >
-                          {f}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <button onClick={() => setQrFor(null)} className="flex items-center justify-center p-1 rounded-lg hover:bg-white/10 nx-press" aria-label="Закрыть">
-                    <X className="w-4 h-4 text-gray-400" />
-                  </button>
-                </div>
-              </div>
-              <div className="inline-block p-3 bg-white rounded-xl">
-                <QRCodeSVG value={`${window.location.origin}/quiz/${qrFor.publicSlug || qrFor.id}`} size={180} id="quiz-qr-svg" />
-              </div>
-              <p className="font-mono text-[10px] text-gray-500 mt-3 break-all max-w-[260px] mx-auto">
-                {window.location.origin}/quiz/{qrFor.publicSlug || qrFor.id}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-            {/* Статус — фиксированная выпадашка */}
-      {openStatus && statusPos && (
-        <div
-          className="fixed rounded-xl overflow-hidden"
-          style={{ left: statusPos.x, top: statusPos.y, zIndex: 300, minWidth: 150, background: 'rgba(20,20,35,0.98)', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 12px 32px rgba(0,0,0,0.5)' }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {(Object.keys(STATUS) as QuizStatus[]).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const target = quizzes.find((x) => x.id === openStatus);
-                setOpenStatus(null);
-                if (target && target.status !== st) changeStatus(target, st);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2.5 text-left nx-press hover:bg-white/5"
-              style={{ color: STATUS[st].color }}
-            >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS[st].color }} />
-              <span className="font-mono text-[10px]">{STATUS[st].label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-<ConfirmModal
+      <FormEmbedModal
+        open={Boolean(embedTarget)}
+        onClose={() => setEmbedTarget(null)}
+        title={embedTarget?.title || ''}
+        publicPath="/quiz"
+        slug={embedTarget?.publicSlug || embedTarget?.id}
+        eventType="nexus-quiz-resize"
+        badgeLabel="Встраивание квиза"
+        heading="Квиз на вашем сайте"
+        description="Скопируйте код и вставьте в HTML-разметку сайта (Tilda, WordPress, конструктор) — квиз откроется прямо в блоке страницы."
+      />
+      <ConfirmModal
         isOpen={confirmState.isOpen}
         title={confirmState.title}
         message={confirmState.message}

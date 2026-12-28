@@ -3,7 +3,7 @@ import { authenticateToken } from '../middleware/auth';
 import { requireAnyRole, requireOwnership, ROLE_SUPER, ROLE_BOSS, ROLE_INFO, ROLE_TOURISM } from '../middleware/permissions';
 import { upload } from '../middleware/upload';
 import {
-  getSurveys, getSurveyById, createSurvey, updateSurvey, deleteSurvey, togglePublish, setStatus, duplicateSurvey,
+  getSurveys, getSurveyById, createSurvey, updateSurvey, deleteSurvey, togglePublish, setStatus, duplicateSurvey, ensureSurveySlug,
   createQuestion, updateQuestion, deleteQuestion, reorderQuestions,
   getSurveyStats, exportCSV, exportPDF, exportHTML,
 } from '../controllers/surveyController';
@@ -24,6 +24,7 @@ router.delete('/:id', canWrite, ownSurvey, deleteSurvey);
 router.post('/:id/toggle-publish', canWrite, ownSurvey, togglePublish);
 router.post('/:id/status', canWrite, ownSurvey, setStatus);
 router.post('/:id/duplicate', canWrite, ownSurvey, duplicateSurvey);
+router.post('/:id/ensure-slug', canWrite, ensureSurveySlug);
 router.post('/:id/image', canWrite, ownSurvey, upload.single('file'), (req, res) => {
   const file = (req as any).file;
   if (!file) return res.status(400).json({ success: false, error: 'Файл не получен' });

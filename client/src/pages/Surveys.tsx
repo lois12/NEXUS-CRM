@@ -1,18 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import SurveyList from '../components/surveys/SurveyList';
 import SurveyBuilder from '../components/surveys/SurveyBuilder';
 import SurveyStats from '../components/surveys/SurveyStats';
+import FormEmbedModal from '../components/ui/FormEmbedModal';
 import { surveyApi, type Survey, type SurveyQuestion, type SurveyStatus } from '../services/surveyApi';
 import { showToast } from '../components/ui/NexusModal';
 import { useCachedState } from '../hooks/useCachedState';
 
 type View = 'list' | 'builder' | 'stats';
 
-/** Thin orchestrator — UI lives in components/surveys/* */
+/** Thin orchestrator — UI lives in components/surveys/* (builder untouched) */
 export default function Surveys() {
   const [view, setView] = useState<View>('list');
   const [surveys, setSurveys] = useCachedState<Survey[]>('surveys:list', []);
   const [current, setCurrent] = useState<Survey | null>(null);
+  const [embedTarget, setEmbedTarget] = useState<Survey | null>(null);
 
   const refresh = async () => {
     try {
@@ -25,7 +27,6 @@ export default function Surveys() {
 
   useEffect(() => { refresh(); }, []);
 
-  // Ctrl+K quick action: /surveys?new=1 → create survey
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('new') === '1') {
@@ -66,11 +67,27 @@ export default function Surveys() {
     setView('stats');
   };
 
-  const openPublic = (s: Survey) => {
-    if (s.publicSlug && (s.status === 'published' || s.status === 'completed' || s.isPublic)) {
-      window.open(`/opros/${s.publicSlug}`, '_blank');
-    } else {
-      showToast('Опрос ещё не доступен по ссылке', 'info');
+  const ensureSlugFor = useCallback(async (s: Survey): Promise<string | null> => {
+    if (s.publicSlug) return s.publicSlug;
+    try {
+      const res = await surveyApi.ensureSlug(s.id);
+      if (res?.success && res.data?.publicSlug) {
+        const slug = res.data.publicSlug;
+        setSurveys((prev) => prev.map((x) => (x.id === s.id ? { ...x, publicSlug: slug } : x)));
+        setEmbedTarget((prev) => (prev && prev.id === s.id ? { ...prev, publicSlug: slug } : prev));
+        return slug;
+      }
+      showToast(res?.error || 'Не удалось получить адрес опроса', 'error');
+    } catch (e: any) {
+      showToast(e?.response?.data?.error || 'Не удалось получить адрес опроса', 'error');
+    }
+    return null;
+  }, [setSurveys]);
+
+  const openPublic = async (s: Survey) => {
+    const slug = s.publicSlug || (await ensureSlugFor(s));
+    if (slug) {
+      window.open(`/opros/${slug}`, '_blank', 'noopener');
     }
   };
 
@@ -79,7 +96,7 @@ export default function Surveys() {
       const res = await surveyApi.setStatus(s.id, status, opensAt);
       if (res?.success) {
         const labels: Record<SurveyStatus, string> = {
-          draft: 'Черновик', scheduled: 'Запланирован', published: 'Опубликован', completed: 'Завершён',
+          draft: 'Черновик', scheduled: 'Запланирован', published: 'Активен', completed: 'Архив',
         };
         showToast(labels[status], 'success');
         refresh();
@@ -112,14 +129,28 @@ export default function Surveys() {
   };
 
   const copyLink = async (s: Survey) => {
-    const url = `${window.location.origin}/opros/${s.publicSlug}`;
+    const slug = await ensureSlugFor(s);
+    if (!slug) return;
+    const url = `${window.location.origin}/opros/${slug}`;
     try {
       await navigator.clipboard.writeText(url);
       showToast('Ссылка скопирована', 'success');
     } catch {
-      showToast(url, 'info');
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.cssText = 'position:fixed;left:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Ссылка скопирована', 'success');
     }
   };
+
+  const handleEnsureEmbedSlug = useCallback(async (): Promise<string | null> => {
+    if (!embedTarget) return null;
+    return ensureSlugFor(embedTarget);
+  }, [embedTarget, ensureSlugFor]);
 
   if (view === 'stats' && current) {
     return <SurveyStats surveyId={current.id} onBack={() => { setView('list'); refresh(); }} />;
@@ -137,6 +168,7 @@ export default function Surveys() {
         onDuplicate={duplicate}
         onDelete={remove}
         onCopyLink={copyLink}
+        onEmbed={(s) => setEmbedTarget(s)}
       />
       {view === 'builder' && current && (
         <SurveyBuilder
@@ -149,6 +181,18 @@ export default function Surveys() {
           }}
         />
       )}
+      <FormEmbedModal
+        open={Boolean(embedTarget)}
+        onClose={() => setEmbedTarget(null)}
+        title={embedTarget?.name || ''}
+        publicPath="/opros"
+        slug={embedTarget?.publicSlug}
+        eventType="nexus-survey-resize"
+        badgeLabel="Встраивание опроса"
+        heading="Опрос на вашем сайте"
+        description="Скопируйте код и вставьте в HTML-разметку сайта (Tilda, WordPress, конструктор) — опрос откроется прямо в блоке страницы."
+        onEnsureSlug={handleEnsureEmbedSlug}
+      />
     </>
   );
 }

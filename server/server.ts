@@ -78,14 +78,24 @@ const isPublicGameAsset = (p: string): boolean =>
   p === '/ny2027-pages.json' ||
   p.startsWith('/api/ny2027/');
 
-const isPublicRegApi = (p: string): boolean => p.startsWith('/api/reg/');
+const isPublicFormApi = (p: string): boolean =>
+  p.startsWith('/api/reg/') ||
+  p.startsWith('/api/surveys/public/') ||
+  p.startsWith('/api/quizzes/public/');
 
 const isEmbeddablePage = (p: string): boolean =>
-  p.startsWith('/reg/') || p.startsWith('/embed/reg/');
+  p.startsWith('/reg/') ||
+  p.startsWith('/embed/reg/') ||
+  p.startsWith('/opros/') ||
+  p.startsWith('/survey/') ||
+  p.startsWith('/embed/opros/') ||
+  p.startsWith('/quiz/') ||
+  p.startsWith('/kviz/') ||
+  p.startsWith('/embed/quiz/');
 
 app.use((req, res, next) => {
   const p = req.path || '';
-  if (isPublicGameAsset(p) || isPublicRegApi(p)) {
+  if (isPublicGameAsset(p) || isPublicFormApi(p)) {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   }
   if (isEmbeddablePage(p)) {
@@ -98,7 +108,7 @@ app.use((req, res, next) => {
 app.use(cors((req, callback) => {
   const origin = req.headers.origin;
   const path = req.path || '';
-  if (isPublicGameAsset(path) || isPublicRegApi(path)) {
+  if (isPublicGameAsset(path) || isPublicFormApi(path)) {
     callback(null, {
       origin: '*',
       credentials: false,
@@ -295,8 +305,8 @@ app.get('/w/:slug', (req, res) => {
   }
 });
 
-// Embeddable public registration route (/reg/:slug, /embed/reg/:slug) — allow iframe embedding on external sites
-app.get(['/reg/:slug', '/embed/reg/:slug'], (_req, res) => {
+// Embeddable public form routes (/reg/:slug, /opros/:slug, /quiz/:slug) — allow iframe embedding on external sites
+app.get(['/reg/:slug', '/embed/reg/:slug', '/opros/:slug', '/survey/:slug', '/embed/opros/:slug', '/quiz/:slug', '/kviz/:slug', '/embed/quiz/:slug'], (_req, res) => {
   res.removeHeader('X-Frame-Options');
   res.setHeader('Content-Security-Policy', 'frame-ancestors *');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

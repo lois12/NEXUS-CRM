@@ -46,6 +46,8 @@ export const surveyApi = {
   setStatus: (id: string, status: SurveyStatus, opensAt?: string) =>
     api.post(`/surveys/${id}/status`, { status, opensAt }).then((r) => r.data),
   duplicate: (id: string) => api.post(`/surveys/${id}/duplicate`).then((r) => r.data),
+  ensureSlug: (id: string): Promise<{ success: boolean; data?: { publicSlug: string }; error?: string }> =>
+    api.post(`/surveys/${id}/ensure-slug`).then((r) => r.data),
   uploadImage: (id: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -81,6 +83,7 @@ export const publicSurveyApi = {
     contactPhone?: string;
     contactEmail?: string;
     answers: Record<string, string>;
+    consent?: boolean;
   }) => publicClient.post(`/surveys/public/${slug}/submit`, data).then((r) => r.data),
 };
 
