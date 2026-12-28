@@ -13,6 +13,7 @@ import FormEmbedModal from '../components/ui/FormEmbedModal';
 import QuizListView from '../components/quizzes/QuizListView';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 import type { Quiz, QuizQuestion, QuizStatus } from '../types';
 
 const emptyQ = (): QuizQuestion => ({
@@ -119,6 +120,28 @@ export default function Quizzes() {
     finally { setLoading(false); }
   };
   useEffect(() => { load(hasQuizzesRef.current); }, []);
+
+  useEffect(() => {
+    const onReset = () => {
+      setView('list');
+      setResultsFor(null);
+      setShowForm(false);
+      setEditing(null);
+      setEmbedTarget(null);
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    const label = view === 'results'
+      ? (resultsFor?.title ? `${resultsFor.title} — результаты` : 'Результаты')
+      : showForm
+        ? (form.title.trim() ? `${form.title.trim()} (ред.)` : 'Редактор')
+        : null;
+    emitCrumbDetail('/quizzes', label);
+    return () => emitCrumbDetail('/quizzes', null);
+  }, [view, resultsFor?.title, showForm, form.title]);
 
   const openCreate = () => {
     setStep(1);

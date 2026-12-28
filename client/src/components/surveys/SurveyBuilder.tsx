@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Save, Globe, EyeOff, Copy, ExternalLink, Eye, Clock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, Save, Globe, EyeOff, Copy, ExternalLink, Eye, Clock, X, CalendarClock, AlertTriangle } from 'lucide-react';
 import SurveyMetaFields from './SurveyMetaFields';
 import SurveyQuestionCard from './SurveyQuestionCard';
 import SurveyPreviewModal from './SurveyPreviewModal';
@@ -7,10 +7,12 @@ import type { Survey, SurveyQuestion, SurveyStatus } from '../../services/survey
 import { surveyApi } from '../../services/surveyApi';
 import SurveyStatusSelect, { STATUS_META, toLocalInput } from './SurveyStatusSelect';
 import { showToast } from '../ui/NexusModal';
+import { resolveSurveyEffectiveStatus } from './SurveyList';
 
 interface Props {
   survey: Survey;
-  onSaved: () => void;
+  /** Called after successful save; closeModal=true when user clicked СОХРАНИТЬ (exits builder) */
+  onSaved: (closeModal?: boolean) => void;
   onBack: () => void;
 }
 
@@ -30,13 +32,14 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
   const [description, setDescription] = useState(survey.description || '');
   const [imageUrl, setImageUrl] = useState(survey.imageUrl || '');
   const [isAnonymous, setIsAnonymous] = useState(!!survey.isAnonymous);
-  const [isPublic, setIsPublic] = useState(!!survey.isPublic);
-  const [status, setStatus] = useState<SurveyStatus>(survey.status || (survey.isPublic ? 'published' : 'draft'));
+  const initialStatus = resolveSurveyEffectiveStatus(survey);
+  const [isPublic, setIsPublic] = useState(initialStatus === 'published');
+  const [status, setStatus] = useState<SurveyStatus>(initialStatus);
   const [opensAt, setOpensAt] = useState<string | null>(survey.opensAt || null);
   const [closesAt, setClosesAt] = useState<string | null>(survey.closesAt || null);
   const [publicSlug, setPublicSlug] = useState(survey.publicSlug || '');
   const [thanksText, setThanksText] = useState(
-    survey.thanksText || 'Спасибо что уделили время и проши опрос, Ваше мнение важно для нас',
+    survey.thanksText || 'Спасибо что уделили время и прошли опрос, Ваше мнение важно для нас',
   );
   const [thanksRedirectUrl, setThanksRedirectUrl] = useState(
     survey.thanksRedirectUrl || 'https://visit-norilsk.ru',
@@ -78,6 +81,22 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
     ? `${window.location.origin}/opros/${publicSlug}`
     : null;
 
+  // Escape closes modal (unless preview is open)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !previewOpen && !saving) {
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [previewOpen, saving, onBack]);
+
   const goStep = (n: 1 | 2 | 3) => {
     if (n > 1 && !name.trim()) {
       showToast('Укажите название', 'error');
@@ -86,17 +105,63 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
     setStep(n);
   };
 
+  // Date validation & automatic scheduled detection
+  const opensTs = opensAt ? Date.parse(opensAt) : null;
+  const closesTs = closesAt ? Date.parse(closesAt) : null;
+  const nowTs = Date.now();
+  const isFutureStart = opensTs !== null && !Number.isNaN(opensTs) && opensTs > nowTs;
+  const isPastClose = closesTs !== null && !Number.isNaN(closesTs) && closesTs <= nowTs;
+  const invalidRange = opensTs !== null && closesTs !== null && !Number.isNaN(opensTs) && !Number.isNaN(closesTs) && closesTs <= opensTs;
+
+  const handleOpensAtChange = (val: string) => {
+    const iso = val ? new Date(val).toISOString() : null;
+    setOpensAt(iso);
+    if (iso) {
+      const ts = Date.parse(iso);
+      if (!Number.isNaN(ts) && ts > Date.now() && status !== 'completed') {
+        setStatus('scheduled');
+        setIsPublic(false);
+      } else if (!Number.isNaN(ts) && ts <= Date.now() && status === 'scheduled') {
+        setStatus('published');
+        setIsPublic(true);
+      }
+    } else if (status === 'scheduled') {
+      // Cleared start date while scheduled -> revert to draft (user can publish manually)
+      setStatus('draft');
+      setIsPublic(false);
+    }
+  };
+
+  const handleClosesAtChange = (val: string) => {
+    const iso = val ? new Date(val).toISOString() : null;
+    setClosesAt(iso);
+    if (iso) {
+      const ts = Date.parse(iso);
+      if (!Number.isNaN(ts) && ts <= Date.now()) {
+        setStatus('completed');
+        setIsPublic(false);
+      }
+    }
+  };
+
   const togglePublish = async () => {
     try {
-      await save(true);
-      const next: SurveyStatus = status === 'published' ? 'draft' : 'published';
+      await saveData(true);
+      const next: SurveyStatus = status === 'published' ? 'draft' : isFutureStart ? 'scheduled' : 'published';
       const res = await surveyApi.setStatus(survey.id, next, opensAt || undefined);
       if (res?.success && res.data) {
         setStatus(res.data.status || next);
         setIsPublic(!!res.data.isPublic);
         setPublicSlug(res.data.publicSlug || publicSlug || '');
         setOpensAt(res.data.opensAt || null);
-        showToast(next === 'published' ? 'Опрос опубликован' : 'Снят с публикации', 'success');
+        showToast(
+          res.data.status === 'scheduled'
+            ? 'Опрос запланирован — откроется автоматически в указанное время'
+            : res.data.status === 'published'
+            ? 'Опрос опубликован'
+            : 'Снят с публикации',
+          'success',
+        );
       }
     } catch (e: any) {
       showToast(e?.response?.data?.error || e?.message || 'Ошибка публикации', 'error');
@@ -105,14 +170,20 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
 
   const changeStatus = async (next: SurveyStatus, nextOpen?: string) => {
     try {
-      await save(true);
-      const res = await surveyApi.setStatus(survey.id, next, nextOpen ?? (opensAt || undefined));
+      await saveData(true);
+      const effectiveNext: SurveyStatus = next === 'published' && isFutureStart ? 'scheduled' : next;
+      const res = await surveyApi.setStatus(survey.id, effectiveNext, nextOpen !== undefined ? nextOpen : (opensAt || undefined));
       if (res?.success && res.data) {
-        setStatus(res.data.status || next);
+        setStatus(res.data.status || effectiveNext);
         setIsPublic(!!res.data.isPublic);
         setPublicSlug(res.data.publicSlug || publicSlug || '');
         setOpensAt(res.data.opensAt ?? null);
-        showToast('Статус обновлён', 'success');
+        showToast(
+          res.data.status === 'scheduled' && next === 'published'
+            ? 'Указана будущая дата старта — статус «Запланирован»'
+            : 'Статус обновлён',
+          'success',
+        );
       }
     } catch (e: any) {
       showToast(e?.response?.data?.error || 'Ошибка статуса', 'error');
@@ -129,14 +200,30 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
     }
   };
 
-  const save = async (quiet = false) => {
+  /** Persist survey meta, dates, status and questions. Returns updated survey payload. */
+  const saveData = async (quiet = false): Promise<boolean> => {
     if (!name.trim()) {
-      showToast('Укажите название', 'error');
-      return;
+      showToast('Укажите название опроса', 'error');
+      setStep(1);
+      return false;
     }
+    if (invalidRange) {
+      showToast('Время окончания должно быть позже времени старта', 'error');
+      setStep(2);
+      return false;
+    }
+
     setSaving(true);
     try {
-      await surveyApi.update(survey.id, {
+      // Determine status to send so scheduled dates always save cleanly
+      const effectiveStatus: SurveyStatus =
+        status !== 'completed' && isFutureStart
+          ? 'scheduled'
+          : isPastClose
+          ? 'completed'
+          : status;
+
+      const updRes = await surveyApi.update(survey.id, {
         name: name.trim(),
         description,
         imageUrl,
@@ -146,25 +233,51 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
         publicSlug,
         opensAt,
         closesAt,
+        status: effectiveStatus,
       });
 
-      // questions: create missing, update existing, delete removed
+      // Sync publicSlug/status from server response if auto-generated
+      if (updRes?.success && updRes.data) {
+        if (updRes.data.publicSlug) setPublicSlug(updRes.data.publicSlug);
+        if (updRes.data.status) {
+          setStatus(updRes.data.status);
+          setIsPublic(!!updRes.data.isPublic);
+        }
+      }
+
+      // Filter out completely empty new questions so user never gets stuck on step 3
+      const cleanQuestions = questions.filter((q) => {
+        const hasTitle = (q.title || '').trim().length > 0;
+        const hasAnyOption = (q.options || []).some((o) => (o || '').trim().length > 0);
+        return Boolean(q.id) || hasTitle || hasAnyOption;
+      });
+
+      for (let i = 0; i < cleanQuestions.length; i++) {
+        const q = cleanQuestions[i];
+        if (!(q.title || '').trim()) {
+          showToast(`Заполните текст вопроса №${i + 1}`, 'error');
+          setStep(3);
+          return false;
+        }
+      }
+
       const existingIds = (survey.questions || []).map((q) => q.id).filter(Boolean) as string[];
       const keepIds: string[] = [];
-      for (const q of questions) {
+      for (const q of cleanQuestions) {
+        const cleanOpts = (q.options || []).map((o) => o.trim()).filter(Boolean);
         if (q.id) {
           await surveyApi.updateQuestion(survey.id, q.id, {
-            title: q.title,
+            title: q.title.trim(),
             type: q.type,
-            options: q.options,
+            options: cleanOpts,
             required: q.required,
           });
           keepIds.push(q.id);
         } else {
           const res = await surveyApi.createQuestion(survey.id, {
             type: q.type,
-            title: q.title,
-            options: q.options,
+            title: q.title.trim(),
+            options: cleanOpts,
             required: q.required,
           });
           if (res?.data?.id) keepIds.push(res.data.id);
@@ -175,12 +288,28 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
       }
       if (keepIds.length) await surveyApi.reorderQuestions(survey.id, keepIds);
 
-      if (!quiet) showToast('Опрос сохранён', 'success');
-      onSaved();
+      if (!quiet) {
+        showToast(
+          effectiveStatus === 'scheduled'
+            ? 'Опрос сохранён и добавлен в «Запланированные»'
+            : 'Опрос сохранён',
+          'success',
+        );
+      }
+      return true;
     } catch (e: any) {
       showToast(e?.response?.data?.error || e?.message || 'Ошибка сохранения', 'error');
+      return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** Save and close the builder modal (called by «СОХРАНИТЬ» button) */
+  const handleSaveAndClose = async () => {
+    const ok = await saveData(false);
+    if (ok) {
+      onSaved(true);
     }
   };
 
@@ -188,21 +317,38 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
     <div
       className="fixed inset-0 z-[100] flex items-start justify-center p-3"
       style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)' }}
+      onClick={() => { if (!saving && !previewOpen) onBack(); }}
     >
-      <div className="nx-bezel w-full max-w-2xl my-6 flex flex-col max-h-[calc(100dvh-4.5rem)]">
+      <div
+        className="nx-bezel w-full max-w-2xl my-6 flex flex-col max-h-[calc(100dvh-4.5rem)]"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="nx-core p-3 sm:p-5 flex flex-col min-h-0 flex-1">
           <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
             <h2 className="font-mono text-base sm:text-lg font-bold" style={{ color: 'var(--color-primary)' }}>
               РЕДАКТИРОВАТЬ ОПРОС
             </h2>
-            <button
-              onClick={() => setPreviewOpen(true)}
-              className="btn-ghost nx-press p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg"
-              title="Предпросмотр"
-              aria-label="Предпросмотр"
-            >
-              <Eye className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="btn-ghost nx-press p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg"
+                title="Предпросмотр"
+                aria-label="Предпросмотр"
+              >
+                <Eye className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                disabled={saving}
+                className="btn-ghost nx-press p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg disabled:opacity-40"
+                title="Закрыть"
+                aria-label="Закрыть"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* шаги мастера — кликабельны */}
@@ -267,7 +413,7 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                   <input
                     type="datetime-local"
                     value={opensAt ? toLocalInput(opensAt) : ''}
-                    onChange={(e) => setOpensAt(e.target.value ? new Date(e.target.value).toISOString() : null)}
+                    onChange={(e) => handleOpensAtChange(e.target.value)}
                     className={FIELD}
                   />
                 </div>
@@ -276,13 +422,43 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                   <input
                     type="datetime-local"
                     value={closesAt ? toLocalInput(closesAt) : ''}
-                    onChange={(e) => setClosesAt(e.target.value ? new Date(e.target.value).toISOString() : null)}
+                    onChange={(e) => handleClosesAtChange(e.target.value)}
                     className={FIELD}
                   />
                 </div>
               </div>
+
+              {/* Live feedback about scheduled dates */}
+              {invalidRange ? (
+                <div
+                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                  style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#f87171' }}
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Время окончания должно быть позже времени старта</span>
+                </div>
+              ) : isPastClose ? (
+                <div
+                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                  style={{ background: 'rgba(108,158,255,0.12)', border: '1px solid rgba(108,158,255,0.3)', color: '#93c5fd' }}
+                >
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>Время окончания уже прошло — при сохранении опрос попадёт в «Архив»</span>
+                </div>
+              ) : isFutureStart ? (
+                <div
+                  className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                  style={{ background: 'rgba(234,179,8,0.12)', border: '1px solid rgba(234,179,8,0.34)', color: '#fbbf24' }}
+                >
+                  <CalendarClock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Запланирован на {new Date(opensAt!).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} — опрос попадёт в «Запланированные» и откроется автоматически
+                  </span>
+                </div>
+              ) : null}
+
               <p className="text-[10px] font-mono text-gray-500 flex items-center gap-1">
-                <Clock className="w-3 h-3" /> после времени окончания приём ответов закрывается автоматически
+                <Clock className="w-3 h-3" /> укажите будущую дату старта — опрос автоматически получит статус «Запланирован» и откроется в это время
               </p>
 
               <div
@@ -316,7 +492,11 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                     />
                   </div>
                   <button
-                    onClick={() => save()}
+                    type="button"
+                    onClick={async () => {
+                      const ok = await saveData(false);
+                      if (ok) onSaved(false);
+                    }}
                     disabled={saving}
                     className="btn-ghost nx-press px-3 py-2 min-h-[40px] rounded-lg font-mono text-[11px] font-bold disabled:opacity-50"
                     title="Сохранить адрес"
@@ -324,6 +504,7 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                     <Save className="w-3.5 h-3.5 inline mr-1" />АДРЕС
                   </button>
                   <button
+                    type="button"
                     onClick={copyLink}
                     disabled={!publicSlug}
                     className="btn-primary nx-press flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg font-mono text-[11px] font-bold disabled:opacity-40"
@@ -332,13 +513,15 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                   </button>
                   {publicUrl && (
                     <button
-                      onClick={() => window.open(publicUrl, '_blank')}
+                      type="button"
+                      onClick={() => window.open(publicUrl, '_blank', 'noopener')}
                       className="btn-ghost nx-press flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg font-mono text-[11px]"
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> ОТКРЫТЬ
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={togglePublish}
                     disabled={saving}
                     className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg font-mono text-[11px] font-bold disabled:opacity-50 nx-press"
@@ -350,7 +533,7 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                     {isPublic ? <><EyeOff className="w-3.5 h-3.5" /> СНЯТЬ</> : <><Globe className="w-3.5 h-3.5" /> ОПУБЛИКОВАТЬ</>}
                   </button>
                 </div>
-                <div className="font-mono text-[11px] truncate" style={{ color: status === 'published' ? 'var(--color-primary)' : '#666' }}>
+                <div className="font-mono text-[11px] truncate" style={{ color: status === 'published' ? 'var(--color-primary)' : '#888' }}>
                   {publicUrl || `/opros/${publicSlug || '…'}`}
                 </div>
               </div>
@@ -362,6 +545,7 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
               <div className="flex items-center justify-between mb-2">
                 <h3 className="font-mono text-xs font-bold tracking-wider text-gray-400">ВОПРОСЫ ({questions.length})</h3>
                 <button
+                  type="button"
                   onClick={() => setQuestions((prev) => [...prev, { type: 'choice', title: '', options: ['', ''], required: false }])}
                   className="btn-primary nx-press p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg"
                   title="Добавить вопрос"
@@ -400,14 +584,14 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
           {/* кнопки всегда внизу модалки — не уезжают за экран на мобиле */}
           <div className="flex items-center gap-2 mt-3 pt-3 flex-wrap shrink-0" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
             {step > 1 && (
-              <button onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3)} className="btn-ghost nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">НАЗАД</button>
+              <button type="button" onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3)} className="btn-ghost nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">НАЗАД</button>
             )}
             <div className="flex-1 min-w-0" />
-            <button onClick={onBack} className="btn-ghost nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">ОТМЕНА</button>
+            <button type="button" onClick={onBack} disabled={saving} className="btn-ghost nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0 disabled:opacity-40">ОТМЕНА</button>
             {step < 3 ? (
-              <button onClick={() => goStep((step + 1) as 2 | 3)} className="btn-primary nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">ДАЛЕЕ</button>
+              <button type="button" onClick={() => goStep((step + 1) as 2 | 3)} className="btn-primary nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">ДАЛЕЕ</button>
             ) : (
-              <button onClick={() => save()} disabled={saving} className="btn-primary nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0">
+              <button type="button" onClick={handleSaveAndClose} disabled={saving} className="btn-primary nx-press px-3 sm:px-5 py-2.5 min-h-[40px] flex-shrink-0 disabled:opacity-50">
                 <Save className="w-4 h-4 inline mr-1" />{saving ? 'СОХРАНЕНИЕ…' : 'СОХРАНИТЬ'}
               </button>
             )}

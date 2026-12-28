@@ -65,8 +65,54 @@ function withQuestions(id: string) {
   ).map((q: any) => ({ ...q, options: safeJson(q.options) }));
 }
 
+export type SurveyStatus = 'draft' | 'scheduled' | 'published' | 'completed';
+const STATUSES: SurveyStatus[] = ['draft', 'scheduled', 'published', 'completed'];
+
+function normalizeStatus(raw: any, isPublic?: any): SurveyStatus {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'scheduled' || s === 'published' || s === 'completed') return s;
+  return isPublic ? 'published' : 'draft';
+}
+
+function parseTimestamp(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const ts = Date.parse(raw);
+  return Number.isNaN(ts) ? null : ts;
+}
+
+/**
+ * Compute effective survey status considering scheduled dates (opensAt / closesAt):
+ * - completed stays completed
+ * - closesAt in the past -> completed (archive)
+ * - opensAt in the future -> scheduled (planned, regardless of draft/published)
+ * - scheduled with opensAt already passed -> published (auto-activates at start time!)
+ * - scheduled without opensAt -> scheduled
+ * - published -> published
+ * - otherwise -> draft
+ */
+export function computeEffectiveStatus(row: any, nowMs = Date.now()): SurveyStatus {
+  const rawStatus = normalizeStatus(row?.status, row?.isPublic);
+  if (rawStatus === 'completed') return 'completed';
+
+  const opensTs = parseTimestamp(row?.opensAt);
+  const closesTs = parseTimestamp(row?.closesAt);
+
+  if (closesTs !== null && nowMs > closesTs) return 'completed';
+  if (opensTs !== null && nowMs < opensTs) return 'scheduled';
+  if (rawStatus === 'scheduled' && opensTs !== null && nowMs >= opensTs) return 'published';
+  return rawStatus;
+}
+
+function ensureUniqueSlug(baseName: string, excludeId?: string): string {
+  let slug = slugify(baseName);
+  for (let i = 0; i < 6 && get('SELECT 1 FROM surveys WHERE publicSlug = ? AND id != ?', [slug, excludeId || '']); i++) {
+    slug = `${slug}-${Math.random().toString(36).slice(2, 5)}`;
+  }
+  return slug;
+}
+
 function publicShape(row: any) {
-  const status = normalizeStatus(row.status, row.isPublic);
+  const status = computeEffectiveStatus(row);
   return {
     ...row,
     status,
@@ -80,15 +126,6 @@ function publicShape(row: any) {
     createdAt: toIsoUtc(row.createdAt),
     updatedAt: toIsoUtc(row.updatedAt),
   };
-}
-
-export type SurveyStatus = 'draft' | 'scheduled' | 'published' | 'completed';
-const STATUSES: SurveyStatus[] = ['draft', 'scheduled', 'published', 'completed'];
-
-function normalizeStatus(raw: any, isPublic?: any): SurveyStatus {
-  const s = String(raw || '').toLowerCase();
-  if (s === 'scheduled' || s === 'published' || s === 'completed') return s;
-  return isPublic ? 'published' : 'draft';
 }
 
 function countResponses(id: string): number {
@@ -171,7 +208,7 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
     if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
     const {
       name, description, isAnonymous, imageUrl, thanksText, thanksRedirectUrl,
-      publicSlug, opensAt, closesAt,
+      publicSlug, opensAt, closesAt, status: reqStatus,
     } = req.body || {};
     run(
       `UPDATE surveys SET
@@ -211,13 +248,52 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
     if (opensVal !== undefined) run('UPDATE surveys SET opensAt = ? WHERE id = ?', [opensVal, id]);
     const closesVal = dtVal(closesAt);
     if (closesVal !== undefined) run('UPDATE surveys SET closesAt = ? WHERE id = ?', [closesVal, id]);
+
+    // Auto-sync status with scheduled dates (opensAt / closesAt)
+    const fresh = get('SELECT * FROM surveys WHERE id = ?', [id]);
+    const nowMs = Date.now();
+    const nextStatus: SurveyStatus = typeof reqStatus === 'string' && STATUSES.includes(reqStatus as SurveyStatus)
+      ? (reqStatus as SurveyStatus)
+      : normalizeStatus(fresh.status, fresh.isPublic);
+    const finalOpens = fresh.opensAt || null;
+    const finalCloses = fresh.closesAt || null;
+    const opensTs = parseTimestamp(finalOpens);
+    const closesTs = parseTimestamp(finalCloses);
+
+    let targetStatus: SurveyStatus = nextStatus;
+    if (targetStatus !== 'completed') {
+      if (opensTs !== null && nowMs < opensTs) {
+        // Future start date -> automatically scheduled (planned)
+        targetStatus = 'scheduled';
+      } else if (closesTs !== null && nowMs > closesTs) {
+        targetStatus = 'completed';
+      } else if (opensVal === null && cur.status === 'scheduled' && reqStatus === undefined) {
+        // Start date cleared on a scheduled survey -> revert to draft
+        targetStatus = 'draft';
+      } else if (targetStatus === 'scheduled' && opensTs !== null && nowMs >= opensTs) {
+        targetStatus = 'published';
+      }
+    }
+
+    let finalSlug = fresh.publicSlug;
+    if ((targetStatus === 'scheduled' || targetStatus === 'published') && !finalSlug) {
+      finalSlug = ensureUniqueSlug(fresh.name || cur.name, id);
+    }
+    const finalIsPublic = targetStatus === 'published' ? 1 : 0;
+    const finalClosedAt = targetStatus === 'completed' ? (fresh.closedAt || new Date().toISOString()) : null;
+    run(
+      `UPDATE surveys SET status = ?, isPublic = ?, publicSlug = ?, closedAt = ? WHERE id = ?`,
+      [targetStatus, finalIsPublic, finalSlug, finalClosedAt, id],
+    );
+
     logActivity({
       req,
       type: 'survey_updated',
       module: 'surveys',
       description: `Обновлён опрос «${name || cur.name}»`,
     });
-    res.json({ success: true, message: 'Обновлено' });
+    const updated = get('SELECT * FROM surveys WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Обновлено', data: publicShape(updated) });
   } catch (error: any) {
     console.error('UpdateSurvey error:', error);
     res.status(error instanceof HttpError ? error.status : 500).json({ success: false, error: error?.message || 'Ошибка сервера' });
@@ -262,21 +338,28 @@ export const setStatus = (req: AuthRequest, res: Response) => {
     const cur = get('SELECT * FROM surveys WHERE id = ?', [id]);
     if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
 
-    const next = normalizeStatus((req.body || {}).status);
+    const nextRequested = normalizeStatus((req.body || {}).status);
     const opensAtRaw = (req.body || {}).opensAt;
     let opensAt: string | null = cur.opensAt || null;
-    if (typeof opensAtRaw === 'string' && opensAtRaw) {
+    if (opensAtRaw === null || opensAtRaw === '') {
+      opensAt = null;
+    } else if (typeof opensAtRaw === 'string' && opensAtRaw) {
       const d = new Date(opensAtRaw);
       if (!isNaN(d.getTime())) opensAt = d.toISOString();
     }
 
+    let next = nextRequested;
+    const opensTs = parseTimestamp(opensAt);
+    const nowMs = Date.now();
+    // If trying to publish while opensAt is in the future, keep as scheduled
+    if (next === 'published' && opensTs !== null && nowMs < opensTs) {
+      next = 'scheduled';
+    }
+
     let publicSlug = cur.publicSlug;
-    if (next === 'published') {
+    if (next === 'scheduled' || next === 'published') {
       if (!publicSlug) {
-        publicSlug = slugify(cur.name);
-        for (let i = 0; i < 5 && get('SELECT 1 FROM surveys WHERE publicSlug = ? AND id != ?', [publicSlug, id]); i++) {
-          publicSlug = `${publicSlug}-${Math.random().toString(36).slice(2, 5)}`;
-        }
+        publicSlug = ensureUniqueSlug(cur.name, id);
       }
     }
 
@@ -460,6 +543,7 @@ export const getSurveyStats = (req: AuthRequest, res: Response) => {
       [id],
     );
 
+    const isAnon = !!survey.isAnonymous;
     const stats = questions.map((q: any) => {
       if (q.type === 'choice') {
         const counts: Record<string, number> = {};
@@ -479,16 +563,24 @@ export const getSurveyStats = (req: AuthRequest, res: Response) => {
           count: counts[o] || 0,
           percent: total ? Math.round(((counts[o] || 0) / total) * 1000) / 10 : 0,
         }));
-        return { ...q, total, distribution, openAnswers: [] };
+        return { ...q, total, distribution, openAnswers: [], openAnswersDetailed: [] };
       }
       const openAnswers: string[] = [];
+      const openAnswersDetailed: Array<{ text: string; author: string; createdAt: string | null }> = [];
       for (const r of responses) {
         let a: any = {};
         try { a = JSON.parse(r.answers || '{}'); } catch { /* skip */ }
         const v = a[q.id];
-        if (typeof v === 'string' && v.trim()) openAnswers.push(v.trim());
+        if (typeof v === 'string' && v.trim()) {
+          openAnswers.push(v.trim());
+          openAnswersDetailed.push({
+            text: v.trim(),
+            author: isAnon ? '' : (r.contactName || r.contactEmail || r.contactPhone || '').trim(),
+            createdAt: toIsoUtc(r.createdAt),
+          });
+        }
       }
-      return { ...q, total: openAnswers.length, distribution: [], openAnswers };
+      return { ...q, total: openAnswers.length, distribution: [], openAnswers, openAnswersDetailed };
     });
 
     res.json({
@@ -498,7 +590,11 @@ export const getSurveyStats = (req: AuthRequest, res: Response) => {
         responseCount: responses.length,
         lastResponseAt: toIsoUtc(responses[0]?.createdAt),
         stats,
-        responses: responses.map((r: any) => ({ ...r, answers: JSON.parse(r.answers || '{}') })),
+        responses: responses.map((r: any) => ({
+          ...r,
+          createdAt: toIsoUtc(r.createdAt) || r.createdAt,
+          answers: JSON.parse(r.answers || '{}'),
+        })),
         byDay: (() => {
           const dayMap = new Map<string, number>();
           for (const r of responses) {
@@ -590,9 +686,64 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
       return texts.map((t) => `<tr><td colspan="3">${t.replace(/</g, '&lt;')}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>';
     };
 
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${survey.name} · NEXUS CRM</title>
+    const escHtml = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const maskName = (name: string) => {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return '—';
+      return parts.map((p, idx) => (idx === 0 ? p : `${p[0]}.`)).join(' ');
+    };
+    const maskPhoneStr = (p: string) => {
+      const s = String(p || '').trim();
+      if (!s) return '—';
+      return s.length > 4 ? s.slice(0, -4) + '****' : '****';
+    };
+    const maskEmailStr = (e: string) => {
+      const s = String(e || '').trim();
+      if (!s || !s.includes('@')) return s ? '***' : '—';
+      const [u, d] = s.split('@');
+      return `${u.slice(0, 1)}***@${d}`;
+    };
+
+    const participantsPdfSection = (!survey.isAnonymous && responses.length > 0)
+      ? `
+<h2>Участники и контактные данные (${responses.length})</h2>
+<table>
+  <thead>
+    <tr>
+      <th style="width:36px">№</th>
+      <th>Дата</th>
+      <th>ФИО</th>
+      <th>Телефон</th>
+      <th>Email</th>
+      ${questions.map((q: any) => `<th>${escHtml(q.title)}</th>`).join('')}
+    </tr>
+  </thead>
+  <tbody>
+    ${responses.map((r: any, idx: number) => {
+      let a: any = {};
+      try { a = JSON.parse(r.answers || '{}'); } catch { /* skip */ }
+      const nameVal = blur ? maskName(r.contactName) : (r.contactName || '—');
+      const phoneVal = blur ? maskPhoneStr(r.contactPhone) : (r.contactPhone || '—');
+      const emailVal = blur ? maskEmailStr(r.contactEmail) : (r.contactEmail || '—');
+      return `<tr>
+        <td>${idx + 1}</td>
+        <td>${escHtml(fmtRu(r.createdAt))}</td>
+        <td>${escHtml(nameVal)}</td>
+        <td>${escHtml(phoneVal)}</td>
+        <td>${escHtml(emailVal)}</td>
+        ${questions.map((q: any) => {
+          const val = a[q.id] ?? '';
+          return `<td>${escHtml(blur && q.type === 'open' ? maskTextPII(String(val)) : String(val || '—'))}</td>`;
+        }).join('')}
+      </tr>`;
+    }).join('')}
+  </tbody>
+</table>`
+      : '';
+
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(survey.name)} · NEXUS CRM</title>
 <style>
-@page { margin: 18mm 16mm; }
+@page { margin: 16mm 14mm; }
 body{font-family:system-ui,sans-serif;color:#111;margin:0;padding:0}
 .brand{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #00c853;padding-bottom:10px;margin-bottom:18px}
 .brand h1{font-size:16px;margin:0;letter-spacing:.12em;color:#00c853;text-transform:uppercase}
@@ -601,8 +752,8 @@ h2{font-size:14px;margin:22px 0 8px;break-after:avoid}
 .meta{color:#666;font-size:11px;margin-bottom:6px}
 .total{display:inline-block;background:#00c853;color:#fff;font-size:13px;font-weight:700;
   padding:8px 16px;border-radius:8px;margin:6px 0 14px}
-table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}
-th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}
+table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px}
+th,td{border:1px solid #ddd;padding:5px 7px;text-align:left;vertical-align:top}
 th{background:#f3f4f6}
 tr{break-inside:avoid}
 .foot{margin-top:28px;padding-top:10px;border-top:1px solid #ddd;display:flex;justify-content:space-between;
@@ -613,13 +764,14 @@ tr{break-inside:avoid}
   <h1>NEXUS CRM</h1>
   <div class="sub">ОТЧЁТ ПО ОПРОСУ</div>
 </div>
-<h2 style="margin-top:0">${survey.name}</h2>
+<h2 style="margin-top:0">${escHtml(survey.name)}</h2>
 <div class="total">ПРОГОЛОСОВАЛО: ${responses.length} ${responses.length === 1 ? 'ЧЕЛОВЕК' : 'ЧЕЛ.'}</div>
 <div class="meta">сформировано ${fmtRu(new Date().toISOString())} (${REPORT_TZ})${blur ? ' · ДАННЫЕ ОБЕЗЛИЧЕНЫ (PDF с блюром)' : ''}</div>
 ${questions.map((q: any) => `
-<h2>${q.title} <small style="color:#666;font-weight:400">(${q.type === 'choice' ? 'варианты' : 'открытый'})</small></h2>
+<h2>${escHtml(q.title)} <small style="color:#666;font-weight:400">(${q.type === 'choice' ? 'варианты' : 'открытый'})</small></h2>
 <table><thead><tr>${q.type === 'choice' ? '<th>Вариант</th><th>Чел.</th><th>%</th>' : '<th>Ответ</th>'}</tr></thead>
 <tbody>${rowsFor(q)}</tbody></table>`).join('')}
+${participantsPdfSection}
 <div class="foot">
   <span>NEXUS CRM · nexus-liberty.online</span>
   <span>${fmtRu(new Date().toISOString())}</span>
@@ -683,6 +835,39 @@ export const exportHTML = (req: AuthRequest, res: Response) => {
       return `<div class="q"><h3>${esc(q.title)}</h3>${rows}</div>`;
     }).join('');
 
+    const participantsHtmlSection = (!survey.isAnonymous && responses.length > 0)
+      ? `<div class="q">
+          <h3>Участники и ответы (${responses.length})</h3>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px">
+              <thead>
+                <tr>
+                  <th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">№</th>
+                  <th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">Дата</th>
+                  <th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">ФИО</th>
+                  <th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">Телефон</th>
+                  <th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">Email</th>
+                  ${questions.map((q: any) => `<th style="border-bottom:1px solid rgba(255,255,255,.12);padding:8px 6px;text-align:left;color:var(--mut)">${esc(q.title)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${responses.map((r: any, idx: number) => `<tr>
+                  <td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px;color:var(--mut)">${idx + 1}</td>
+                  <td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px;white-space:nowrap">${esc(fmtRu(r.createdAt))}</td>
+                  <td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px;font-weight:600">${esc(r.contactName || '—')}</td>
+                  <td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px;color:var(--acc)">${esc(r.contactPhone || '—')}</td>
+                  <td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px">${esc(r.contactEmail || '—')}</td>
+                  ${questions.map((q: any) => {
+                    const val = answerOf(r, q.id);
+                    return `<td style="border-bottom:1px solid rgba(255,255,255,.06);padding:8px 6px">${esc(val != null && val !== '' ? String(val) : '—')}</td>`;
+                  }).join('')}
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`
+      : '';
+
     const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(survey.name)} · NEXUS CRM</title>
@@ -690,7 +875,7 @@ export const exportHTML = (req: AuthRequest, res: Response) => {
 :root{--acc:#00c853;--bg:#0c0e14;--card:#141824;--text:#e8e8ec;--mut:#8b8b9a}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);padding:28px 20px 60px}
-.wrap{max-width:720px;margin:0 auto}
+.wrap{max-width:960px;margin:0 auto}
 .brand{display:flex;align-items:center;justify-content:space-between;gap:12px;
   border-bottom:2px solid var(--acc);padding-bottom:12px;margin-bottom:20px}
 .brand h1{margin:0;font-size:15px;letter-spacing:.18em;color:var(--acc)}
@@ -718,6 +903,7 @@ h2.title{margin:0 0 6px;font-size:22px}
 <div class="total">ПРОГОЛОСОВАЛО: ${responses.length} ${responses.length === 1 ? 'ЧЕЛОВЕК' : 'ЧЕЛ.'}</div>
 <div class="meta">сформировано ${fmtRu(new Date().toISOString())} (${REPORT_TZ})</div>
 ${blocks}
+${participantsHtmlSection}
 <div class="foot"><span>NEXUS CRM · nexus-liberty.online</span><span>${fmtRu(new Date().toISOString())}</span></div>
 </div></body></html>`;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');

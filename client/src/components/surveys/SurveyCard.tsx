@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import SmartImage from '../ui/SmartImage';
+import ActionTooltip from '../ui/ActionTooltip';
 import {
-  BarChart3, Copy, Link2, Trash2, QrCode, X, Download, Edit3, ExternalLink, Code2, Users, Check,
+  BarChart3, Copy, Link2, Trash2, QrCode, X, Download, Edit3, ExternalLink, Code2, Users, Check, CalendarClock,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { STATUS_META, STATUS_ORDER } from './SurveyStatusSelect';
-import { isSurveyExpired } from './SurveyList';
+import { resolveSurveyEffectiveStatus } from './SurveyList';
 import type { Survey, SurveyStatus } from '../../services/surveyApi';
 import { formatRuDate } from '../../utils/collageStore';
 
@@ -24,9 +25,8 @@ interface Props {
 export default function SurveyCard({
   survey, onOpen, onEdit, onStats, onSetStatus, onDuplicate, onDelete, onCopyLink, onEmbed,
 }: Props) {
-  const rawStatus: SurveyStatus = survey.status || (survey.isPublic ? 'published' : 'draft');
-  const displayStatus: SurveyStatus = rawStatus === 'published' && isSurveyExpired(survey) ? 'completed' : rawStatus;
-  const meta = STATUS_META[displayStatus] || STATUS_META.draft;
+  const effStatus = resolveSurveyEffectiveStatus(survey);
+  const meta = STATUS_META[effStatus] || STATUS_META.draft;
   const [showQr, setShowQr] = useState(false);
   const [showQrFormats, setShowQrFormats] = useState(false);
   const [openStatus, setOpenStatus] = useState(false);
@@ -83,6 +83,22 @@ export default function SurveyCard({
     setShowQrFormats(false);
   };
 
+  const statusLabelText =
+    effStatus === 'published'
+      ? 'Активен'
+      : effStatus === 'scheduled'
+      ? 'Запланирован'
+      : effStatus === 'completed'
+      ? 'Завершён'
+      : 'Черновик';
+
+  const formatShortStart = (iso?: string | null) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+
   return (
     <>
       <div
@@ -90,7 +106,6 @@ export default function SurveyCard({
         className={`reg-shell reg-shell-interactive reg-card-tex relative group flex h-full flex-col cursor-pointer ${openStatus ? 'z-30' : ''}`}
       >
         <div className="reg-core flex flex-1 flex-col overflow-hidden">
-          {/* Optional cover banner (same as Registrations) */}
           {survey.imageUrl && (
             <div className="relative h-28 w-full overflow-hidden">
               <SmartImage loading="lazy" src={survey.imageUrl} alt="" className="h-full w-full object-cover" />
@@ -108,7 +123,7 @@ export default function SurveyCard({
                 </h3>
               </div>
 
-              {/* Type + Status badge (useform FormTypeStatus pattern, NEXUS colors) */}
+              {/* Type + Status badge */}
               <button
                 ref={statusBtnRef}
                 type="button"
@@ -133,7 +148,7 @@ export default function SurveyCard({
                   className="text-[11px] font-semibold uppercase leading-none tracking-[0.14em]"
                   style={{ color: meta.color }}
                 >
-                  {displayStatus === 'published' ? 'Активен' : displayStatus === 'scheduled' ? 'Запланирован' : displayStatus === 'completed' ? 'Завершён' : 'Черновик'}
+                  {statusLabelText}
                 </span>
               </button>
             </div>
@@ -159,7 +174,16 @@ export default function SurveyCard({
                 </>
               )}
               <span className="opacity-35">·</span>
-              <span>{survey.isAnonymous ? 'аноним' : 'идент.'}</span>
+              <span>{survey.isAnonymous ? 'аноним' : 'с контактами'}</span>
+              {effStatus === 'scheduled' && survey.opensAt && (
+                <>
+                  <span className="opacity-35">·</span>
+                  <span className="inline-flex items-center gap-1 font-mono" style={{ color: '#eab308' }}>
+                    <CalendarClock className="w-3 h-3" />
+                    {formatShortStart(survey.opensAt)}
+                  </span>
+                </>
+              )}
               {survey.updatedAt && (
                 <>
                   <span className="opacity-35">·</span>
@@ -168,83 +192,98 @@ export default function SurveyCard({
               )}
             </div>
 
-            <div className="flex items-center gap-0.5 flex-wrap -mr-1">
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onEdit(); }}
-                title="Редактировать"
-                aria-label="Редактировать"
-                className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onStats(); }}
-                title="Статистика"
-                aria-label="Статистика"
-                className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                title="Скопировать публичную ссылку"
-                aria-label="Скопировать публичную ссылку"
-                className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
-                style={{ color: copiedLink ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onEmbed(); }}
-                title="Код iframe для вставки на другой сайт"
-                aria-label="Код iframe для вставки на другой сайт"
-                className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
-                style={{ color: 'var(--color-primary)' }}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setShowQr(true); }}
-                title="QR-код"
-                aria-label="QR-код"
-                className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-              </button>
-              {survey.publicSlug && (
+            <div className="flex items-center gap-0.5 flex-wrap -mr-1" onClick={(e) => e.stopPropagation()}>
+              <ActionTooltip label="Редактировать опрос">
                 <button
                   type="button"
-                  onClick={(e) => { e.stopPropagation(); onOpen(); }}
-                  title="Открыть публичную страницу"
-                  aria-label="Открыть публичную страницу"
+                  onClick={onEdit}
+                  aria-label="Редактировать опрос"
                   className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <Edit3 className="w-3.5 h-3.5" />
                 </button>
+              </ActionTooltip>
+
+              <ActionTooltip label="Статистика и ответы">
+                <button
+                  type="button"
+                  onClick={onStats}
+                  aria-label="Статистика и ответы"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                </button>
+              </ActionTooltip>
+
+              <ActionTooltip label={copiedLink ? 'Ссылка скопирована' : 'Скопировать ссылку'}>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  aria-label="Скопировать публичную ссылку"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
+                  style={{ color: copiedLink ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                </button>
+              </ActionTooltip>
+
+              <ActionTooltip label="Код для сайта (iframe)">
+                <button
+                  type="button"
+                  onClick={onEmbed}
+                  aria-label="Код iframe для вставки на другой сайт"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                </button>
+              </ActionTooltip>
+
+              <ActionTooltip label="QR-код">
+                <button
+                  type="button"
+                  onClick={() => setShowQr(true)}
+                  aria-label="QR-код"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                </button>
+              </ActionTooltip>
+
+              {survey.publicSlug && (
+                <ActionTooltip label="Открыть страницу опроса">
+                  <button
+                    type="button"
+                    onClick={onOpen}
+                    aria-label="Открыть публичную страницу"
+                    className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </ActionTooltip>
               )}
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
-                title="Дублировать"
-                aria-label="Дублировать"
-                className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onDelete(); }}
-                title="Удалить"
-                aria-label="Удалить"
-                className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+
+              <ActionTooltip label="Дублировать опрос">
+                <button
+                  type="button"
+                  onClick={onDuplicate}
+                  aria-label="Дублировать опрос"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              </ActionTooltip>
+
+              <ActionTooltip label="Удалить опрос">
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  aria-label="Удалить опрос"
+                  className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </ActionTooltip>
             </div>
           </div>
         </div>
@@ -272,19 +311,21 @@ export default function SurveyCard({
               onClick={(e) => {
                 e.stopPropagation();
                 setOpenStatus(false);
-                if (rawStatus !== st) onSetStatus(st);
+                if (survey.status !== st) onSetStatus(st);
               }}
               className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-white/5 transition-colors"
               style={{ color: STATUS_META[st].color }}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_META[st].color }} />
-              <span className="text-xs font-medium">{STATUS_META[st].label}</span>
+              <span className="text-xs font-medium">
+                {st === 'published' ? 'Активен' : st === 'scheduled' ? 'Запланирован' : st === 'completed' ? 'Завершён' : 'Черновик'}
+              </span>
             </button>
           ))}
         </div>
       )}
 
-      {/* QR modal — useform design, NEXUS colors */}
+      {/* QR modal */}
       {showQr && (
         <div
           className="reg-scope fixed inset-0 z-[220] flex items-center justify-center p-4"
@@ -296,33 +337,36 @@ export default function SurveyCard({
               <div className="flex items-center justify-between mb-3">
                 <span className="reg-caption">QR-код опроса</span>
                 <div className="flex items-center gap-1 relative">
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onCopyLink(); }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
-                    aria-label="Скопировать ссылку"
-                    title="Скопировать ссылку"
-                  >
-                    <Copy className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onEmbed(); setShowQr(false); }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
-                    aria-label="Код iframe"
-                    title="Код iframe"
-                  >
-                    <Code2 className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setShowQrFormats((v) => !v); }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
-                    aria-label="Скачать QR"
-                    title="Скачать"
-                  >
-                    <Download className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
-                  </button>
+                  <ActionTooltip label="Скопировать ссылку">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onCopyLink(); }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
+                      aria-label="Скопировать ссылку"
+                    >
+                      <Copy className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+                    </button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Код iframe">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onEmbed(); setShowQr(false); }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
+                      aria-label="Код iframe"
+                    >
+                      <Code2 className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+                    </button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Скачать QR">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setShowQrFormats((v) => !v); }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
+                      aria-label="Скачать QR"
+                    >
+                      <Download className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+                    </button>
+                  </ActionTooltip>
                   {showQrFormats && (
                     <div
                       className="absolute top-full right-0 mt-1 flex gap-1 p-1 rounded-xl z-10"

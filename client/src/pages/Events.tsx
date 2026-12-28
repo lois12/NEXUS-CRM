@@ -10,6 +10,7 @@ import { useCrudPage } from '../hooks/useCrudPage';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { formatDateTimeKR } from '../utils/timezone';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   planned: { label: 'Запланировано', color: '#00d4ff' },
@@ -91,6 +92,17 @@ export default function Events() {
   };
 
   useEffect(() => { if (viewing) fetchBlocks(viewing.id); else setBlocks([]); }, [viewing?.id]);
+
+  useEffect(() => {
+    const onReset = () => { setViewing(null); setShowModal(false); };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, [setShowModal]);
+
+  useEffect(() => {
+    emitCrumbDetail('/events', viewing?.title || null);
+    return () => emitCrumbDetail('/events', null);
+  }, [viewing?.title]);
 
   if (isLoading) return <div className="p-6 space-y-6"><SkeletonHeader /><SkeletonGrid count={6} /></div>;
 

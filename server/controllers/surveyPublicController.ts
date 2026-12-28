@@ -111,21 +111,39 @@ function normalizeStatus(raw: any, isPublic?: any): string {
   return isPublic ? 'published' : 'draft';
 }
 
+function parseTs(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const ts = Date.parse(raw);
+  return Number.isNaN(ts) ? null : ts;
+}
+
+function getPublicSurveyMode(row: any, nowMs = Date.now()): 'draft' | 'scheduled' | 'open' | 'completed' {
+  const rawStatus = normalizeStatus(row?.status, row?.isPublic);
+  if (rawStatus === 'draft') return 'draft';
+  if (rawStatus === 'completed') return 'completed';
+
+  const opensTs = parseTs(row?.opensAt);
+  const closesTs = parseTs(row?.closesAt);
+
+  if (closesTs !== null && nowMs > closesTs) return 'completed';
+  if (opensTs !== null && nowMs < opensTs) return 'scheduled';
+  if (rawStatus === 'scheduled' && opensTs !== null && nowMs >= opensTs) return 'open';
+  if (rawStatus === 'published') return 'open';
+  return 'scheduled';
+}
+
 /** Public: survey form by slug (no auth) */
 export const getPublicSurvey = (req: AuthRequest, res: Response) => {
   try {
     const row = get('SELECT * FROM surveys WHERE publicSlug = ?', [req.params.slug]);
     if (!row) return res.status(404).json({ success: false, error: 'Опрос не найден' });
-    const status = normalizeStatus(row.status, row.isPublic);
-    if (status === 'draft') return res.status(404).json({ success: false, error: 'Опрос не найден или не опубликован' });
+    const mode = getPublicSurveyMode(row);
+    if (mode === 'draft') return res.status(404).json({ success: false, error: 'Опрос не найден или не опубликован' });
 
     const thanksText = row.thanksText || DEFAULT_THANKS;
     const thanksRedirectUrl = row.thanksRedirectUrl || DEFAULT_THANKS_URL;
 
-    // время окончания наступило → опрос закрыт, даже если статус ещё published
-    const pastEnd = !!row.closesAt && !isNaN(Date.parse(row.closesAt)) && Date.now() > Date.parse(row.closesAt);
-
-    if (status === 'completed' || pastEnd) {
+    if (mode === 'completed') {
       return res.json({
         success: true,
         data: {
@@ -141,7 +159,7 @@ export const getPublicSurvey = (req: AuthRequest, res: Response) => {
       });
     }
 
-    if (status === 'scheduled') {
+    if (mode === 'scheduled') {
       return res.json({
         success: true,
         data: {
@@ -172,6 +190,8 @@ export const getPublicSurvey = (req: AuthRequest, res: Response) => {
         description: row.description,
         imageUrl: row.imageUrl,
         isAnonymous: !!row.isAnonymous,
+        opensAt: row.opensAt ? new Date(row.opensAt).toISOString() : null,
+        closesAt: row.closesAt ? new Date(row.closesAt).toISOString() : null,
         thanksText,
         thanksRedirectUrl,
         responseCount,
@@ -189,11 +209,11 @@ export const submitSurveyResponse = (req: AuthRequest, res: Response) => {
   try {
     const survey = get('SELECT * FROM surveys WHERE publicSlug = ?', [req.params.slug]);
     if (!survey) return res.status(404).json({ success: false, error: 'Опрос не найден или не опубликован' });
-    const status = normalizeStatus(survey.status, survey.isPublic);
-    if (status !== 'published') {
-      return res.status(400).json({ success: false, error: 'Приём ответов сейчас закрыт' });
+    const mode = getPublicSurveyMode(survey);
+    if (mode === 'scheduled') {
+      return res.status(400).json({ success: false, error: 'Опрос ещё не открылся' });
     }
-    if (survey.closesAt && !isNaN(Date.parse(survey.closesAt)) && Date.now() > Date.parse(survey.closesAt)) {
+    if (mode !== 'open') {
       return res.status(400).json({ success: false, error: 'Приём ответов сейчас закрыт' });
     }
 

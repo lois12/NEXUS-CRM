@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import SmartImage from '../ui/SmartImage';
+import ActionTooltip from '../ui/ActionTooltip';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -397,92 +398,100 @@ export default function QuizListView({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-0.5 flex-wrap -mr-1">
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onEdit(q); }}
-                        title="Редактировать"
-                        aria-label="Редактировать"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onResults(q); }}
-                        title="Итоги и статистика"
-                        aria-label="Итоги и статистика"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <BarChart3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleCopyLink(q); }}
-                        title="Скопировать публичную ссылку"
-                        aria-label="Скопировать публичную ссылку"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
-                        style={{ color: isCopied ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
-                      >
-                        {isCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onEmbed(q); }}
-                        title="Код iframe для вставки на другой сайт"
-                        aria-label="Код iframe для вставки на другой сайт"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
-                        style={{ color: 'var(--color-primary)' }}
-                      >
-                        <Code2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setQrFor(q); }}
-                        title="QR-код"
-                        aria-label="QR-код"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                      </button>
-                      <a
-                        href={`/quiz/${slugOrId}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Открыть публичную страницу"
-                        aria-label="Открыть публичную страницу"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onPreview(q); }}
-                        title="Предпросмотр"
-                        aria-label="Предпросмотр"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onDuplicate(q); }}
-                        title="Дублировать"
-                        aria-label="Дублировать"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onDelete(q); }}
-                        title="Удалить"
-                        aria-label="Удалить"
-                        className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <div className="flex items-center gap-0.5 flex-wrap -mr-1" onClick={(e) => e.stopPropagation()}>
+                      <ActionTooltip label="Редактировать квиз">
+                        <button
+                          type="button"
+                          onClick={() => onEdit(q)}
+                          aria-label="Редактировать"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Итоги и статистика">
+                        <button
+                          type="button"
+                          onClick={() => onResults(q)}
+                          aria-label="Итоги и статистика"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label={isCopied ? 'Ссылка скопирована' : 'Скопировать ссылку'}>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyLink(q)}
+                          aria-label="Скопировать публичную ссылку"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
+                          style={{ color: isCopied ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
+                        >
+                          {isCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Код для сайта (iframe)">
+                        <button
+                          type="button"
+                          onClick={() => onEmbed(q)}
+                          aria-label="Код iframe для вставки на другой сайт"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
+                          style={{ color: 'var(--color-primary)' }}
+                        >
+                          <Code2 className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="QR-код">
+                        <button
+                          type="button"
+                          onClick={() => setQrFor(q)}
+                          aria-label="QR-код"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Открыть страницу квиза">
+                        <a
+                          href={`/quiz/${slugOrId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="Открыть публичную страницу"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </ActionTooltip>
+                      <ActionTooltip label="Предпросмотр квиза">
+                        <button
+                          type="button"
+                          onClick={() => onPreview(q)}
+                          aria-label="Предпросмотр"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Дублировать квиз">
+                        <button
+                          type="button"
+                          onClick={() => onDuplicate(q)}
+                          aria-label="Дублировать"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Удалить квиз">
+                        <button
+                          type="button"
+                          onClick={() => onDelete(q)}
+                          aria-label="Удалить"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </ActionTooltip>
                     </div>
                   </div>
                 </div>

@@ -7,6 +7,7 @@ import { getSocket } from '../services/socket';
 import ActivityLogPanel from '../components/admin/ActivityLogPanel';
 import SessionsPanel from '../components/admin/SessionsPanel';
 import UserDossierModal from '../components/admin/UserDossierModal';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 const DEFAULT_TZ = 'Asia/Krasnoyarsk';
 
@@ -63,6 +64,22 @@ export default function AdminActivity() {
     if (!id) return;
     setDossierUserId(id);
   }, []);
+
+  useEffect(() => {
+    const onReset = () => {
+      setActiveTab('activity');
+      setSelectedUserId('all');
+      setDossierUserId(null);
+      syncUrl('activity', 'all');
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, [syncUrl]);
+
+  useEffect(() => {
+    emitCrumbDetail('/admin/activity', activeTab === 'sessions' ? 'Сессии пользователей' : null);
+    return () => emitCrumbDetail('/admin/activity', null);
+  }, [activeTab]);
 
   // Fetch initial active sessions count for the tab badge & listen to socket status
   useEffect(() => {

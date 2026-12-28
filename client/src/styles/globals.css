@@ -2151,6 +2151,18 @@ input[type="file"]::file-selector-button:hover {
   display: inline-block;
   animation: nx-crumb-in 0.18s ease-out both;
 }
+.nx-crumb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.nx-crumb-link:hover {
+  background-color: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  color: var(--color-primary) !important;
+}
 
 html.low-fx .nx-page-enter {
   animation: nx-page-enter-lite 0.12s linear both;

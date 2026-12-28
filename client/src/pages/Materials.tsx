@@ -16,6 +16,7 @@ import { formatDateKR } from '../utils/timezone';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 interface UploadItem {
   id: string;
@@ -75,6 +76,17 @@ export default function Materials() {
   useEffect(() => { fetchMaterials(); }, []);
   useEffect(() => { localStorage.setItem('nexus_materials_grid', String(gridSize)); }, [gridSize]);
   useEffect(() => { setVisibleCount(48); }, [debouncedSearch, filterType, currentFolder, viewMode]);
+
+  useEffect(() => {
+    const onReset = () => setCurrentFolder('');
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    emitCrumbDetail('/materials', currentFolder || null);
+    return () => emitCrumbDetail('/materials', null);
+  }, [currentFolder]);
 
   const fetchMaterials = async () => {
     try {

@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import SmartImage from '../components/ui/SmartImage';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, BookOpen, Clock, Eye, Upload, Download, X, Image as ImageIcon, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -44,6 +46,7 @@ function getFileExt(name: string): string {
 }
 
 export default function Knowledge() {
+  const navigate = useNavigate();
   const [articles, setArticles] = useCachedState<Article[]>('knowledge:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('knowledge:list'));
   const [showModal, setShowModal] = useState(false);
@@ -74,6 +77,22 @@ export default function Knowledge() {
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    const onReset = () => {
+      setViewing(null);
+      setAttachments([]);
+      setShowModal(false);
+      if (window.location.search) navigate('/knowledge', { replace: true });
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, [navigate]);
+
+  useEffect(() => {
+    emitCrumbDetail('/knowledge', viewing?.title || null);
+    return () => emitCrumbDetail('/knowledge', null);
+  }, [viewing?.title]);
 
   // Deep link: /knowledge?article=<id>
   useEffect(() => {

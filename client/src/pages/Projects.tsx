@@ -14,6 +14,7 @@ import { projectsApi } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 interface Project {
   id: string; title: string; description: string; status: string; priority: string;
@@ -147,6 +148,24 @@ export default function Projects() {
   const [links, setLinks] = useState<any[]>([]);
   const [showLinkForm, setShowLinkForm] = useState(false);
   const [linkForm, setLinkForm] = useState({ title: '', url: '', description: '' });
+
+  useEffect(() => {
+    const onReset = () => {
+      setViewing(null);
+      setShowModal(false);
+      setShowTimelineModal(false);
+      setShowLinkForm(false);
+      setLightboxIndex(null);
+      setPreviewDoc(null);
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    emitCrumbDetail('/projects', viewing?.title || null);
+    return () => emitCrumbDetail('/projects', null);
+  }, [viewing?.title]);
 
   const fetchLinks = async (projectId: string) => {
     try { const res = await projectsApi.getLinks(projectId); if (res.success && res.data) setLinks(res.data); } catch {}

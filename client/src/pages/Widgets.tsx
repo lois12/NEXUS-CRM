@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import SmartImage from '../components/ui/SmartImage';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 import { motion } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, Puzzle, Copy, Globe, Lock, Upload, Code, ExternalLink, ChevronLeft, Eye, Pin, PinOff, CopyPlus, Settings, ImagePlus, X } from 'lucide-react';
 import { widgetsApi } from '../services/api';
@@ -76,6 +77,19 @@ export default function Widgets() {
   }, []);
 
   useEffect(() => { fetchWidgets(); }, [fetchWidgets]);
+
+  useEffect(() => {
+    const onReset = () => { setView('list'); setEditing(null); };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    const suffix = view === 'code' ? ' — код' : view === 'settings' ? ' — настройки' : view === 'edit' ? ' (ред.)' : '';
+    const fallback = view === 'code' ? 'Редактор кода' : view === 'settings' ? 'Настройки' : view === 'edit' ? 'Редактор' : null;
+    emitCrumbDetail('/widgets', view === 'list' ? null : (editing?.title ? `${editing.title}${suffix}` : fallback));
+    return () => emitCrumbDetail('/widgets', null);
+  }, [view, editing?.title]);
 
   // Initialize CodeMirror when code editor opens
   useEffect(() => {

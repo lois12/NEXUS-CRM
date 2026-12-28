@@ -22,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-interface NavChild {
+export interface NavChild {
   to: string;
   label: string;
   roles: string[];
@@ -174,6 +174,23 @@ interface SidebarProps {
   onClose: () => void;
 }
 
+function findGroupForPath(pathname: string, hasRole: (roles: string[]) => boolean): string | null {
+  let bestGroupId: string | null = null;
+  let bestLen = -1;
+  for (const g of navGroups) {
+    const accessible = g.children.filter((c) => hasRole(c.roles));
+    if (accessible.length <= 1) continue;
+    for (const c of accessible) {
+      const match = c.to === '/' ? pathname === '/' : (pathname === c.to || pathname.startsWith(c.to + '/'));
+      if (match && c.to.length > bestLen) {
+        bestLen = c.to.length;
+        bestGroupId = g.id;
+      }
+    }
+  }
+  return bestGroupId;
+}
+
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { logout, hasRole } = useAuth();
   const location = useLocation();
@@ -184,13 +201,19 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('nexus_sidebar_collapsed') === 'true'; } catch { return false; }
   });
-  const [activeGroup, setActiveGroup] = useState<string | null>(() => {
-    const found = navGroups.find(g => {
-      const accessible = g.children.filter(c => hasRole(c.roles));
-      return accessible.length > 1 && g.children.some(c => c.to === '/' ? location.pathname === '/' : location.pathname.startsWith(c.to));
-    });
-    return found ? found.id : null;
-  });
+  const [activeGroup, setActiveGroup] = useState<string | null>(() =>
+    findGroupForPath(location.pathname, hasRole)
+  );
+
+  const isCollapsed = isDesktop && collapsed;
+
+  // Keep sidebar submenu in sync when navigating via breadcrumbs, search or back/forward
+  useEffect(() => {
+    if (isDesktop && !isCollapsed) {
+      setActiveGroup(findGroupForPath(location.pathname, hasRole));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname, isDesktop, isCollapsed]);
 
   // Track desktop vs mobile viewport so desktop collapse never breaks mobile drawer
   useEffect(() => {
@@ -199,8 +222,6 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-
-  const isCollapsed = isDesktop && collapsed;
 
   // Lock background scroll while the mobile drawer is open + close on Escape
   useEffect(() => {
@@ -305,7 +326,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             <>
               <Link
                 to="/"
-                onClick={closeMenu}
+                onClick={() => { setActiveGroup(null); closeMenu(); }}
                 onMouseEnter={() => preloadRoute('/')}
                 onFocus={() => preloadRoute('/')}
                 className="nx-press inline-flex items-center select-none min-w-0"

@@ -9,6 +9,7 @@ import { List, ListField, ListEntry, FieldType, RegistrationField, FIELD_TYPE_CO
 import { shareToMax } from '../utils/shareToMax';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 export default function Lists() {
   const [lists, setLists] = useCachedState<List[]>('lists:list', []);
@@ -48,6 +49,28 @@ export default function Lists() {
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    const onReset = () => {
+      setView('list');
+      setEditing(null);
+      setShowAddEntry(false);
+      setShowTrash(false);
+      setContactModal(null);
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    const label = view === 'list'
+      ? null
+      : editing?.name
+        ? `${editing.name}${view === 'edit' ? ' (ред.)' : ''}`
+        : (view === 'edit' ? 'Редактор' : 'Записи');
+    emitCrumbDetail('/lists', label);
+    return () => emitCrumbDetail('/lists', null);
+  }, [view, editing?.name]);
 
   const normalizeFields = (fields: any[]): ListField[] => {
     return (fields || []).map(f => ({

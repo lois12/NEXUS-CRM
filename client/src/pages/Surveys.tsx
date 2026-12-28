@@ -6,10 +6,11 @@ import FormEmbedModal from '../components/ui/FormEmbedModal';
 import { surveyApi, type Survey, type SurveyQuestion, type SurveyStatus } from '../services/surveyApi';
 import { showToast } from '../components/ui/NexusModal';
 import { useCachedState } from '../hooks/useCachedState';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 type View = 'list' | 'builder' | 'stats';
 
-/** Thin orchestrator — UI lives in components/surveys/* (builder untouched) */
+/** Thin orchestrator — UI lives in components/surveys/* */
 export default function Surveys() {
   const [view, setView] = useState<View>('list');
   const [surveys, setSurveys] = useCachedState<Survey[]>('surveys:list', []);
@@ -26,6 +27,28 @@ export default function Surveys() {
   };
 
   useEffect(() => { refresh(); }, []);
+
+  useEffect(() => {
+    const onReset = () => {
+      setView('list');
+      setCurrent(null);
+      setEmbedTarget(null);
+      refresh();
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const label = view === 'list'
+      ? null
+      : current?.name
+        ? `${current.name}${view === 'stats' ? ' — статистика' : ' (ред.)'}`
+        : (view === 'stats' ? 'Статистика' : 'Редактор');
+    emitCrumbDetail('/surveys', label);
+    return () => emitCrumbDetail('/surveys', null);
+  }, [view, current?.name]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -95,10 +118,19 @@ export default function Surveys() {
     try {
       const res = await surveyApi.setStatus(s.id, status, opensAt);
       if (res?.success) {
+        const effective = (res.data?.status as SurveyStatus) || status;
         const labels: Record<SurveyStatus, string> = {
-          draft: 'Черновик', scheduled: 'Запланирован', published: 'Активен', completed: 'Архив',
+          draft: 'Черновик',
+          scheduled: 'Запланирован',
+          published: 'Активен',
+          completed: 'Архив',
         };
-        showToast(labels[status], 'success');
+        showToast(
+          status === 'published' && effective === 'scheduled'
+            ? 'У опроса задана будущая дата старта — статус «Запланирован»'
+            : labels[effective] || 'Статус обновлён',
+          'success',
+        );
         refresh();
       }
     } catch (e: any) {
@@ -173,11 +205,15 @@ export default function Surveys() {
       {view === 'builder' && current && (
         <SurveyBuilder
           survey={current}
-          onBack={() => { setView('list'); refresh(); }}
-          onSaved={async () => {
-            const res = await surveyApi.getOne(current.id);
-            if (res?.success) setCurrent(res.data);
-            refresh();
+          onBack={() => { setView('list'); setCurrent(null); refresh(); }}
+          onSaved={(closeModal) => {
+            if (closeModal) {
+              setView('list');
+              setCurrent(null);
+              refresh();
+            } else {
+              refresh();
+            }
           }}
         />
       )}

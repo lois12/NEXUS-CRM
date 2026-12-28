@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, ClipboardList, Search, CheckCircle, Users, Clock } from 'lucide-react';
+import { Plus, ClipboardList, Search, CheckCircle, Users, Clock, FileEdit } from 'lucide-react';
 import { motion } from 'framer-motion';
 import SurveyCard from './SurveyCard';
 import EmptyState from '../ui/EmptyState';
@@ -18,20 +18,41 @@ interface Props {
   onEmbed: (s: Survey) => void;
 }
 
-export type SurveyFilterTab = 'all' | 'active' | 'planned' | 'archive';
+export type SurveyFilterTab = 'all' | 'active' | 'scheduled' | 'draft' | 'archive';
 
-export function isSurveyExpired(s: Survey): boolean {
-  if (!s.closesAt) return false;
-  const ts = Date.parse(s.closesAt);
-  return !Number.isNaN(ts) && Date.now() > ts;
+export function parseIsoMs(raw?: string | null): number | null {
+  if (!raw) return null;
+  const ts = Date.parse(raw);
+  return Number.isNaN(ts) ? null : ts;
 }
 
-export function getSurveyBucket(s: Survey): 'active' | 'planned' | 'archive' {
-  const status: SurveyStatus = s.status || (s.isPublic ? 'published' : 'draft');
-  if (status === 'completed') return 'archive';
-  if (status === 'published') return isSurveyExpired(s) ? 'archive' : 'active';
-  // scheduled & draft → planned (matches Registrations pattern)
-  return 'planned';
+/**
+ * Single source of truth for effective survey status on the client:
+ * - completed -> completed (archive)
+ * - closesAt in the past -> completed (archive)
+ * - opensAt in the future -> scheduled (planned, automatically!)
+ * - scheduled with opensAt already passed -> published (auto-active at start time!)
+ * - scheduled without opensAt -> scheduled
+ * - published -> published
+ * - otherwise -> draft
+ */
+export function resolveSurveyEffectiveStatus(s: Survey, nowMs = Date.now()): SurveyStatus {
+  const raw: SurveyStatus = s.status || (s.isPublic ? 'published' : 'draft');
+  if (raw === 'completed') return 'completed';
+  const opensTs = parseIsoMs(s.opensAt);
+  const closesTs = parseIsoMs(s.closesAt);
+  if (closesTs !== null && nowMs > closesTs) return 'completed';
+  if (opensTs !== null && nowMs < opensTs) return 'scheduled';
+  if (raw === 'scheduled' && opensTs !== null && nowMs >= opensTs) return 'published';
+  return raw;
+}
+
+export function getSurveyBucket(s: Survey): 'active' | 'scheduled' | 'draft' | 'archive' {
+  const eff = resolveSurveyEffectiveStatus(s);
+  if (eff === 'published') return 'active';
+  if (eff === 'scheduled') return 'scheduled';
+  if (eff === 'completed') return 'archive';
+  return 'draft';
 }
 
 function pluralSurveys(n: number): string {
@@ -60,7 +81,8 @@ export default function SurveyList({
   const counts = {
     all: surveys.length,
     active: surveys.filter((s) => getSurveyBucket(s) === 'active').length,
-    planned: surveys.filter((s) => getSurveyBucket(s) === 'planned').length,
+    scheduled: surveys.filter((s) => getSurveyBucket(s) === 'scheduled').length,
+    draft: surveys.filter((s) => getSurveyBucket(s) === 'draft').length,
     archive: surveys.filter((s) => getSurveyBucket(s) === 'archive').length,
   };
   const totalResponses = surveys.reduce((sum, s) => sum + Number(s.responseCount || 0), 0);
@@ -76,19 +98,20 @@ export default function SurveyList({
     { label: 'Всего опросов', value: surveys.length, icon: ClipboardList },
     { label: 'Активных', value: counts.active, icon: CheckCircle },
     { label: 'Ответов', value: totalResponses, icon: Users },
-    { label: 'Запланировано', value: counts.planned, icon: Clock },
+    { label: 'Запланировано', value: counts.scheduled, icon: Clock },
   ];
 
   const tabs: Array<{ key: SurveyFilterTab; label: string; count: number }> = [
     { key: 'all', label: 'Все', count: counts.all },
     { key: 'active', label: 'Активные', count: counts.active },
-    { key: 'planned', label: 'Запланированные', count: counts.planned },
+    { key: 'scheduled', label: 'Запланированные', count: counts.scheduled },
+    { key: 'draft', label: 'Черновики', count: counts.draft },
     { key: 'archive', label: 'Архив', count: counts.archive },
   ];
 
   return (
     <div className="reg-scope space-y-5 md:space-y-7">
-      {/* Header + Live counters (same design as Registrations) */}
+      {/* Header + Live counters */}
       <div className="reg-shell reg-fade-up">
         <div className="reg-core px-4 py-5 sm:px-7 sm:py-6 space-y-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -112,7 +135,7 @@ export default function SurveyList({
             </div>
           </div>
 
-          {/* 4 Stats cards (same pattern as Registrations) */}
+          {/* 4 Stats cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {statsCards.map((chip, i) => (
               <div
@@ -140,7 +163,7 @@ export default function SurveyList({
         </div>
       </div>
 
-      {/* Filter tabs + Search (same pattern as Registrations) */}
+      {/* Filter tabs + Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 reg-fade-up reg-fade-2">
         <div className="flex items-center gap-1.5 p-1 rounded-2xl reg-inset w-fit max-w-full overflow-x-auto">
           {tabs.map((t) => {
@@ -164,6 +187,7 @@ export default function SurveyList({
                       }
                 }
               >
+                {t.key === 'draft' && <FileEdit className="w-3 h-3 opacity-70" />}
                 <span>{t.label}</span>
                 <span
                   className="font-mono text-[10px] px-1.5 py-0.5 rounded-md"
@@ -192,15 +216,25 @@ export default function SurveyList({
         </div>
       </div>
 
-      {/* Cards grid (2-col useform pattern, same as Registrations) */}
+      {/* Cards grid */}
       {visible.length === 0 ? (
         <div className="reg-shell reg-fade-up">
           <div className="reg-core py-12 px-6">
             <EmptyState
-              title={search || tab !== 'all' ? 'Ничего не найдено' : 'Опросов пока нет'}
+              title={
+                search || tab !== 'all'
+                  ? tab === 'scheduled'
+                    ? 'Нет запланированных опросов'
+                    : tab === 'draft'
+                    ? 'Нет черновиков'
+                    : 'Ничего не найдено'
+                  : 'Опросов пока нет'
+              }
               description={
                 search || tab !== 'all'
-                  ? 'Попробуйте изменить фильтр или поисковый запрос.'
+                  ? tab === 'scheduled'
+                    ? 'Укажите будущую дату старта в конструкторе — опрос автоматически появится здесь.'
+                    : 'Попробуйте изменить фильтр или поисковый запрос.'
                   : 'Создайте первый опрос — вопросы, анонимность, QR, iframe и статистика.'
               }
               actionLabel={!search && tab === 'all' ? 'Создать опрос' : undefined}

@@ -10,6 +10,7 @@ import MapField from '../components/registrations/MapField';
 import SubmissionsTable from '../components/registrations/SubmissionsTable';
 import RegistrationEmbedModal, { EmbedTargetReg } from '../components/registrations/RegistrationEmbedModal';
 import RichEditor from '../components/ui/RichEditor';
+import ActionTooltip from '../components/ui/ActionTooltip';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
@@ -24,6 +25,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 
 import { useCachedState } from '../hooks/useCachedState';
 import { hasCached } from '../utils/pageCache';
+import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 export default function Registrations() {
   const REG_THEMES = [
@@ -107,6 +109,28 @@ export default function Registrations() {
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    const onReset = () => {
+      setView('list');
+      setEditing(null);
+      setShowContacts(false);
+      setEmbedTarget(null);
+      setQrTarget(null);
+    };
+    window.addEventListener(CRUMB_RESET_EVENT, onReset);
+    return () => window.removeEventListener(CRUMB_RESET_EVENT, onReset);
+  }, []);
+
+  useEffect(() => {
+    const label = view === 'list'
+      ? null
+      : editing?.title
+        ? `${editing.title}${view === 'submissions' ? ' — заявки' : ' (ред.)'}`
+        : (view === 'submissions' ? 'Заявки' : 'Конструктор');
+    emitCrumbDetail('/registrations', label);
+    return () => emitCrumbDetail('/registrations', null);
+  }, [view, editing?.title]);
 
   const filtered = useMemo(() => registrations.filter(r => {
     if (activeTab === 'active' && r.status !== 'active') return false;
@@ -1539,7 +1563,6 @@ export default function Registrations() {
         {filtered.map((reg, idx) => {
           const status = STATUS_CONFIG[reg.status] || STATUS_CONFIG.draft;
           const plainDesc = stripHtml(reg.description || '').split('\n')[0] || '';
-          const isCopied = copiedRegId === reg.id;
           const regAccent = reg.color || 'var(--color-primary)';
           return (
             <motion.div
@@ -1645,95 +1668,104 @@ export default function Registrations() {
                     )}
                   </div>
 
-                  {/* Action buttons on the плашка — always visible, including Code2 for iframe embed! */}
+                  {/* Action buttons on the плашка — always visible with instant hover tooltips */}
                   <div className="flex items-center gap-0.5 flex-wrap -mr-1">
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); openEdit(reg); }}
-                      title="Редактировать"
-                      aria-label="Редактировать"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
-                      title="Статистика"
-                      aria-label="Статистика"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <BarChart3 className="w-3.5 h-3.5" />
-                    </button>
-                    <a
-                      href={`/registrations/${reg.id}/participants`}
-                      onClick={(e) => e.stopPropagation()}
-                      title="Участники"
-                      aria-label="Участники"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); copyLinkForReg(reg); }}
-                      title="Скопировать публичную ссылку"
-                      aria-label="Скопировать публичную ссылку"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
-                      style={{ color: isCopied ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
-                    >
-                      {isCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); openEmbedFor(reg); }}
-                      title="Код iframe для вставки на другой сайт"
-                      aria-label="Код iframe для вставки на другой сайт"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
-                      style={{ color: 'var(--color-primary)' }}
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); openQrFor(reg); }}
-                      title="QR-код"
-                      aria-label="QR-код"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                    </button>
-                    {reg.publicSlug && (
-                      <a
-                        href={`/reg/${reg.publicSlug}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Открыть публичную страницу"
-                        aria-label="Открыть публичную страницу"
+                    <ActionTooltip label="Редактировать">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openEdit(reg); }}
+                        aria-label="Редактировать"
                         className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
                       >
-                        <ExternalLink className="w-3.5 h-3.5" />
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Статистика и заявки">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
+                        aria-label="Статистика и заявки"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Список участников">
+                      <a
+                        href={`/registrations/${reg.id}/participants`}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label="Участники"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                      >
+                        <Users className="w-3.5 h-3.5" />
                       </a>
+                    </ActionTooltip>
+                    <ActionTooltip label={copiedRegId === reg.id ? 'Ссылка скопирована' : 'Скопировать ссылку'}>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); copyLinkForReg(reg); }}
+                        aria-label="Скопировать публичную ссылку"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
+                        style={{ color: copiedRegId === reg.id ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
+                      >
+                        {copiedRegId === reg.id ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Код для сайта (iframe)">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openEmbedFor(reg); }}
+                        aria-label="Код iframe для вставки на другой сайт"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
+                        style={{ color: 'var(--color-primary)' }}
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="QR-код">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openQrFor(reg); }}
+                        aria-label="QR-код"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    {reg.publicSlug && (
+                      <ActionTooltip label="Открыть страницу">
+                        <a
+                          href={`/reg/${reg.publicSlug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label="Открыть публичную страницу"
+                          className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </ActionTooltip>
                     )}
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); handleDuplicate(reg.id); }}
-                      title="Дублировать"
-                      aria-label="Дублировать"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); handleDelete(reg); }}
-                      title="Удалить"
-                      aria-label="Удалить"
-                      className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <ActionTooltip label="Дублировать">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleDuplicate(reg.id); }}
+                        aria-label="Дублировать"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Удалить">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleDelete(reg); }}
+                        aria-label="Удалить"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
                   </div>
                 </div>
               </div>

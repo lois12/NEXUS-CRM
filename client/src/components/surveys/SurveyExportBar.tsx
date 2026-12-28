@@ -47,10 +47,17 @@ export default function SurveyExportBar({ surveyId, publicSlug }: Props) {
       const responses: any[] = res.data.responses || [];
 
       const header = ['Дата', 'ФИО', 'Телефон', 'Email', ...questions.map((q) => q.title)];
+      const fmtDt = (raw?: string) => {
+        if (!raw) return '';
+        const iso = /[TzZ]/.test(raw) ? raw : raw.replace(' ', 'T') + 'Z';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return raw;
+        return d.toLocaleString('ru-RU', { timeZone: 'Asia/Krasnoyarsk', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      };
       const rows = responses.map((r) => {
         const a = r.answers || {};
         return [
-          r.createdAt,
+          fmtDt(r.createdAt),
           r.contactName || '',
           r.contactPhone || '',
           r.contactEmail || '',
