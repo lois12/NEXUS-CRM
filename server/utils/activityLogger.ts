@@ -102,7 +102,7 @@ const ROUTE_MODULE_MAP: Record<string, { module: string; label: string }> = {
   'system-updates': { module: 'admin', label: 'Обновления системы' },
   sessions: { module: 'admin', label: 'Активные сессии' },
   roles: { module: 'admin', label: 'Права ролей' },
-  ny2027: { module: 'admin', label: 'NY2027' },
+  ny2027: { module: 'admin', label: 'Активности на visit-norilsk' },
   links: { module: 'links', label: 'Сокращатель ссылок' },
   collage: { module: 'collage', label: 'Фотоколлаж' },
   converter: { module: 'tools', label: 'Конвертер документов' },

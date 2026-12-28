@@ -224,6 +224,9 @@ function AppRoutes() {
         <Route path="surveys" element={<PageWrapper inLayout><Surveys /></PageWrapper>} />
         <Route path="quizzes" element={<PageWrapper inLayout><Quizzes /></PageWrapper>} />
         <Route path="ny2027" element={<PageWrapper inLayout><NY2027Results /></PageWrapper>} />
+        <Route path="ny2027/mandarins" element={<PageWrapper inLayout><NY2027Results /></PageWrapper>} />
+        <Route path="visit-norilsk" element={<Navigate to="/ny2027" replace />} />
+        <Route path="visit-norilsk/mandarins" element={<Navigate to="/ny2027/mandarins" replace />} />
         <Route path="checkin-scanner" element={<PageWrapper inLayout><CheckinScanner /></PageWrapper>} />
         <Route path="registrations/:id/participants" element={<PageWrapper inLayout><ParticipantsList /></PageWrapper>} />
         <Route path="profile" element={<PageWrapper inLayout><Profile /></PageWrapper>} />

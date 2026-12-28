@@ -6,6 +6,7 @@ import { preloadRoute } from '../../utils/routePreload';
 /** Под-страницы, которые дополняют крошку (id-сегменты пропускаем) */
 const SUB_ROUTE_NAMES: Record<string, string> = {
   participants: 'Участники',
+  mandarins: 'Мандариновая бойня',
 };
 
 /** Маршруты, которых нет в левом меню */

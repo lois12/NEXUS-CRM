@@ -91,7 +91,7 @@ export const navGroups: NavGroup[] = [
       { to: '/registrations', label: 'Регистрация', roles: ALL },
       { to: '/quizzes', label: 'Квизы', roles: ['super_admin', 'руководитель', 'информационный', 'туризм', 'редактор', 'smm', 'документовед'] },
       { to: '/surveys', label: 'Опросы', roles: ALL },
-      { to: '/ny2027', label: 'NY2027 результаты', roles: ALL },
+      { to: '/ny2027', label: 'Активности на visit-norilsk', roles: ALL },
     ],
   },
   {
@@ -469,7 +469,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                     }`
                   }
                   style={({ isActive }) => isActive ? activeLift : {}}>
-                  <span className="text-sm font-medium">{child.label}</span>
+                  <span className="text-sm font-medium leading-snug break-words">{child.label}</span>
                 </NavLink>
               ))}
             </div>
