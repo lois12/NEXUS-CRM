@@ -46,6 +46,7 @@ import pushRoutes from './routes/push';
 import { publicRegRouter, registrationAuthRouter } from './routes/registrations';
 import { publicWidgetRouter, widgetAuthRouter } from './routes/widgets';
 import ny2027Routes, { publicRouter as publicNy2027Router } from './routes/ny2027';
+import systemUpdatesRoutes from './routes/systemUpdates';
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { errorHandler } from './middleware/errorHandler';
@@ -208,6 +209,7 @@ app.use('/api', publicSurveyRouter);
 app.use('/api/surveys', surveyRoutes);
 app.use('/api', publicNy2027Router);
 app.use('/api', ny2027Routes);
+app.use('/api/system-updates', systemUpdatesRoutes);
 
 // Public short-link redirect (no auth — anyone with the link opens it)
 app.get('/s/:code', redirectLink);

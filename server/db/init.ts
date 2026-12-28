@@ -29,6 +29,22 @@ export function initializeDatabase() {
     )
   `);
 
+  // Create system_updates table for dashboard changelog (matches migration 039)
+  run(`
+    CREATE TABLE IF NOT EXISTS system_updates (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'feature',
+      content TEXT NOT NULL,
+      updateDate TEXT DEFAULT (datetime('now')),
+      createdBy TEXT,
+      createdByName TEXT DEFAULT '',
+      isPinned INTEGER NOT NULL DEFAULT 0,
+      createdAt TEXT DEFAULT (datetime('now')),
+      updatedAt TEXT DEFAULT (datetime('now'))
+    )
+  `);
+  try { run('CREATE INDEX IF NOT EXISTS idx_system_updates_date ON system_updates(updateDate DESC, createdAt DESC)'); } catch {}
+
   // Create content_posts table
   run(`
     CREATE TABLE IF NOT EXISTS content_posts (

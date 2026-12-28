@@ -693,3 +693,26 @@ export interface List {
   createdAt: string;
   updatedAt: string;
 }
+
+// ── System Updates (Dashboard changelog) ──
+
+export type SystemUpdateCategory = 'feature' | 'bug' | 'optimization';
+
+export interface SystemUpdate {
+  id: string;
+  category: SystemUpdateCategory;
+  content: string;
+  updateDate: string;
+  createdBy: string | null;
+  createdByName: string;
+  isPinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SystemUpdateCounts {
+  total: number;
+  feature: number;
+  bug: number;
+  optimization: number;
+}

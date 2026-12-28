@@ -1,7 +1,7 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from 'axios';
 import {
   ApiResponse, LoginRequest, LoginResponse, User, ContentPost, Material, DashboardStats, ContentComment, Notification, ChatConversation, ChatMessage, ChatGroupMember, ChatReaction, ChatPinnedMessage, ChatReadReceipt,
-  Partner, Vacation, InventoryItem, EventItem, ProjectItem, KnowledgeArticle,
+  Partner, Vacation, InventoryItem, EventItem, ProjectItem, KnowledgeArticle, SystemUpdate, SystemUpdateCategory, SystemUpdateCounts,
 } from '../types';
 
 const API_BASE_URL = '/api';
@@ -376,6 +376,21 @@ export const dashboardApi = {
     const res = await api.get('/dashboard/activity/export', { params, responseType: 'blob' });
     return res.data as Blob;
   },
+};
+
+// System Updates (Dashboard changelog — read for all users, write for super_admin)
+export const systemUpdatesApi = {
+  getAll: (params?: { category?: SystemUpdateCategory | 'all'; limit?: number }): Promise<ApiResponse<{ updates: SystemUpdate[]; counts: SystemUpdateCounts }>> =>
+    api.get('/system-updates', { params }).then((res) => res.data),
+
+  create: (data: { category: SystemUpdateCategory; content: string; isPinned?: boolean }): Promise<ApiResponse<{ update: SystemUpdate; counts: SystemUpdateCounts }>> =>
+    api.post('/system-updates', data).then((res) => res.data),
+
+  update: (id: string, data: { category?: SystemUpdateCategory; content?: string; isPinned?: boolean; updateDate?: string }): Promise<ApiResponse<{ update: SystemUpdate; counts: SystemUpdateCounts }>> =>
+    api.put(`/system-updates/${encodeURIComponent(id)}`, data).then((res) => res.data),
+
+  delete: (id: string): Promise<ApiResponse<{ id: string; counts: SystemUpdateCounts }>> =>
+    api.delete(`/system-updates/${encodeURIComponent(id)}`).then((res) => res.data),
 };
 
 // Active Sessions types & API (super_admin only)

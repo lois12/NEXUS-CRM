@@ -51,6 +51,7 @@ import './migrations/035_ny2027_settings_flag';
 import './migrations/036_ny2027_results_token';
 import './migrations/037_activities_meta';
 import './migrations/038_user_sessions';
+import './migrations/039_system_updates';
 
 export function runMigrations(): void {
   run(`CREATE TABLE IF NOT EXISTS schema_migrations (

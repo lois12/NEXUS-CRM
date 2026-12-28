@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import MyDay from '../components/dashboard/MyDay';
+import SystemUpdatesWindow from '../components/dashboard/SystemUpdatesWindow';
 import { preloadRoute } from '../utils/routePreload';
 
 let hasSeenDashboardIntro = false;
@@ -206,16 +207,59 @@ function TypingLine() {
   );
 }
 
-/** Unified hero backdrop — pure CSS nebula core. No WebGL, no three.js. */
-function HeroScene() {
+/** Unified hero backdrop — pure CSS nebula core with floating glass globes. No WebGL, no three.js. */
+function HeroScene({ isLight }: { isLight: boolean }) {
+  const globes: Array<{
+    key: string;
+    size: string;
+    pos: React.CSSProperties;
+    c: string;
+    a: number;
+    d: number;
+  }> = [
+    {
+      key: 'tl',
+      size: 'clamp(108px, 15vw, 200px)',
+      pos: { left: '4%', top: '12%' },
+      c: 'var(--color-primary)',
+      a: isLight ? 16 : 20,
+      d: 0,
+    },
+    {
+      key: 'tr',
+      size: 'clamp(92px, 12vw, 172px)',
+      pos: { right: '4.5%', top: '15%' },
+      c: 'var(--color-accent)',
+      a: isLight ? 14 : 18,
+      d: 1.3,
+    },
+    {
+      key: 'bl',
+      size: 'clamp(84px, 11vw, 156px)',
+      pos: { left: '5.5%', bottom: '8%' },
+      c: 'var(--color-accent)',
+      a: isLight ? 14 : 17,
+      d: 2.1,
+    },
+    {
+      key: 'br',
+      size: 'clamp(124px, 17vw, 236px)',
+      pos: { right: '3.5%', bottom: '6%' },
+      c: 'var(--color-primary)',
+      a: isLight ? 15 : 18,
+      d: 0.7,
+    },
+  ];
+
   return (
     <div className="absolute inset-0 overflow-hidden">
       {/* deep gradient base */}
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'radial-gradient(ellipse at 28% 18%, color-mix(in srgb, var(--color-primary) 14%, transparent) 0%, transparent 52%), radial-gradient(ellipse at 74% 78%, color-mix(in srgb, var(--color-accent) 11%, transparent) 0%, transparent 48%), linear-gradient(180deg, color-mix(in srgb, var(--color-bg) 92%, var(--color-primary)) 0%, var(--color-bg) 100%)',
+          background: isLight
+            ? 'radial-gradient(ellipse at 24% 20%, color-mix(in srgb, var(--color-primary) 12%, transparent) 0%, transparent 55%), radial-gradient(ellipse at 78% 76%, color-mix(in srgb, var(--color-accent) 10%, transparent) 0%, transparent 52%), linear-gradient(180deg, #f8fafb 0%, var(--color-bg) 100%)'
+            : 'radial-gradient(ellipse at 22% 18%, color-mix(in srgb, var(--color-primary) 16%, transparent) 0%, transparent 54%), radial-gradient(ellipse at 78% 76%, color-mix(in srgb, var(--color-accent) 14%, transparent) 0%, transparent 50%), linear-gradient(180deg, color-mix(in srgb, var(--color-bg) 92%, var(--color-primary)) 0%, var(--color-bg) 100%)',
         }}
       />
       {/* perspective grid */}
@@ -225,8 +269,8 @@ function HeroScene() {
           backgroundImage:
             'linear-gradient(color-mix(in srgb, var(--color-primary) 7%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 7%, transparent) 1px, transparent 1px)',
           backgroundSize: '52px 52px',
-          maskImage: 'radial-gradient(ellipse at 50% 42%, black 15%, transparent 78%)',
-          WebkitMaskImage: 'radial-gradient(ellipse at 50% 42%, black 15%, transparent 78%)',
+          maskImage: 'radial-gradient(ellipse at 50% 46%, black 15%, transparent 80%)',
+          WebkitMaskImage: 'radial-gradient(ellipse at 50% 46%, black 15%, transparent 80%)',
         }}
       />
       {/* starfield (two tiled layers) */}
@@ -246,27 +290,27 @@ function HeroScene() {
           backgroundSize: '104px 88px',
         }}
       />
-      {/* energy core */}
+      {/* energy core behind the overlaid glass updates window */}
       <div
-        className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 rounded-full"
+        className="absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded-full"
         style={{
-          width: 'min(52vw, 420px)',
-          height: 'min(52vw, 420px)',
+          width: 'min(54vw, 460px)',
+          height: 'min(54vw, 460px)',
           background:
-            'radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--color-primary) 30%, transparent), color-mix(in srgb, var(--color-primary) 9%, transparent) 55%, transparent 72%)',
-          boxShadow: '0 0 120px color-mix(in srgb, var(--color-primary) 26%, transparent)',
+            'radial-gradient(circle at 40% 34%, color-mix(in srgb, var(--color-primary) 32%, transparent), color-mix(in srgb, var(--color-primary) 10%, transparent) 54%, transparent 72%)',
+          boxShadow: '0 0 130px color-mix(in srgb, var(--color-primary) 28%, transparent)',
         }}
       />
       {/* orbital rings */}
       {[1.45, 1.75, 2.1].map((scale, i) => (
         <motion.div
           key={scale}
-          className="absolute left-1/2 top-[46%] rounded-full"
+          className="absolute left-1/2 top-[54%] rounded-full"
           style={{
-            width: 'min(52vw, 420px)',
-            height: 'min(52vw, 420px)',
-            marginLeft: 'calc(min(52vw, 420px) / -2)',
-            marginTop: 'calc(min(52vw, 420px) / -2)',
+            width: 'min(54vw, 460px)',
+            height: 'min(54vw, 460px)',
+            marginLeft: 'calc(min(54vw, 460px) / -2)',
+            marginTop: 'calc(min(54vw, 460px) / -2)',
             transform: `scale(${scale}) rotateX(72deg)`,
             border: `1px solid color-mix(in srgb, var(--color-primary) ${18 - i * 4}%, transparent)`,
             boxShadow: `0 0 24px color-mix(in srgb, var(--color-primary) ${12 - i * 3}%, transparent)`,
@@ -275,31 +319,43 @@ function HeroScene() {
           transition={{ duration: 26 + i * 14, repeat: Infinity, ease: 'linear' }}
         />
       ))}
-      {/* floating glass orbs */}
-      {[
-        { s: 180, x: '12%', y: '20%', c: 'var(--color-primary)', a: 14, d: 0 },
-        { s: 130, x: '72%', y: '24%', c: 'var(--color-accent)', a: 12, d: 1.2 },
-        { s: 220, x: '58%', y: '60%', c: 'var(--color-primary)', a: 10, d: 0.6 },
-        { s: 96, x: '28%', y: '70%', c: 'var(--color-accent)', a: 12, d: 1.8 },
-      ].map((o, i) => (
+      {/* floating glass globes (orbs) — luminous, framing and shining through the overlaid updates window */}
+      {globes.map((o) => (
         <motion.div
-          key={i}
-          className="absolute rounded-full"
+          key={o.key}
+          className="absolute rounded-full overflow-hidden"
           style={{
-            width: o.s,
-            height: o.s,
-            left: o.x,
-            top: o.y,
-            background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--color-card) 72%, transparent), color-mix(in srgb, ${o.c} ${o.a}%, transparent))`,
-            border: '1px solid color-mix(in srgb, var(--color-primary) 12%, transparent)',
+            width: o.size,
+            height: o.size,
+            ...o.pos,
+            background: isLight
+              ? `radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.96), color-mix(in srgb, ${o.c} ${o.a}%, rgba(255, 255, 255, 0.72)) 62%, color-mix(in srgb, ${o.c} ${o.a * 2}%, transparent) 100%)`
+              : `radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--color-card) 78%, rgba(255,255,255,0.18)), color-mix(in srgb, ${o.c} ${o.a}%, transparent) 58%, color-mix(in srgb, ${o.c} ${o.a * 0.7}%, transparent) 100%)`,
+            border: `1px solid color-mix(in srgb, ${o.c} ${isLight ? '28%' : '26%'}, transparent)`,
+            boxShadow: isLight
+              ? `inset 0 2px 18px rgba(255,255,255,0.9), inset 0 -10px 24px color-mix(in srgb, ${o.c} 18%, transparent), 0 16px 40px -12px color-mix(in srgb, ${o.c} 22%, transparent)`
+              : `inset 0 2px 22px rgba(255,255,255,0.16), inset 0 -14px 32px color-mix(in srgb, ${o.c} 22%, transparent), 0 0 42px -8px color-mix(in srgb, ${o.c} 28%, transparent)`,
           }}
-          animate={{ y: [0, -16, 0], opacity: [0.65, 1, 0.65] }}
+          animate={{ y: [0, -14, 0], opacity: [0.78, 1, 0.78] }}
           transition={{ duration: 8 + o.d, repeat: Infinity, ease: 'easeInOut' }}
-        />
+        >
+          {/* specular glass highlight */}
+          <div
+            className="absolute rounded-full pointer-events-none"
+            style={{
+              top: '12%',
+              left: '16%',
+              width: '42%',
+              height: '26%',
+              background: 'radial-gradient(ellipse at center, rgba(255,255,255,0.38), transparent 72%)',
+              transform: 'rotate(-24deg)',
+            }}
+          />
+        </motion.div>
       ))}
       {/* light rays */}
       <div
-        className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2"
+        className="absolute left-1/2 top-[52%] -translate-x-1/2 -translate-y-1/2"
         style={{
           width: 'min(120vw, 1100px)',
           height: 'min(120vw, 1100px)',
@@ -380,20 +436,20 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto w-full max-w-[1400px] pb-10">
-      {/* ============ HERO BAND ============ */}
-      <section className="nx-bezel h-[calc(100vh-11rem)] md:h-[calc(100vh-12rem)] min-h-[360px]">
+      {/* ============ HERO BAND (with System Updates Window overlaid on the floating globes) ============ */}
+      <section className="nx-bezel min-h-[530px] md:h-[calc(100vh-10.5rem)] md:min-h-[540px]">
         <div
-          className="nx-core relative w-full h-full overflow-hidden"
+          className="nx-core relative w-full h-full overflow-hidden flex flex-col"
           style={isLight ? { background: 'var(--color-bg)' } : undefined}
         >
-          {/* CSS nebula scene */}
+          {/* CSS nebula scene with floating glass globes */}
           <motion.div
             initial={{ opacity: playIntro ? 0 : 0.85 }}
             animate={{ opacity: 1 }}
             transition={{ duration: playIntro ? 0.5 : 0.2 }}
             className="absolute inset-0"
           >
-            <HeroScene />
+            <HeroScene isLight={isLight} />
           </motion.div>
 
           {/* scan line */}
@@ -402,7 +458,7 @@ export default function Dashboard() {
               initial={{ top: '-2px' }}
               animate={{ top: '100%' }}
               transition={{ duration: 1.5, ease: 'easeOut' }}
-              className="absolute left-0 right-0 h-[2px] z-10"
+              className="absolute left-0 right-0 h-[2px] z-10 pointer-events-none"
               style={{
                 background: 'linear-gradient(90deg, transparent, var(--color-primary), transparent)',
                 boxShadow: '0 0 20px var(--color-primary), 0 0 40px var(--color-glow)',
@@ -410,28 +466,37 @@ export default function Dashboard() {
             />
           )}
 
-          {/* title overlay */}
-          <div className="absolute inset-0 flex flex-col items-center justify-start pt-4 md:pt-6 z-20 pointer-events-none">
+          {/* Desktop peripheral floating badges (kept out of the centered updates window) */}
+          {!reducedMotion && (
+            <div className="hidden lg:block">
+              <FloatingBadges />
+            </div>
+          )}
+
+          {/* Foreground layer: NEXUS CRM title + System Updates glass window directly over the globes */}
+          <div className="relative z-20 flex-1 flex flex-col items-center justify-between px-3 sm:px-5 md:px-8 pt-4 md:pt-5 pb-4 md:pb-6 min-h-0 pointer-events-none">
             <motion.div
               initial={playIntro ? { opacity: 0, scale: 0.8, filter: 'blur(10px)' } : { opacity: 0.7, scale: 0.99 }}
               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-              transition={playIntro ? { duration: 1, delay: 0.3, ease: [0.16, 1, 0.3, 1] } : { duration: 0.22, ease: 'easeOut' }}
-              className="text-center"
+              transition={playIntro ? { duration: 1, delay: 0.25, ease: [0.16, 1, 0.3, 1] } : { duration: 0.22, ease: 'easeOut' }}
+              className="text-center flex-shrink-0"
             >
-              <div className="nx-eyebrow nx-rise mb-3">SYSTEM · ONLINE</div>
+              <div className="nx-eyebrow nx-rise mb-2 md:mb-2.5">SYSTEM · ONLINE</div>
               <div className="relative">
                 <motion.h1
                   initial={{ opacity: playIntro ? 0 : 1 }}
                   animate={playIntro ? { opacity: [0, 1, 0, 1, 0, 1] } : { opacity: 1 }}
-                  transition={playIntro ? { duration: 0.8, delay: 0.5, times: [0, 0.1, 0.15, 0.2, 0.25, 1] } : { duration: 0.18 }}
-                  className="text-3xl sm:text-4xl md:text-5xl lg:text-7xl font-bold font-mono tracking-[0.2em] md:tracking-[0.3em] relative"
+                  transition={playIntro ? { duration: 0.8, delay: 0.45, times: [0, 0.1, 0.15, 0.2, 0.25, 1] } : { duration: 0.18 }}
+                  className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold font-mono tracking-[0.2em] md:tracking-[0.28em] relative"
                   style={{
                     color: 'var(--color-primary)',
-                    textShadow: '0 0 30px var(--color-glow), 0 0 60px var(--color-glow), 0 0 100px var(--color-glow)',
+                    textShadow: isLight
+                      ? 'none'
+                      : '0 0 30px var(--color-glow), 0 0 60px var(--color-glow), 0 0 100px var(--color-glow)',
                   }}
                 >
                   NEXUS CRM
-                  {playIntro && !reducedMotion && (
+                  {playIntro && !reducedMotion && !isLight && (
                     <>
                       <motion.span
                         initial={{ opacity: 0 }}
@@ -458,15 +523,18 @@ export default function Dashboard() {
               <motion.div
                 initial={playIntro ? { width: 0 } : { width: '100%' }}
                 animate={{ width: '100%' }}
-                transition={playIntro ? { duration: 0.8, delay: 0.8, ease: 'easeOut' } : { duration: 0.2 }}
-                className="nx-divider mx-auto mt-2 mb-3 md:mt-3 md:mb-4"
+                transition={playIntro ? { duration: 0.8, delay: 0.75, ease: 'easeOut' } : { duration: 0.2 }}
+                className="nx-divider mx-auto mt-1.5 mb-2 md:mt-2.5 md:mb-2.5"
                 style={{ maxWidth: '300px' }}
               />
               <TypingLine />
             </motion.div>
-          </div>
 
-          {!reducedMotion && <FloatingBadges />}
+            {/* System Updates Window — overlaid directly onto the floating globes */}
+            <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center mt-3 md:mt-4">
+              <SystemUpdatesWindow playIntro={playIntro} />
+            </div>
+          </div>
         </div>
       </section>
 

@@ -99,6 +99,7 @@ const ROUTE_MODULE_MAP: Record<string, { module: string; label: string }> = {
   inventory: { module: 'inventory', label: 'Оборудование' },
   vacations: { module: 'vacations', label: 'Отпуска' },
   dashboard: { module: 'admin', label: 'Управление NEXUS' },
+  'system-updates': { module: 'admin', label: 'Обновления системы' },
   sessions: { module: 'admin', label: 'Активные сессии' },
   roles: { module: 'admin', label: 'Права ролей' },
   ny2027: { module: 'admin', label: 'NY2027' },

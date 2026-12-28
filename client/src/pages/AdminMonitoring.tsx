@@ -4,22 +4,23 @@ import {
   Server, Cpu, HardDrive, Database, Clock, Activity,
   RefreshCw, MemoryStick, Globe, Zap, Wrench, AlertTriangle,
   CheckSquare, Square, Save, Download, Archive,
-  Signal, Sparkles, Shield,
+  Signal, Sparkles, Shield, ScrollText,
 } from 'lucide-react';
-import { dashboardApi } from '../services/api';
+import { dashboardApi, systemUpdatesApi } from '../services/api';
 import { MAINT_PAGES } from '../config/maintPages';
 import { showToast } from '../components/ui/NexusModal';
 import { formatLastSeenKR } from '../utils/timezone';
 import { FeedbackInbox, RoleMatrixEditor } from '../components/admin/RoleFeedbackPanels';
 import AdminEffectsPanel from '../components/admin/AdminEffectsPanel';
+import AdminSystemUpdatesPanel from '../components/admin/AdminSystemUpdatesPanel';
 import { getEffectMeta, getActiveEffects, readCachedSiteEffects } from '../config/siteEffects';
 
-type AdminTab = 'monitoring' | 'effects' | 'maintenance';
+type AdminTab = 'monitoring' | 'updates' | 'effects' | 'maintenance';
 
 function readInitialAdminTab(): AdminTab {
   try {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t === 'effects' || t === 'maintenance' || t === 'monitoring') return t;
+    if (t === 'effects' || t === 'maintenance' || t === 'updates' || t === 'monitoring') return t;
   } catch { /* ignore */ }
   return 'monitoring';
 }
@@ -324,6 +325,7 @@ export default function AdminMonitoring() {
     recent: { id: string; fullName: string; avatar?: string; position?: string; role: string; lastSeen: string }[];
     totalUsers: number;
   } | null>(null);
+  const [updatesCount, setUpdatesCount] = useState<number | null>(null);
 
   const switchTab = (tab: AdminTab) => {
     setActiveTab(tab);
@@ -354,10 +356,11 @@ export default function AdminMonitoring() {
         setMaintSaved(maintRes.data.pages || []);
       }
       try {
-        const [b, p, fx] = await Promise.all([
+        const [b, p, fx, su] = await Promise.all([
           dashboardApi.listBackups(),
           dashboardApi.getOnline(),
           dashboardApi.getEffects(),
+          systemUpdatesApi.getAll({ limit: 1 }),
         ]);
         if (b.success && b.data) {
           setBackups(b.data.files || []);
@@ -370,7 +373,10 @@ export default function AdminMonitoring() {
         if (fx.success && fx.data) {
           setEffectsSummary(fx.data);
         }
-      } catch { /* backup list + pulse + effects are optional */ }
+        if (su.success && su.data?.counts) {
+          setUpdatesCount(su.data.counts.total);
+        }
+      } catch { /* backup list + pulse + effects + updates are optional */ }
     } catch {
       setError('Нет доступа или сервер недоступен');
     } finally {
@@ -504,6 +510,28 @@ export default function AdminMonitoring() {
 
         <button
           type="button"
+          onClick={() => switchTab('updates')}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-[10px] font-mono text-xs font-semibold transition-colors nx-press ${
+            activeTab === 'updates' ? 'is-active' : ''
+          }`}
+        >
+          <ScrollText className="w-3.5 h-3.5" />
+          <span>ОБНОВЛЕНИЯ</span>
+          {updatesCount !== null && updatesCount > 0 && (
+            <span
+              className="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
+                color: 'var(--color-primary)',
+              }}
+            >
+              {updatesCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => switchTab('effects')}
           className={`flex items-center gap-2 px-3.5 py-2 rounded-[10px] font-mono text-xs font-semibold transition-colors nx-press ${
             activeTab === 'effects' ? 'is-active' : ''
@@ -587,6 +615,13 @@ export default function AdminMonitoring() {
             <FeedbackInbox />
           </div>
 
+          {/* System updates quick-add & recent list for Dashboard */}
+          <AdminSystemUpdatesPanel
+            mode="compact"
+            onOpenFull={() => switchTab('updates')}
+            onCountChange={setUpdatesCount}
+          />
+
           {/* Database tables */}
           <div className="glass rounded-xl p-4">
             <h3 className="font-mono text-xs font-bold tracking-wider mb-3" style={{ color: '#6b7280' }}>ТАБЛИЦЫ БАЗЫ ДАННЫХ</h3>
@@ -602,10 +637,15 @@ export default function AdminMonitoring() {
         </>
       )}
 
-      {/* TAB 2: ЭФФЕКТЫ */}
+      {/* TAB 2: ОБНОВЛЕНИЯ СИСТЕМЫ */}
+      {activeTab === 'updates' && (
+        <AdminSystemUpdatesPanel mode="full" onCountChange={setUpdatesCount} />
+      )}
+
+      {/* TAB 3: ЭФФЕКТЫ */}
       {activeTab === 'effects' && <AdminEffectsPanel />}
 
-      {/* TAB 3: ОБСЛУЖИВАНИЕ И ДАННЫЕ */}
+      {/* TAB 4: ОБСЛУЖИВАНИЕ И ДАННЫЕ */}
       {activeTab === 'maintenance' && (
         <>
           {/* Per-page maintenance */}
