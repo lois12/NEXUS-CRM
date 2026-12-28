@@ -22,9 +22,14 @@ const storage = multer.diskStorage({
 // Server-side extension map — one safe ext per allowed MIME
 const mimeToExt: Record<string, string> = {
   'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/pjpeg': '.jpg',
   'image/png': '.png',
+  'image/x-png': '.png',
   'image/gif': '.gif',
   'image/webp': '.webp',
+  'image/avif': '.avif',
+  'image/bmp': '.bmp',
   'application/pdf': '.pdf',
   'application/msword': '.doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
@@ -54,9 +59,14 @@ const fileFilter = (req: Express.Request, file: Express.Multer.File, cb: multer.
   // Allow images, documents, videos, and audio
   const allowedMimes = [
     'image/jpeg',
+    'image/jpg',
+    'image/pjpeg',
     'image/png',
+    'image/x-png',
     'image/gif',
     'image/webp',
+    'image/avif',
+    'image/bmp',
     // SVG removed — stored XSS vector
     'application/pdf',
     'application/msword',
@@ -96,7 +106,7 @@ export const upload = multer({
 
 // Media-only filter (images + videos)
 const mediaMimes = [
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+  'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/x-png', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
   'video/mp4', 'video/webm',
 ];
 

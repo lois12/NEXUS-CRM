@@ -6,11 +6,31 @@ import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
 import { logActivity } from '../utils/activityLogger';
+import { generateThumbnail } from '../utils/thumbnail';
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|jfif)$/i;
+
+function normalizeUploadPath(raw?: string | null): string {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  if (/^(https?:|data:|blob:)/i.test(s)) return s;
+  return s.startsWith('/') ? s : `/${s}`;
+}
+
+function isImageDocRow(doc: { mimeType?: string; fileName?: string; filePath?: string }): boolean {
+  const mime = (doc.mimeType || '').toLowerCase();
+  return mime.startsWith('image/') || IMAGE_EXT_RE.test(doc.fileName || '') || IMAGE_EXT_RE.test(doc.filePath || '');
+}
 
 export const getProjects = (req: AuthRequest, res: Response) => {
   try {
     const limit = Math.min(parseInt(req.query.limit as string) || 200, 500);
-    const projects = query('SELECT * FROM projects ORDER BY createdAt DESC LIMIT ?', [limit]);
+    const projects = query('SELECT * FROM projects ORDER BY createdAt DESC LIMIT ?', [limit])
+      .map((p: any) => ({
+        ...p,
+        imageUrl: normalizeUploadPath(p.imageUrl),
+      }));
     res.json({ success: true, data: projects });
   } catch (error) {
     console.error('GetProjects error:', error);
@@ -191,10 +211,35 @@ export const deleteTimelinePoint = (req: AuthRequest, res: Response) => {
 
 // ── Documents ──
 
-export const getDocuments = (req: AuthRequest, res: Response) => {
+export const getDocuments = async (req: AuthRequest, res: Response) => {
   try {
     const { projectId } = req.params;
     const docs = query('SELECT * FROM project_documents WHERE projectId = ? ORDER BY createdAt DESC', [projectId]);
+
+    // Normalize paths, verify existing thumbnails, and backfill missing thumbnails for old photos
+    let backfillBudget = 30;
+    for (const doc of docs) {
+      doc.filePath = normalizeUploadPath(doc.filePath);
+      if (doc.thumbnailPath) {
+        doc.thumbnailPath = normalizeUploadPath(doc.thumbnailPath);
+        const thumbAbs = path.join(UPLOADS_DIR, 'thumbs', path.basename(doc.thumbnailPath));
+        if (!fs.existsSync(thumbAbs)) {
+          doc.thumbnailPath = null;
+        }
+      }
+      if (!doc.thumbnailPath && isImageDocRow(doc) && backfillBudget > 0) {
+        backfillBudget--;
+        try {
+          const origAbs = path.join(UPLOADS_DIR, path.basename(doc.filePath));
+          const thumb = await generateThumbnail(origAbs);
+          if (thumb) {
+            run('UPDATE project_documents SET thumbnailPath = ? WHERE id = ?', [thumb, doc.id]);
+            doc.thumbnailPath = thumb;
+          }
+        } catch { /* non-fatal — client falls back to original filePath */ }
+      }
+    }
+
     res.json({ success: true, data: docs });
   } catch (error) {
     console.error('GetDocuments error:', error);
@@ -229,6 +274,12 @@ export const deleteDocument = (req: AuthRequest, res: Response) => {
 
     const fullPath = path.join(UPLOADS_DIR, path.basename(doc.filePath));
     if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+    if (doc.thumbnailPath) {
+      const thumbPath = path.join(UPLOADS_DIR, 'thumbs', path.basename(doc.thumbnailPath));
+      if (fs.existsSync(thumbPath)) {
+        try { fs.unlinkSync(thumbPath); } catch {}
+      }
+    }
 
     run('DELETE FROM project_documents WHERE id = ?', [docId]);
     res.json({ success: true, message: 'Документ удалён' });

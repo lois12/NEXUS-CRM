@@ -38,6 +38,8 @@ router.post('/:projectId/timeline', requireRole('super_admin', 'руководи
 router.put('/timeline/:pointId', requireRole('super_admin', 'руководитель', 'редактор', 'smm', 'документовед'), updateTimelinePoint);
 router.delete('/timeline/:pointId', requireRole('super_admin', 'руководитель'), deleteTimelinePoint);
 
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|jfif)$/i;
+
 // Documents (doc files only, multi-upload)
 router.get('/:projectId/documents', getDocuments);
 router.post('/:projectId/documents', requireRole('super_admin', 'руководитель', 'редактор', 'smm', 'документовед'), uploadDoc.array('files', 20), async (req: AuthRequest, res: Response) => {
@@ -51,8 +53,11 @@ router.post('/:projectId/documents', requireRole('super_admin', 'руковод�
     for (const file of files) {
       const id = uuidv4();
       const decodedName = (file as any).decodedOriginalname || file.originalname;
-      run('INSERT INTO project_documents (id, projectId, fileName, filePath, fileSize, mimeType) VALUES (?, ?, ?, ?, ?, ?)',
-        [id, projectId, decodedName, `/uploads/${file.filename}`, file.size, file.mimetype]);
+      const filePath = `/uploads/${file.filename}`;
+      const isImg = (file.mimetype || '').startsWith('image/') || IMAGE_EXT_RE.test(decodedName);
+      const thumbPath = isImg ? await generateThumbnail(file.path) : null;
+      run('INSERT INTO project_documents (id, projectId, fileName, filePath, fileSize, mimeType, thumbnailPath) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [id, projectId, decodedName, filePath, file.size, file.mimetype, thumbPath]);
       const doc = get('SELECT * FROM project_documents WHERE id = ?', [id]);
       if (doc) results.push(doc);
     }

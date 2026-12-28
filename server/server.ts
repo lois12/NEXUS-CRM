@@ -137,9 +137,18 @@ app.get('/api/docs.json', (req, res) => res.json(swaggerSpec));
 // extension allowlist in upload.ts)
 app.use('/uploads', (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  // Allow Chrome's built-in PDF plugin in iframes while keeping strict sandbox for everything else
+  if (req.path.toLowerCase().endsWith('.pdf')) {
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+  } else {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
   next();
 }, express.static(UPLOADS_DIR, { maxAge: '1d', etag: true }));
+// Missing /uploads/* must return 404, never fall through to SPA index.html
+app.use('/uploads', (_req, res) => {
+  res.status(404).send('File not found');
+});
 
 // Serve frontend in production (cache hashed assets aggressively, no cache for HTML)
 app.use(express.static(CLIENT_DIST, {

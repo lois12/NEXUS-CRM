@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Loader from '../components/ui/Loader';
 import SmartImage from '../components/ui/SmartImage';
+import DocumentPreview from '../components/common/DocumentPreview';
+import ProjectMediaLightbox, { type LightboxMediaItem } from '../components/projects/ProjectMediaLightbox';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, Trash2, Edit3, X, Search, Calendar, User,
   ChevronRight, ArrowLeft, Image, FileText, Paperclip, Upload, Download,
-  Play, Circle, CheckCircle2, Target, GitBranch, ZoomIn, Sliders, Link
+  Play, Circle, CheckCircle2, Target, GitBranch, ZoomIn, Sliders, Link, Eye,
 } from 'lucide-react';
 import { projectsApi } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
@@ -23,7 +25,43 @@ interface TimelinePoint {
 }
 
 interface ProjectDocument {
-  id: string; projectId: string; fileName: string; filePath: string; fileSize: number; mimeType: string; thumbnailPath?: string; createdAt: string;
+  id: string; projectId: string; fileName: string; filePath: string; fileSize: number; mimeType: string; thumbnailPath?: string | null; createdAt: string;
+}
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|jfif|ico)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv)$/i;
+
+function normalizeUploadUrl(raw?: string | null): string {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  if (/^(https?:|data:|blob:)/i.test(s)) return s;
+  return s.startsWith('/') ? s : `/${s}`;
+}
+
+function isImageDoc(doc: ProjectDocument): boolean {
+  const mime = (doc.mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  return IMAGE_EXT_RE.test(doc.fileName || '') || IMAGE_EXT_RE.test(doc.filePath || '');
+}
+
+function isVideoDoc(doc: ProjectDocument): boolean {
+  const mime = (doc.mimeType || '').toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  return VIDEO_EXT_RE.test(doc.fileName || '') || VIDEO_EXT_RE.test(doc.filePath || '');
+}
+
+function isPdfDoc(doc: ProjectDocument): boolean {
+  const mime = (doc.mimeType || '').toLowerCase();
+  return mime === 'application/pdf' || /\.pdf$/i.test(doc.fileName || '');
+}
+
+function isImageFile(file: File): boolean {
+  return (file.type || '').toLowerCase().startsWith('image/') || IMAGE_EXT_RE.test(file.name || '');
+}
+
+function isVideoFile(file: File): boolean {
+  return (file.type || '').toLowerCase().startsWith('video/') || VIDEO_EXT_RE.test(file.name || '');
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -63,7 +101,9 @@ export default function Projects() {
   const [editing, setEditing] = useState<Project | null>(null);
   const [form, setForm] = useState({ title: '', description: '', status: 'active', priority: 'medium', startDate: '', endDate: '', responsiblePerson: '', budget: 0, progress: 0 });
   const [uploading, setUploading] = useState(false);
-  const [zoomImage, setZoomImage] = useState<string | null>(null);
+  const [lightboxItems, setLightboxItems] = useState<LightboxMediaItem[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<ProjectDocument | null>(null);
   const [mediaGridSize, setMediaGridSize] = useState(() => {
     const saved = localStorage.getItem('nexus_projects_media_grid');
     return saved ? parseInt(saved) : 2;
@@ -188,6 +228,11 @@ export default function Projects() {
   const openDetail = async (p: Project) => {
     setViewing(p);
     setViewTab('desc');
+    setTimeline([]);
+    setDocuments([]);
+    setLinks([]);
+    setLightboxIndex(null);
+    setPreviewDoc(null);
     try {
       const [tlRes, docRes, linkRes] = await Promise.all([projectsApi.getTimeline(p.id), projectsApi.getDocuments(p.id), projectsApi.getLinks(p.id)]);
       if (tlRes.success && tlRes.data) setTimeline(tlRes.data);
@@ -234,6 +279,33 @@ export default function Projects() {
     } catch { showToast('Ошибка', 'error'); }
   };
 
+  const toLightboxItem = (doc: ProjectDocument): LightboxMediaItem => ({
+    id: doc.id,
+    url: normalizeUploadUrl(doc.filePath),
+    thumbnailUrl: doc.thumbnailPath ? normalizeUploadUrl(doc.thumbnailPath) : null,
+    fileName: doc.fileName,
+    fileSize: doc.fileSize,
+    isVideo: isVideoDoc(doc),
+  });
+
+  const openMediaLightbox = (docs: ProjectDocument[], clickedIdx: number) => {
+    setLightboxItems(docs.map(toLightboxItem));
+    setLightboxIndex(clickedIdx);
+  };
+
+  const openCoverLightbox = (project: Project) => {
+    const url = normalizeUploadUrl(project.imageUrl);
+    if (!url) return;
+    setLightboxItems([
+      {
+        id: `cover-${project.id}`,
+        url,
+        fileName: `${project.title} — обложка`,
+      },
+    ]);
+    setLightboxIndex(0);
+  };
+
   // Drag-and-drop upload
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -256,9 +328,9 @@ export default function Projects() {
     const files = Array.from(e.dataTransfer.files);
     if (files.length === 0) return;
 
-    // Separate media and docs
-    const mediaFiles = files.filter(f => f.type.startsWith('image/') || f.type.startsWith('video/'));
-    const docFiles = files.filter(f => !f.type.startsWith('image/') && !f.type.startsWith('video/'));
+    // Separate media and docs (check both MIME and extension)
+    const mediaFiles = files.filter(f => isImageFile(f) || isVideoFile(f));
+    const docFiles = files.filter(f => !isImageFile(f) && !isVideoFile(f));
 
     setUploading(true);
     try {
@@ -276,6 +348,8 @@ export default function Projects() {
         if (data.success && data.data) {
           setDocuments(prev => [...data.data, ...prev]);
           showToast(`Загружено медиа: ${data.data.length}`, 'success');
+        } else {
+          showToast(data?.error || 'Не удалось загрузить медиа', 'error');
         }
       }
 
@@ -291,6 +365,8 @@ export default function Projects() {
         if (data.success && data.data) {
           setDocuments(prev => [...data.data, ...prev]);
           showToast(`Загружено документов: ${data.data.length}`, 'success');
+        } else {
+          showToast(data?.error || 'Не удалось загрузить документы', 'error');
         }
       }
     } catch { showToast('Ошибка загрузки', 'error'); }
@@ -315,6 +391,8 @@ export default function Projects() {
       if (data.success && data.data) {
         setDocuments(prev => [...data.data, ...prev]);
         showToast(`Загружено файлов: ${data.data.length}`, 'success');
+      } else {
+        showToast(data?.error || 'Ошибка загрузки файлов', 'error');
       }
     } catch { showToast('Ошибка', 'error'); }
     finally { setUploading(false); if (docRef.current) docRef.current.value = ''; }
@@ -338,6 +416,8 @@ export default function Projects() {
       if (data.success && data.data) {
         setDocuments(prev => [...data.data, ...prev]);
         showToast(`Загружено медиа: ${data.data.length}`, 'success');
+      } else {
+        showToast(data?.error || 'Ошибка загрузки медиа', 'error');
       }
     } catch { showToast('Ошибка', 'error'); }
     finally { setUploading(false); if (mediaRef.current) mediaRef.current.value = ''; }
@@ -347,6 +427,8 @@ export default function Projects() {
     try {
       await projectsApi.deleteDocument(id);
       setDocuments(prev => prev.filter(d => d.id !== id));
+      setLightboxIndex(null);
+      if (previewDoc?.id === id) setPreviewDoc(null);
       showToast('Документ удалён', 'success');
     } catch { showToast('Ошибка', 'error'); }
   };
@@ -361,7 +443,13 @@ export default function Projects() {
       <div className="space-y-4 cyber-grid">
         <div className="nx-bezel">
           <div className="nx-core p-4 flex items-center gap-3">
-            <button onClick={() => setViewing(null)} className="p-2 rounded-lg hover:bg-white/10 transition-colors nx-press" aria-label="Назад"><ArrowLeft className="w-5 h-5 text-gray-400" /></button>
+            <button
+              onClick={() => { setViewing(null); setLightboxIndex(null); setPreviewDoc(null); }}
+              className="p-2 rounded-lg hover:bg-white/10 transition-colors nx-press"
+              aria-label="Назад"
+            >
+              <ArrowLeft className="w-5 h-5 text-gray-400" />
+            </button>
             <div className="flex-1">
               <h1 className="text-2xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>{viewing.title}</h1>
               <div className="flex items-center gap-2 mt-1">
@@ -403,7 +491,25 @@ export default function Projects() {
             {/* ── Description ── */}
             {viewTab === 'desc' && (
               <div className="glass rounded-xl p-6 space-y-4">
-                {viewing.imageUrl && <SmartImage loading="lazy" decoding="async" src={`${viewing.imageUrl}`} alt="" draggable="false" className="w-full max-h-64 object-cover rounded-lg select-none" />}
+                {viewing.imageUrl && (
+                  <div
+                    className="relative group rounded-lg overflow-hidden cursor-zoom-in"
+                    onClick={() => openCoverLightbox(viewing)}
+                    title="Нажмите, чтобы увеличить обложку"
+                  >
+                    <SmartImage
+                      loading="lazy"
+                      decoding="async"
+                      src={normalizeUploadUrl(viewing.imageUrl)}
+                      alt={viewing.title}
+                      draggable="false"
+                      className="w-full max-h-64 object-cover rounded-lg select-none"
+                    />
+                    <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-lg">
+                      <ZoomIn className="w-7 h-7 text-white" />
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                   <div><span className="text-gray-500 font-mono text-xs block">ПЕРИОД</span><span className="text-gray-200 font-mono">{viewing.startDate || '—'} — {viewing.endDate || '—'}</span></div>
                   <div><span className="text-gray-500 font-mono text-xs block">ОТВЕТСТВЕННЫЙ</span><span className="text-gray-200 font-mono">{viewing.responsiblePerson || '—'}</span></div>
@@ -458,36 +564,77 @@ export default function Projects() {
                   </div>
                 </div>
                 {(() => {
-                  const mediaDocs = documents.filter(d => d.mimeType.startsWith('image/') || d.mimeType.startsWith('video/'));
+                  const mediaDocs = documents.filter(d => isImageDoc(d) || isVideoDoc(d));
                   return mediaDocs.length > 0 ? (
                     <div className={`grid ${mediaPreset.cols} gap-3`}>
-                      {mediaDocs.map(doc => (
-                        <div key={doc.id} className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setZoomImage(`${doc.filePath}`)}>
-                          {doc.mimeType.startsWith('video/') ? (
-                            <video src={`${doc.filePath}`} draggable="false" className={`w-full ${mediaPreset.imgH} object-cover transition-opacity duration-500`}
-                              onLoadedData={e => (e.target as HTMLVideoElement).style.opacity = '1'} style={{ opacity: 0 }} />
-                          ) : (
-                            <SmartImage loading="lazy" decoding="async" src={doc.thumbnailPath || doc.filePath} alt={doc.fileName} draggable="false"
-                              className={`w-full ${mediaPreset.imgH} object-cover transition-opacity duration-500 select-none`}
-                              onLoad={e => (e.target as HTMLImageElement).style.opacity = '1'}
-                              style={{ opacity: 0 }} />
-                          )}
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                            <ZoomIn className="w-6 h-6 text-white" />
+                      {mediaDocs.map((doc, idx) => {
+                        const isVid = isVideoDoc(doc);
+                        const fullUrl = normalizeUploadUrl(doc.filePath);
+                        const thumbUrl = doc.thumbnailPath ? normalizeUploadUrl(doc.thumbnailPath) : '';
+                        return (
+                          <div
+                            key={doc.id}
+                            className="relative group rounded-lg overflow-hidden cursor-pointer bg-black/25 border border-white/5 hover:border-white/15 transition-colors"
+                            onClick={() => openMediaLightbox(mediaDocs, idx)}
+                            title={`Открыть: ${doc.fileName}`}
+                          >
+                            {isVid ? (
+                              <div className={`relative w-full ${mediaPreset.imgH} bg-black/40 flex items-center justify-center`}>
+                                <video
+                                  src={fullUrl}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  draggable="false"
+                                  className="w-full h-full object-cover"
+                                />
+                                <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
+                                  <span className="w-10 h-10 rounded-full bg-black/70 border border-white/20 flex items-center justify-center">
+                                    <Play className="w-4 h-4 text-white ml-0.5" />
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <SmartImage
+                                loading="lazy"
+                                decoding="async"
+                                src={thumbUrl || fullUrl}
+                                fallbackSrc={fullUrl}
+                                alt={doc.fileName}
+                                draggable="false"
+                                className={`w-full ${mediaPreset.imgH} object-cover select-none`}
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                              {isVid ? <Play className="w-6 h-6 text-white" /> : <ZoomIn className="w-6 h-6 text-white" />}
+                            </div>
+                            <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                              <p className="text-[10px] font-mono text-white truncate">{doc.fileName}</p>
+                            </div>
+                            <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <a
+                                href={fullUrl}
+                                download={doc.fileName}
+                                onClick={e => e.stopPropagation()}
+                                className="p-1.5 rounded bg-black/65 hover:bg-blue-500/80 nx-press"
+                                title="Скачать"
+                                aria-label="Скачать"
+                              >
+                                <Download className="w-3 h-3 text-white" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
+                                className="p-1.5 rounded bg-black/65 hover:bg-red-500/80 nx-press"
+                                title="Удалить"
+                                aria-label="Удалить"
+                              >
+                                <Trash2 className="w-3 h-3 text-white" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
-                            <p className="text-[10px] font-mono text-white truncate">{doc.fileName}</p>
-                          </div>
-                          <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <a href={doc.filePath} download={doc.fileName} onClick={e => e.stopPropagation()} className="p-1 rounded bg-black/60 hover:bg-blue-500/80 nx-press" title="Скачать" aria-label="Скачать">
-                              <Download className="w-3 h-3 text-white" />
-                            </a>
-                            <button onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }} className="p-1 rounded bg-black/60 hover:bg-red-500/80 nx-press" title="Удалить" aria-label="Удалить">
-                              <Trash2 className="w-3 h-3 text-white" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="text-center py-12 text-gray-500"><Image className="w-12 h-12 mx-auto mb-3 opacity-30" /><p className="font-mono text-xs">// НЕТ МЕДИА</p></div>
@@ -508,7 +655,7 @@ export default function Projects() {
                   </div>
                 )}
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-                  <span className="font-mono text-xs text-gray-400">ДОКУМЕНТЫ ({documents.filter(d => !d.mimeType.startsWith('image/') && !d.mimeType.startsWith('video/')).length})</span>
+                  <span className="font-mono text-xs text-gray-400">ДОКУМЕНТЫ ({documents.filter(d => !isImageDoc(d) && !isVideoDoc(d)).length})</span>
                   <div className="flex items-center gap-3">
                     {/* Grid size selector */}
                     <div className="flex items-center gap-1">
@@ -529,38 +676,71 @@ export default function Projects() {
                       ) : (
                         <><Upload className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ</>
                       )}
-                      <input ref={docRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.json" multiple className="hidden" onChange={handleUploadDoc} disabled={uploading} />
+                      <input ref={docRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json" multiple className="hidden" onChange={handleUploadDoc} disabled={uploading} />
                     </label>
                   </div>
                 </div>
                 {(() => {
-                  const docFiles = documents.filter(d => !d.mimeType.startsWith('image/') && !d.mimeType.startsWith('video/'));
+                  const docFiles = documents.filter(d => !isImageDoc(d) && !isVideoDoc(d));
                   return docFiles.length > 0 ? (
                     <div className={`grid ${mediaPreset.cols} gap-3`}>
-                      {docFiles.map(doc => (
-                        <div key={doc.id} className="rounded-lg bg-white/5 overflow-hidden group hover:ring-1 hover:ring-white/10 transition-all">
-                          <div className={`flex items-center justify-center ${mediaPreset.imgH}`} style={{ background: 'rgba(255,255,255,0.02)' }}>
-                            <div className="text-center p-3">
-                              <FileText className="w-10 h-10 mx-auto mb-2" style={{ color: 'var(--color-primary)', opacity: 0.4 }} />
-                              <p className="font-mono text-[10px] truncate max-w-full px-1" style={{ color: '#8a8aa0' }}>
-                                {doc.fileName.split('.').pop()?.toUpperCase()}
-                              </p>
+                      {docFiles.map(doc => {
+                        const pdf = isPdfDoc(doc);
+                        const fileUrl = normalizeUploadUrl(doc.filePath);
+                        const ext = doc.fileName.split('.').pop()?.toUpperCase() || 'FILE';
+                        return (
+                          <div
+                            key={doc.id}
+                            onClick={() => { if (pdf) setPreviewDoc(doc); }}
+                            className={`rounded-lg bg-white/5 overflow-hidden group hover:ring-1 hover:ring-white/15 transition-all ${pdf ? 'cursor-pointer' : ''}`}
+                          >
+                            <div className={`flex items-center justify-center ${mediaPreset.imgH}`} style={{ background: 'rgba(255,255,255,0.02)' }}>
+                              <div className="text-center p-3">
+                                <FileText className="w-10 h-10 mx-auto mb-2" style={{ color: pdf ? '#ff6b6b' : 'var(--color-primary)', opacity: 0.55 }} />
+                                <p className="font-mono text-[10px] truncate max-w-full px-1" style={{ color: '#8a8aa0' }}>
+                                  {ext}{pdf ? ' · ПРЕВЬЮ' : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="p-2.5">
+                              <p className="font-mono text-xs text-gray-300 truncate" title={doc.fileName}>{doc.fileName}</p>
+                              <p className="font-mono text-[10px] text-gray-500">{formatFileSize(doc.fileSize)}</p>
+                              <div className="flex gap-1 mt-2">
+                                {pdf && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); setPreviewDoc(doc); }}
+                                    className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-300 hover:text-[var(--color-primary)] text-[10px] font-mono nx-press"
+                                    aria-label="Превью"
+                                    title="Открыть превью PDF"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <a
+                                  href={fileUrl}
+                                  download={doc.fileName}
+                                  onClick={e => e.stopPropagation()}
+                                  className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 text-[10px] nx-press"
+                                  aria-label="Скачать"
+                                  title="Скачать"
+                                >
+                                  <Download className="w-3 h-3" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
+                                  className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 text-[10px] nx-press"
+                                  aria-label="Удалить"
+                                  title="Удалить"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
                             </div>
                           </div>
-                          <div className="p-2.5">
-                            <p className="font-mono text-xs text-gray-300 truncate">{doc.fileName}</p>
-                            <p className="font-mono text-[10px] text-gray-600">{formatFileSize(doc.fileSize)}</p>
-                            <div className="flex gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <a href={`${doc.filePath}`} target="_blank" rel="noopener" className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 text-[10px] nx-press" aria-label="Скачать">
-                                <Download className="w-3 h-3" />
-                              </a>
-                              <button onClick={() => handleDeleteDoc(doc.id)} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 text-[10px] nx-press" aria-label="Удалить">
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="text-center py-12 text-gray-500"><FileText className="w-12 h-12 mx-auto mb-3 opacity-30" /><p className="font-mono text-xs">// НЕТ ДОКУМЕНТОВ</p></div>
@@ -726,18 +906,21 @@ export default function Projects() {
           )}
         </AnimatePresence>
 
-        {/* Zoom overlay */}
-        <AnimatePresence>
-          {zoomImage && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[200] flex items-center justify-center p-4 cursor-zoom-out"
-              style={{ backgroundColor: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}
-              onClick={() => setZoomImage(null)}>
-              <motion.img initial={{ scale: 0.8 }} animate={{ scale: 1 }} exit={{ scale: 0.8 }}
-                src={zoomImage} alt="" className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Media / Photo Lightbox (Portal) */}
+        <ProjectMediaLightbox
+          items={lightboxItems}
+          index={lightboxIndex}
+          onChangeIndex={setLightboxIndex}
+        />
+
+        {/* PDF Document Preview (Portal) */}
+        {previewDoc && (
+          <DocumentPreview
+            url={normalizeUploadUrl(previewDoc.filePath)}
+            filename={previewDoc.fileName}
+            onClose={() => setPreviewDoc(null)}
+          />
+        )}
       </div>
     );
   }
@@ -771,7 +954,15 @@ export default function Projects() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filtered.map(p => (
           <div key={p.id} onClick={() => openDetail(p)} className="nx-tile p-4 cursor-pointer group">
-            {p.imageUrl && <SmartImage loading="lazy" decoding="async" src={`${p.imageUrl}`} alt="" className="w-full h-32 object-cover rounded-lg mb-3" />}
+            {p.imageUrl && (
+              <SmartImage
+                loading="lazy"
+                decoding="async"
+                src={normalizeUploadUrl(p.imageUrl)}
+                alt={p.title}
+                className="w-full h-32 object-cover rounded-lg mb-3"
+              />
+            )}
             <div className="flex items-start justify-between mb-2">
               <h3 className="font-mono text-sm font-bold text-gray-200 truncate flex-1">{p.title}</h3>
               <button onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }} className="p-1 rounded hover:bg-red-500/20 opacity-0 group-hover:opacity-100 transition-opacity nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>

@@ -460,11 +460,11 @@ export default function Materials() {
                       loading="lazy"
                       decoding="async"
                       src={thumb}
+                      fallbackSrc={material.url}
                       alt={material.name}
                       draggable="false"
                       className="h-full w-full object-cover select-none cursor-zoom-in"
                       onClick={() => setZoom(material)}
-                      onError={(e) => { (e.target as HTMLImageElement).src = material.url; }}
                     />
                   ) : (
                     <Icon className={`w-10 h-10 ${typeColors[material.type]}`} />
