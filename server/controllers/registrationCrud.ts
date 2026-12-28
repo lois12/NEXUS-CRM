@@ -296,3 +296,25 @@ export const duplicateRegistration = (req: AuthRequest, res: Response) => {
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
   }
 };
+
+export const ensureRegistrationSlug = (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const reg = get('SELECT id, publicSlug FROM registrations WHERE id = ?', [id]);
+    if (!reg) return res.status(404).json({ success: false, error: 'Регистрация не найдена' });
+    if (reg.publicSlug) {
+      return res.json({ success: true, data: { publicSlug: reg.publicSlug } });
+    }
+    let slug = uuidv4().slice(0, 8);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const exists = get('SELECT 1 FROM registrations WHERE publicSlug = ?', [slug]);
+      if (!exists) break;
+      slug = uuidv4().slice(0, 8);
+    }
+    run('UPDATE registrations SET publicSlug = ?, updatedAt = datetime(\'now\') WHERE id = ?', [slug, id]);
+    res.json({ success: true, data: { publicSlug: slug } });
+  } catch (error) {
+    console.error('EnsureRegistrationSlug error:', error);
+    res.status(500).json({ success: false, error: 'Ошибка сервера' });
+  }
+};

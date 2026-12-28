@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import SmartImage from '../components/ui/SmartImage';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Edit3, Trash2, X, ClipboardList, Eye, QrCode, Copy, Calendar, Users, MapPin, ArrowLeft, Clock, Upload, Camera, ExternalLink, BarChart3, Phone, CheckCircle, Save } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, X, ClipboardList, Eye, QrCode, Copy, Calendar, Users, MapPin, ArrowLeft, Clock, Upload, Camera, ExternalLink, BarChart3, Phone, CheckCircle, Save, Code2, Link2, Check } from 'lucide-react';
 import { Registration, RegistrationField, RegistrationSubmission, FieldType, FIELD_TYPE_CONFIG } from '../types';
 import { registrationsApi } from '../services/api';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import FieldBuilder from '../components/registrations/FieldBuilder';
 import MapField from '../components/registrations/MapField';
 import SubmissionsTable from '../components/registrations/SubmissionsTable';
+import RegistrationEmbedModal, { EmbedTargetReg } from '../components/registrations/RegistrationEmbedModal';
 import RichEditor from '../components/ui/RichEditor';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
@@ -38,7 +39,10 @@ export default function Registrations() {
   const [registrations, setRegistrations] = useCachedState<Registration[]>('registrations:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('registrations:list'));
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'active' | 'planned' | 'archive'>('active');
+  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'planned' | 'archive'>('active');
+  const [embedTarget, setEmbedTarget] = useState<EmbedTargetReg | null>(null);
+  const [qrTarget, setQrTarget] = useState<Registration | null>(null);
+  const [copiedRegId, setCopiedRegId] = useState<string | null>(null);
   const [view, setView] = useState<'list' | 'constructor' | 'submissions'>('list');
   const [editing, setEditing] = useState<Registration | null>(null);
   const [form, setForm] = useState({ title: '', description: '', eventDate: '', eventTime: '', location: '', videoUrl: '', maxParticipants: '', status: 'draft' as string, registrationStart: '', registrationEnd: '', closedMessage: '', mapCoords: '', showLimit: 1, showTimer: 1, organizer: '', color: '', theme: 'cyberpunk', waitlistEnabled: 1, maxWaitlist: '', checkinEnabled: 1, showMap: 1 });
@@ -475,21 +479,75 @@ export default function Registrations() {
 
   const publicUrl = editing?.publicSlug ? `${window.location.origin}/reg/${editing.publicSlug}` : '';
 
-  const copyLink = () => {
+  const copyTextToClipboard = (text: string, successMsg = 'Скопировано') => {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(publicUrl).then(() => showToast('Ссылка скопирована', 'success')).catch(() => fallbackCopy(publicUrl));
+      navigator.clipboard.writeText(text).then(() => showToast(successMsg, 'success')).catch(() => fallbackCopy(text, successMsg));
     } else {
-      fallbackCopy(publicUrl);
+      fallbackCopy(text, successMsg);
     }
   };
 
-  const fallbackCopy = (text: string) => {
+  const copyLink = () => {
+    if (!publicUrl) return;
+    copyTextToClipboard(publicUrl, 'Ссылка скопирована');
+  };
+
+  const copyLinkForReg = async (reg: Registration) => {
+    let slug = reg.publicSlug;
+    if (!slug) {
+      try {
+        const res = await registrationsApi.ensureSlug(reg.id);
+        if (res.success && res.data?.publicSlug) {
+          slug = res.data.publicSlug;
+          handleSlugResolved(reg.id, slug);
+        }
+      } catch {
+        showToast('Не удалось получить ссылку', 'error');
+        return;
+      }
+    }
+    if (!slug) return;
+    const url = `${window.location.origin}/reg/${slug}`;
+    copyTextToClipboard(url, 'Ссылка скопирована');
+    setCopiedRegId(reg.id);
+    window.setTimeout(() => setCopiedRegId((prev) => (prev === reg.id ? null : prev)), 1800);
+  };
+
+  const openEmbedFor = (reg: { id: string; title: string; publicSlug?: string | null }) => {
+    setEmbedTarget({ id: reg.id, title: reg.title, publicSlug: reg.publicSlug });
+  };
+
+  const openQrFor = async (reg: Registration) => {
+    let slug = reg.publicSlug;
+    if (!slug) {
+      try {
+        const res = await registrationsApi.ensureSlug(reg.id);
+        if (res.success && res.data?.publicSlug) {
+          slug = res.data.publicSlug;
+          handleSlugResolved(reg.id, slug);
+        }
+      } catch {
+        showToast('Не удалось получить ссылку для QR', 'error');
+        return;
+      }
+    }
+    if (slug) setQrTarget({ ...reg, publicSlug: slug });
+  };
+
+  const handleSlugResolved = useCallback((regId: string, slug: string) => {
+    setRegistrations((prev) => prev.map((r) => (r.id === regId ? { ...r, publicSlug: slug } : r)));
+    setEditing((prev) => (prev && prev.id === regId ? { ...prev, publicSlug: slug } : prev));
+    setEmbedTarget((prev) => (prev && prev.id === regId ? { ...prev, publicSlug: slug } : prev));
+    setQrTarget((prev) => (prev && prev.id === regId ? { ...prev, publicSlug: slug } : prev));
+  }, [setRegistrations]);
+
+  const fallbackCopy = (text: string, successMsg = 'Ссылка скопирована') => {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); showToast('Ссылка скопирована', 'success'); }
+    try { document.execCommand('copy'); showToast(successMsg, 'success'); }
     catch { showToast('Не удалось скопировать', 'error'); }
     document.body.removeChild(ta);
   };
@@ -511,16 +569,45 @@ export default function Registrations() {
         {/* Hero band */}
         <div className="nx-bezel nx-rise">
           <div className="nx-core px-3 py-2.5 md:px-6 md:py-5 flex items-center justify-between gap-2.5 md:gap-4 flex-wrap">
-            <div className="flex items-center gap-2.5 md:gap-4">
-              <button onClick={() => setView('list')} className="flex items-center gap-2 px-3 py-2 rounded-xl font-mono text-xs md:text-sm text-gray-400 hover:text-gray-200 glass transition-colors nx-press">
-                <ArrowLeft className="w-4 h-4" /> НАЗАД
-              </button>
-              <div>
-                <div className="nx-eyebrow mb-1 md:mb-2"
-                  style={{ color: subStatus.color, background: `${subStatus.color}18`, borderColor: `${subStatus.color}40`, boxShadow: `0 0 16px ${subStatus.color}25` }}>
-                  {subStatus.label}
+            <div className="flex items-center gap-2.5 md:gap-4 flex-wrap">
+              <div className="flex items-center gap-2.5 md:gap-4">
+                <button onClick={() => setView('list')} className="flex items-center gap-2 px-3 py-2 rounded-xl font-mono text-xs md:text-sm text-gray-400 hover:text-gray-200 glass transition-colors nx-press">
+                  <ArrowLeft className="w-4 h-4" /> НАЗАД
+                </button>
+                <div>
+                  <div className="nx-eyebrow mb-1 md:mb-2"
+                    style={{ color: subStatus.color, background: `${subStatus.color}18`, borderColor: `${subStatus.color}40`, boxShadow: `0 0 16px ${subStatus.color}25` }}>
+                    {subStatus.label}
+                  </div>
+                  <h1 className="text-base md:text-2xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>{editing.title}</h1>
                 </div>
-                <h1 className="text-base md:text-2xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>{editing.title}</h1>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => openEmbedFor(editing)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium transition-all nx-press reg-cut-sm"
+                  style={{
+                    color: 'var(--color-primary)',
+                    background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--color-primary) 32%, transparent)',
+                  }}
+                  title="Скопировать код для вставки через iframe на другой сайт"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  Код iframe
+                </button>
+                {editing.publicSlug && (
+                  <a
+                    href={`/reg/${editing.publicSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium text-gray-300 hover:text-white glass transition-colors nx-press"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Открыть
+                  </a>
+                )}
               </div>
             </div>
           </div>
@@ -570,7 +657,13 @@ export default function Registrations() {
         )}
 
         <SubmissionsTable registrationId={editing.id} fields={regFields} submissions={submissions} onRefresh={() => openSubmissions(editing)} onClose={() => setView('list')} />
-              <ConfirmModal isOpen={confirmState.isOpen} onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }} onCancel={closeConfirm} title={confirmState.title} message={confirmState.message} type={confirmState.type} />
+        <RegistrationEmbedModal
+          open={Boolean(embedTarget)}
+          onClose={() => setEmbedTarget(null)}
+          registration={embedTarget}
+          onSlugResolved={handleSlugResolved}
+        />
+        <ConfirmModal isOpen={confirmState.isOpen} onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }} onCancel={closeConfirm} title={confirmState.title} message={confirmState.message} type={confirmState.type} />
       </div>
     );
   }
@@ -607,17 +700,20 @@ export default function Registrations() {
                 <button onClick={() => openSubmissions(editing)} title={`Заявки (${editing.confirmedCount || 0})`} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
                   <Eye className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => setShowQR(true)} title="QR-код" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
+                <button onClick={() => openQrFor(editing)} title="QR-код" aria-label="QR-код" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
                   <QrCode className="w-3.5 h-3.5" />
                 </button>
                 <button onClick={() => setShowPreview(true)} title="Предпросмотр" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
                   <Eye className="w-3.5 h-3.5" />
                 </button>
                 {publicUrl && (
-                  <button onClick={copyLink} title="Ссылка" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
+                  <button onClick={copyLink} title="Копировать ссылку" aria-label="Копировать ссылку" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0">
                     <Copy className="w-3.5 h-3.5" />
                   </button>
                 )}
+                <button onClick={() => openEmbedFor(editing)} title="Код для iframe на другой сайт" aria-label="Код для iframe" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-xl glass hover:bg-white/10 nx-press flex-shrink-0" style={{ color: 'var(--color-primary)' }}>
+                  <Code2 className="w-3.5 h-3.5" />
+                </button>
               </>
             )}
             <button onClick={handleSave} disabled={uploading}
@@ -1140,12 +1236,76 @@ export default function Registrations() {
           )}
         </div>
 
-        {/* Public link display */}
-        {editing && publicUrl && (
-          <div className="nx-tile p-3 md:p-5 flex items-center gap-2.5 md:gap-4 flex-wrap">
-            <span className="nx-eyebrow">ПУБЛИЧНАЯ ССЫЛКА:</span>
-            <code className="font-mono text-sm px-3 py-1.5 rounded-xl bg-black/30 border border-gray-700 text-green-400 break-all [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">{publicUrl}</code>
-            <button onClick={copyLink} className="p-2 rounded-lg hover:bg-white/10 nx-press"><Copy className="w-4 h-4 text-gray-400" /></button>
+        {/* Public link плашка — useform-style with Copy + iframe code button */}
+        {editing && (
+          <div className="reg-shell reg-scope reg-fade-up">
+            <div className="reg-core p-3.5 md:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
+                  <span className="reg-caption">Публичная ссылка</span>
+                </div>
+                {publicUrl ? (
+                  <p className="font-mono text-xs sm:text-sm break-all select-all" style={{ color: 'var(--color-primary)' }}>
+                    {publicUrl}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[var(--reg-text-muted)]">
+                    Ссылка сформируется автоматически при копировании или получении кода iframe
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => copyLinkForReg(editing)}
+                  className="reg-btn-outline min-h-[40px] px-3.5 text-xs"
+                  title="Скопировать публичную ссылку"
+                >
+                  {copiedRegId === editing.id ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                      <span style={{ color: 'var(--color-primary)' }}>Скопировано</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Копировать</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEmbedFor(editing)}
+                  className="reg-btn-primary reg-cut-sm min-h-[40px] px-4 text-xs"
+                  title="Скопировать HTML-код iframe для вставки на другой сайт"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>Код iframe</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openQrFor(editing)}
+                  className="reg-btn-outline min-h-[40px] px-3 text-xs"
+                  title="QR-код"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">QR</span>
+                </button>
+                {publicUrl && (
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="reg-btn-outline min-h-[40px] px-3 text-xs no-underline"
+                    title="Открыть публичную страницу"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Открыть</span>
+                  </a>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1172,12 +1332,13 @@ export default function Registrations() {
           )}
         </AnimatePresence>
 
-        {/* Предпросмотр публичной страницы */}
+        {/* Предпросмотр публичной страницы — обновлённый дизайн useform */}
       {showPreview && (() => {
         const t = REG_THEMES.find(th => th.id === form.theme) || REG_THEMES[0];
+        const isLightPreview = t.id === 'minimal' || t.id === 'corporate';
         return (
           <div className="fixed inset-0 z-[110] flex items-start justify-center p-3 overflow-y-auto"
-            style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}
+            style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)' }}
             onClick={() => setShowPreview(false)}>
             <div className="nx-bezel w-full max-w-md my-6" onClick={e => e.stopPropagation()}>
               <div className="nx-core p-4">
@@ -1185,27 +1346,62 @@ export default function Registrations() {
                   <div className="flex items-center gap-2 min-w-0">
                     <Eye className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
                     <span className="nx-eyebrow">ПРЕДПРОСМОТР</span>
-                    <span className="font-mono text-[9px] text-gray-600 truncate">так видит пользователь</span>
+                    <span className="text-[10px] text-gray-500 truncate">так видит пользователь</span>
                   </div>
                   <button onClick={() => setShowPreview(false)} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0" aria-label="Закрыть">
                     <X className="w-4 h-4 text-gray-400" />
                   </button>
                 </div>
-                <div className="rounded-xl overflow-hidden" style={{ background: t.preview.bg, border: `1px solid ${t.preview.border}`, padding: '16px' }}>
-                  <h3 className="font-mono text-sm font-bold mb-2" style={{ color: t.preview.primary }}>{form.title || 'Название мероприятия'}</h3>
-                  <p className="text-[11px] mb-3 leading-relaxed break-words" style={{ color: t.preview.text, opacity: 0.75 }}>{stripHtml(form.description) || 'Описание мероприятия'}</p>
-                  <div className="space-y-2">
-                    <div className="rounded-lg px-3 py-2" style={{ background: 'rgba(0,0,0,0.3)', border: `1px solid ${t.preview.border}` }}>
-                      <span className="text-[10px] font-mono" style={{ color: t.preview.text, opacity: 0.5 }}>// ФАМИЛИЯ *</span>
+                <div
+                  className={`rounded-2xl overflow-hidden p-4 space-y-3.5 ${isLightPreview ? 'reg-light' : ''}`}
+                  style={{ background: t.preview.bg, border: `1px solid ${t.preview.border}`, color: t.preview.text }}
+                >
+                  {imageUrl && (
+                    <div className="relative aspect-[2/1] w-full overflow-hidden rounded-xl" style={{ border: `1px solid ${t.preview.border}` }}>
+                      <SmartImage loading="lazy" src={imageUrl} alt="" className="w-full h-full object-cover" />
                     </div>
-                    <div className="rounded-lg px-3 py-2" style={{ background: 'rgba(0,0,0,0.3)', border: `1px solid ${t.preview.border}` }}>
-                      <span className="text-[10px] font-mono" style={{ color: t.preview.text, opacity: 0.5 }}>// ИМЯ *</span>
+                  )}
+                  <div>
+                    <span
+                      className="inline-flex items-center px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] reg-cut-xs mb-2"
+                      style={{ background: `${t.preview.primary}22`, border: `1px solid ${t.preview.primary}55`, color: t.preview.primary }}
+                    >
+                      Регистрация открыта
+                    </span>
+                    <h3 className="text-lg font-bold tracking-tight leading-snug" style={{ color: t.preview.text }}>
+                      {form.title || 'Название мероприятия'}
+                    </h3>
+                    <p className="text-xs mt-1 leading-relaxed break-words opacity-75">
+                      {stripHtml(form.description) || 'Краткое описание мероприятия'}
+                    </p>
+                  </div>
+                  {(form.eventDate || form.location) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {form.eventDate && (
+                        <div className="rounded-xl px-2.5 py-2 text-[11px]" style={{ background: isLightPreview ? '#ffffff' : 'rgba(255,255,255,0.04)', border: `1px solid ${t.preview.border}` }}>
+                          <div className="text-[9px] uppercase tracking-wider opacity-60">Дата</div>
+                          <div className="font-medium truncate">{form.eventDate}{form.eventTime ? ` · ${form.eventTime}` : ''}</div>
+                        </div>
+                      )}
+                      {form.location && (
+                        <div className="rounded-xl px-2.5 py-2 text-[11px]" style={{ background: isLightPreview ? '#ffffff' : 'rgba(255,255,255,0.04)', border: `1px solid ${t.preview.border}` }}>
+                          <div className="text-[9px] uppercase tracking-wider opacity-60">Место</div>
+                          <div className="font-medium truncate">{form.location}</div>
+                        </div>
+                      )}
                     </div>
-                    <div className="rounded-lg px-3 py-2" style={{ background: 'rgba(0,0,0,0.3)', border: `1px solid ${t.preview.border}` }}>
-                      <span className="text-[10px] font-mono" style={{ color: t.preview.text, opacity: 0.5 }}>// EMAIL *</span>
+                  )}
+                  <div className="rounded-2xl p-3.5 space-y-2.5" style={{ background: isLightPreview ? '#ffffff' : 'rgba(255,255,255,0.04)', border: `1px solid ${t.preview.border}` }}>
+                    <div className="text-xs font-semibold">Форма регистрации</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="h-9 rounded-lg px-2.5 flex items-center text-[11px] opacity-55" style={{ border: `1px solid ${t.preview.border}`, background: isLightPreview ? '#f8fafc' : 'rgba(0,0,0,0.22)' }}>Фамилия *</div>
+                      <div className="h-9 rounded-lg px-2.5 flex items-center text-[11px] opacity-55" style={{ border: `1px solid ${t.preview.border}`, background: isLightPreview ? '#f8fafc' : 'rgba(0,0,0,0.22)' }}>Имя *</div>
                     </div>
-                    <div className="rounded-lg px-3 py-2 text-center" style={{ background: t.preview.primary, color: t.preview.bg }}>
-                      <span className="text-[10px] font-mono font-bold">ЗАРЕГИСТРИРОВАТЬСЯ</span>
+                    <div className="h-9 rounded-lg px-2.5 flex items-center text-[11px] opacity-55" style={{ border: `1px solid ${t.preview.border}`, background: isLightPreview ? '#f8fafc' : 'rgba(0,0,0,0.22)' }}>E-mail *</div>
+                    <div className="h-9 rounded-lg px-2.5 flex items-center text-[11px] opacity-55" style={{ border: `1px solid ${t.preview.border}`, background: isLightPreview ? '#f8fafc' : 'rgba(0,0,0,0.22)' }}>Телефон</div>
+                    <div className="h-10 rounded-xl px-3.5 flex items-center justify-between font-semibold text-xs" style={{ background: t.preview.primary, color: isLightPreview ? '#fff' : '#000' }}>
+                      <span>Зарегистрироваться</span>
+                      <span className="w-5 h-5 rounded-full bg-black/15 flex items-center justify-center text-[10px]">→</span>
                     </div>
                   </div>
                 </div>
@@ -1215,6 +1411,12 @@ export default function Registrations() {
         );
       })()}
 
+      <RegistrationEmbedModal
+        open={Boolean(embedTarget)}
+        onClose={() => setEmbedTarget(null)}
+        registration={embedTarget}
+        onSlugResolved={handleSlugResolved}
+      />
       <ConfirmModal isOpen={confirmState.isOpen} onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }} onCancel={closeConfirm} title={confirmState.title} message={confirmState.message} type={confirmState.type} />
       </div>
     );
@@ -1222,155 +1424,327 @@ export default function Registrations() {
 
   // ── List View ──
   return (
-    <div className="space-y-3 md:space-y-6">
-      {/* Hero band */}
-      <div className="nx-bezel nx-rise">
-        <div className="nx-core px-4 py-3 md:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 md:gap-6">
+    <div className="reg-scope space-y-5 md:space-y-7">
+      {/* Header (useform dashboard/forms rhythm + NEXUS CRM colors) */}
+      <div className="reg-shell reg-fade-up">
+        <div className="reg-core px-4 py-5 sm:px-7 sm:py-6 space-y-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="nx-eyebrow mb-1.5 md:mb-3">ФОРМЫ</div>
-              <h1 className="text-lg md:text-4xl font-bold font-mono neon-text flex items-center gap-2 md:gap-3" style={{ color: 'var(--color-primary)' }}>
-                <ClipboardList className="w-5 h-5 md:w-9 md:h-9" /> РЕГИСТРАЦИЯ
+              <span className="reg-badge reg-cut-sm mb-2">
+                <ClipboardList className="w-3 h-3" />
+                {registrations.length} {registrations.length === 1 ? 'форма' : 'форм'}
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[var(--color-text-primary)]">
+                Регистрации
               </h1>
-              <p className="text-gray-400 mt-1 md:mt-2 font-mono text-[10px] md:text-sm">// {registrations.length} ФОРМ</p>
             </div>
-            <div className="flex gap-2 overflow-x-auto -mx-1 px-1 pb-0.5">
-              <a href="/checkin-scanner" className="flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl font-mono text-[10px] md:text-sm glass hover:bg-white/10 transition-all nx-press flex-shrink-0">
-                <Camera className="w-4 h-4" /> СКАНЕР
+            <div className="flex items-center gap-2 flex-wrap">
+              <a href="/checkin-scanner" className="reg-btn-outline min-h-[42px] px-4 text-xs no-underline">
+                <Camera className="w-4 h-4" /> Сканер
               </a>
-              <button onClick={() => { setShowContacts(true); fetchContacts(); }} className="flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl font-mono text-[10px] md:text-sm glass hover:bg-white/10 transition-all nx-press flex-shrink-0">
-                <Users className="w-4 h-4" /> БАЗА
+              <button onClick={() => { setShowContacts(true); fetchContacts(); }} className="reg-btn-outline min-h-[42px] px-4 text-xs">
+                <Users className="w-4 h-4" /> База
               </button>
-              <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 md:px-5 py-2 rounded-xl font-mono text-[10px] md:text-sm font-bold flex-shrink-0">
-                <Plus className="w-4 h-4" /> СОЗДАТЬ
+              <button onClick={openCreate} className="reg-btn-primary reg-cut-sm min-h-[42px] px-5 text-xs sm:text-sm">
+                <Plus className="w-4 h-4" /> Новая регистрация
               </button>
             </div>
           </div>
-          <div className="nx-divider my-3 md:my-6" />
-          {/* Live counters */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
+
+          {/* Live counters — clean inset tiles */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[
-              { label: 'ВСЕГО ФОРМ', value: registrations.length, icon: ClipboardList },
-              { label: 'АКТИВНЫХ', value: registrations.filter(r => r.status === 'active').length, icon: CheckCircle },
-              { label: 'УЧАСТНИКОВ', value: registrations.reduce((s, r) => s + (r.confirmedCount || 0), 0), icon: Users },
-              { label: 'ВЕЙТЛИСТ', value: registrations.reduce((s, r) => s + (r.waitlistCount || 0), 0), icon: Clock },
+              { label: 'Всего форм', value: registrations.length, icon: ClipboardList },
+              { label: 'Активных', value: registrations.filter(r => r.status === 'active').length, icon: CheckCircle },
+              { label: 'Участников', value: registrations.reduce((s, r) => s + (r.confirmedCount || 0), 0), icon: Users },
+              { label: 'Вейтлист', value: registrations.reduce((s, r) => s + (r.waitlistCount || 0), 0), icon: Clock },
             ].map((chip, i) => (
-              <div key={chip.label} className={`nx-tile p-2.5 md:p-4 nx-rise nx-rise-${Math.min(i + 1, 5)}`}>
-                <div className="w-7 h-7 md:w-10 md:h-10 rounded-xl flex items-center justify-center glass-accent mb-1.5 md:mb-3">
-                  <chip.icon className="w-4 h-4 md:w-5 md:h-5" style={{ color: 'var(--color-primary)' }} />
+              <div key={chip.label} className={`reg-inset p-3.5 sm:p-4 flex items-center gap-3 reg-fade-up reg-fade-${Math.min(i + 1, 4)}`}>
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                  style={{
+                    background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)',
+                    border: '1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)',
+                  }}
+                >
+                  <chip.icon className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
-                <p className="text-xl md:text-2xl font-bold font-mono text-gray-200">{chip.value}</p>
-                <p className="text-[9px] md:text-[10px] font-mono text-gray-500 mt-0.5 md:mt-1 tracking-[0.18em] uppercase">{chip.label}</p>
+                <div className="min-w-0">
+                  <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums leading-none text-[var(--color-text-primary)]">{chip.value}</p>
+                  <p className="reg-caption mt-1 truncate">{chip.label}</p>
+                </div>
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Search + tabs toolbar */}
-      <div className="nx-panel p-3 md:p-4 space-y-2 md:space-y-3">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ПОИСК..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl font-mono text-xs md:text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)] [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]" />
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1.5 p-1.5 rounded-2xl bg-black/30 border border-gray-800 w-fit max-w-full overflow-x-auto">
+      {/* Search + Filter Bar (useform FormTypeFilter + FormSearchBar pattern) */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 reg-fade-up reg-fade-2">
+        <div className="flex items-center gap-1.5 p-1 rounded-2xl reg-inset w-fit max-w-full overflow-x-auto">
           {([
-            { key: 'active' as const, label: 'АКТИВНЫЕ', color: '#00ff88' },
-            { key: 'planned' as const, label: 'ЗАПЛАНИРОВАНЫ', color: '#eab308' },
-            { key: 'archive' as const, label: 'АРХИВ', color: '#6b7280' },
+            { key: 'all' as const, label: 'Все', count: registrations.length },
+            { key: 'active' as const, label: 'Активные', count: registrations.filter(r => r.status === 'active').length },
+            { key: 'planned' as const, label: 'Запланированы', count: registrations.filter(r => r.status === 'draft').length },
+            { key: 'archive' as const, label: 'Архив', count: registrations.filter(r => r.status === 'archived' || r.status === 'closed').length },
           ]).map(tab => {
-            const count = tab.key === 'active'
-              ? registrations.filter(r => r.status === 'active').length
-              : tab.key === 'planned'
-              ? registrations.filter(r => r.status === 'draft').length
-              : registrations.filter(r => r.status === 'archived' || r.status === 'closed').length;
+            const isActive = activeTab === tab.key;
             return (
-              <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-                className="flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 rounded-xl font-mono text-[10px] md:text-xs font-bold transition-all nx-press flex-shrink-0"
-                style={activeTab === tab.key
-                  ? { background: `${tab.color}18`, color: tab.color, boxShadow: `0 0 12px ${tab.color}20` }
-                  : { color: '#4a4a60' }}>
-                {tab.label}
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md"
-                  style={activeTab === tab.key
-                    ? { background: `${tab.color}25`, color: tab.color }
-                    : { background: 'rgba(255,255,255,0.05)', color: '#4a4a60' }}>
-                  {count}
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition-all whitespace-nowrap reg-cut-xs"
+                style={
+                  isActive
+                    ? {
+                        background: 'color-mix(in srgb, var(--color-primary) 16%, transparent)',
+                        color: 'var(--color-primary)',
+                        border: '1px solid color-mix(in srgb, var(--color-primary) 35%, transparent)',
+                      }
+                    : {
+                        color: 'var(--reg-text-muted)',
+                        border: '1px solid transparent',
+                      }
+                }
+              >
+                <span>{tab.label}</span>
+                <span
+                  className="font-mono text-[10px] px-1.5 py-0.5 rounded-md"
+                  style={{
+                    background: isActive ? 'color-mix(in srgb, var(--color-primary) 18%, transparent)' : 'color-mix(in srgb, var(--color-text-primary) 6%, transparent)',
+                    color: isActive ? 'var(--color-primary)' : 'var(--reg-text-muted)',
+                  }}
+                >
+                  {tab.count}
                 </span>
               </button>
             );
           })}
         </div>
+
+        <div className="relative w-full md:w-72">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--reg-text-muted)]" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Поиск по названию…"
+            className="reg-field !min-h-[42px] !pl-10 text-sm"
+          />
+        </div>
       </div>
 
-      <div ref={listRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 md:gap-4">
-        {filtered.map(reg => {
+      {/* Cards grid (useform FormCard pattern: double-bezel + stripe texture + clean status + always-visible actions incl. iframe) */}
+      <div ref={listRef} className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
+        {filtered.map((reg, idx) => {
           const status = STATUS_CONFIG[reg.status] || STATUS_CONFIG.draft;
+          const plainDesc = stripHtml(reg.description || '').split('\n')[0] || '';
+          const isCopied = copiedRegId === reg.id;
+          const regAccent = reg.color || 'var(--color-primary)';
           return (
-            <motion.div key={reg.id} layout
-              className={`nx-tile p-3 md:p-4 relative group cursor-pointer ${openStatusId === reg.id ? 'z-30' : ''}`}
-              onClick={() => openEdit(reg)}>
-              <div className="flex items-start gap-2 md:gap-3">
-                {reg.imageUrl ? (
-                  <SmartImage loading="lazy" src={reg.imageUrl} alt="" className="w-10 h-10 md:w-14 md:h-14 rounded-xl object-cover flex-shrink-0" />
-                ) : (
-                  <div className="w-10 h-10 md:w-14 md:h-14 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(0,255,136,0.1)', border: '1px solid var(--color-border)' }}>
-                    <ClipboardList className="w-5 h-5 text-gray-500" />
+            <motion.div
+              key={reg.id}
+              layout
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: Math.min(idx * 0.04, 0.2), ease: [0.32, 0.72, 0, 1] }}
+              className={`reg-shell reg-shell-interactive reg-card-tex relative group flex flex-col cursor-pointer ${openStatusId === reg.id ? 'z-30' : ''}`}
+              onClick={() => openEdit(reg)}
+            >
+              <div className="reg-core flex flex-1 flex-col overflow-hidden">
+                {/* Optional cover image banner (useform FormCard photo header) */}
+                {reg.imageUrl && (
+                  <div className="relative h-28 w-full overflow-hidden">
+                    <SmartImage loading="lazy" src={reg.imageUrl} alt="" className="h-full w-full object-cover" />
+                    <div className="pointer-events-none absolute inset-0 bg-black/25" />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                   </div>
                 )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-bold text-gray-200 line-clamp-2 text-sm md:text-base min-w-0 break-words">
-                      {reg.color && <span className="inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle" style={{ backgroundColor: reg.color }} />}
-                      {reg.title}
-                    </h3>
+
+                {/* Card body */}
+                <div className="flex flex-1 flex-col p-5 pb-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-base sm:text-lg font-semibold tracking-[-0.015em] text-[var(--color-text-primary)] line-clamp-2 break-words transition-colors duration-300 group-hover:text-[var(--color-primary)]">
+                        {reg.color && (
+                          <span className="inline-block w-2.5 h-2.5 rounded-full mr-2 align-middle" style={{ backgroundColor: reg.color }} />
+                        )}
+                        {reg.title}
+                      </h3>
+                    </div>
+
+                    {/* Type + Status badge (useform FormTypeStatus pattern, NEXUS colors, clickable) */}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (openStatusId === reg.id) { setOpenStatusId(null); return; }
                         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                        setStatusPos({ x: Math.min(r.left, window.innerWidth - 170), y: r.bottom + 6 });
+                        setStatusPos({ x: Math.max(12, Math.min(r.right - 150, window.innerWidth - 170)), y: r.bottom + 6 });
                         setOpenStatusId(reg.id);
                       }}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-full nx-press flex-shrink-0"
-                      style={{ background: `${status.color}26`, color: status.color, border: `1px solid ${status.color}55`, minHeight: 28 }}
-                      title="Сменить статус"
+                      className="flex flex-col items-end gap-1 shrink-0 rounded-lg px-1.5 py-1 -mr-1 -mt-1 transition-colors hover:bg-[color-mix(in_srgb,var(--color-text-primary)_6%,transparent)]"
+                      title="Нажмите, чтобы сменить статус"
                       aria-label="Сменить статус"
                     >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: status.color }} />
-                      <span className="font-mono text-[9px] whitespace-nowrap">{status.label}</span>
+                      <span
+                        className="text-[11px] font-semibold uppercase leading-none tracking-[0.14em]"
+                        style={{ color: regAccent }}
+                      >
+                        Регистрация
+                      </span>
+                      <span
+                        className="text-[11px] font-semibold uppercase leading-none tracking-[0.14em]"
+                        style={{ color: status.color }}
+                      >
+                        {status.label}
+                      </span>
                     </button>
                   </div>
-                  <div className="flex items-center gap-2 md:gap-3 text-[10px] font-mono text-gray-500 flex-wrap mt-1.5">
-                    {reg.eventDate && <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{reg.eventDate}</span>}
-                    {reg.location && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{reg.location}</span>}
-                    <span className="flex items-center gap-1"><Users className="w-3 h-3" />{reg.confirmedCount || 0}{reg.maxParticipants > 0 ? `/${reg.maxParticipants}` : ''}</span>
-                    {(reg.waitlistCount || 0) > 0 && <span className="flex items-center gap-1" style={{ color: '#eab308' }}><Clock className="w-3 h-3" />{reg.waitlistCount}</span>}
+
+                  {plainDesc && (
+                    <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[var(--reg-text-muted)] line-clamp-2 break-words">
+                      {plainDesc}
+                    </p>
+                  )}
+                </div>
+
+                {/* Footer: meta left + always-visible action buttons right (useform FormCard pattern) */}
+                <div className="px-5 pb-4 pt-2 border-t border-[var(--reg-hairline)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--reg-text-muted)]">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--color-text-primary)]">
+                      <Users className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                      {reg.confirmedCount || 0}{reg.maxParticipants > 0 ? `/${reg.maxParticipants}` : ''}
+                    </span>
+                    {reg.eventDate && (
+                      <>
+                        <span className="opacity-35">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {reg.eventDate}
+                        </span>
+                      </>
+                    )}
+                    {reg.location && (
+                      <>
+                        <span className="opacity-35">·</span>
+                        <span className="inline-flex items-center gap-1 max-w-[150px] truncate">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{reg.location}</span>
+                        </span>
+                      </>
+                    )}
+                    {(reg.waitlistCount || 0) > 0 && (
+                      <>
+                        <span className="opacity-35">·</span>
+                        <span className="inline-flex items-center gap-1 font-mono" style={{ color: 'var(--color-warning)' }}>
+                          <Clock className="w-3 h-3" />
+                          {reg.waitlistCount}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Action buttons on the плашка — always visible, including Code2 for iframe embed! */}
+                  <div className="flex items-center gap-0.5 flex-wrap -mr-1">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openEdit(reg); }}
+                      title="Редактировать"
+                      aria-label="Редактировать"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
+                      title="Заявки"
+                      aria-label="Заявки"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openSubmissions(reg); }}
+                      title="Статистика"
+                      aria-label="Статистика"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                    </button>
+                    <a
+                      href={`/registrations/${reg.id}/participants`}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Участники"
+                      aria-label="Участники"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); copyLinkForReg(reg); }}
+                      title="Скопировать публичную ссылку"
+                      aria-label="Скопировать публичную ссылку"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]"
+                      style={{ color: isCopied ? 'var(--color-primary)' : 'var(--reg-text-muted)' }}
+                    >
+                      {isCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openEmbedFor(reg); }}
+                      title="Код iframe для вставки на другой сайт"
+                      aria-label="Код iframe для вставки на другой сайт"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--color-primary)_14%,transparent)]"
+                      style={{ color: 'var(--color-primary)' }}
+                    >
+                      <Code2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openQrFor(reg); }}
+                      title="QR-код"
+                      aria-label="QR-код"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                    </button>
+                    {reg.publicSlug && (
+                      <a
+                        href={`/reg/${reg.publicSlug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Открыть публичную страницу"
+                        aria-label="Открыть публичную страницу"
+                        className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleDuplicate(reg.id); }}
+                      title="Дублировать"
+                      aria-label="Дублировать"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-[var(--reg-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] transition-colors"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleDelete(reg); }}
+                      title="Удалить"
+                      aria-label="Удалить"
+                      className="flex items-center justify-center h-9 w-9 rounded-lg text-red-400 hover:bg-red-500/15 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
-              </div>
-              <div className="nx-divider mt-2" />
-              <div className="flex flex-wrap gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity pt-1">
-                <button onClick={e => { e.stopPropagation(); openEdit(reg); }} title="Редактировать" aria-label="Редактировать" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={e => { e.stopPropagation(); openSubmissions(reg); }} title="Заявки" aria-label="Заявки" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Eye className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={e => { e.stopPropagation(); openSubmissions(reg); }} title="Статистика" aria-label="Статистика"
-                  className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0">
-                  <BarChart3 className="w-3.5 h-3.5 text-gray-400" />
-                </button>
-                <a href={`/registrations/${reg.id}/participants`} onClick={e => e.stopPropagation()} title="Участники" aria-label="Участники" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0"><Users className="w-3.5 h-3.5 text-gray-400" /></a>
-                {reg.publicSlug && (
-                  <a href={`/reg/${reg.publicSlug}`} target="_blank" rel="noopener"
-                    onClick={e => e.stopPropagation()}
-                    className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0" title="Предпросмотр" aria-label="Предпросмотр">
-                    <ExternalLink className="w-3.5 h-3.5 text-gray-400" />
-                  </a>
-                )}
-                <button onClick={e => { e.stopPropagation(); handleDuplicate(reg.id); }} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-white/10 nx-press flex-shrink-0" title="Копировать" aria-label="Копировать"><Copy className="w-3.5 h-3.5 text-gray-400" /></button>
-                <button onClick={e => { e.stopPropagation(); handleDelete(reg); }} title="Удалить" aria-label="Удалить" className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg hover:bg-red-500/20 nx-press flex-shrink-0"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
               </div>
             </motion.div>
           );
@@ -1654,6 +2028,73 @@ export default function Registrations() {
                     )}
                   </div>
                 </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      <RegistrationEmbedModal
+        open={Boolean(embedTarget)}
+        onClose={() => setEmbedTarget(null)}
+        registration={embedTarget}
+        onSlugResolved={handleSlugResolved}
+      />
+
+      {/* QR Modal from card плашка */}
+      <AnimatePresence>
+        {qrTarget && qrTarget.publicSlug && (() => {
+          const qrUrl = `${window.location.origin}/reg/${qrTarget.publicSlug}`;
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[220] flex items-center justify-center p-4"
+              style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)' }}
+              onClick={() => setQrTarget(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.94, y: 10 }}
+                className="reg-shell reg-scope w-full max-w-sm"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="reg-core p-6 text-center">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="reg-caption">QR-код</span>
+                    <button
+                      type="button"
+                      onClick={() => setQrTarget(null)}
+                      aria-label="Закрыть"
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--reg-text-muted)] hover:bg-white/10"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-sm font-semibold mb-4" style={{ color: 'var(--color-primary)' }}>{qrTarget.title}</p>
+                  <div className="inline-block p-4 bg-white rounded-2xl shadow-lg">
+                    <QRCodeSVG value={qrUrl} size={190} />
+                  </div>
+                  <p className="font-mono text-xs text-[var(--reg-text-muted)] mt-4 break-all">{qrUrl}</p>
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyTextToClipboard(qrUrl, 'Ссылка скопирована')}
+                      className="reg-btn-outline min-h-[38px] px-3.5 text-xs"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Копировать
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQrTarget(null)}
+                      className="reg-btn-primary min-h-[38px] px-4 text-xs"
+                    >
+                      Готово
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             </motion.div>

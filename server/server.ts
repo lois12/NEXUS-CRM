@@ -78,9 +78,19 @@ const isPublicGameAsset = (p: string): boolean =>
   p === '/ny2027-pages.json' ||
   p.startsWith('/api/ny2027/');
 
+const isPublicRegApi = (p: string): boolean => p.startsWith('/api/reg/');
+
+const isEmbeddablePage = (p: string): boolean =>
+  p.startsWith('/reg/') || p.startsWith('/embed/reg/');
+
 app.use((req, res, next) => {
-  if (isPublicGameAsset(req.path || '')) {
+  const p = req.path || '';
+  if (isPublicGameAsset(p) || isPublicRegApi(p)) {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  if (isEmbeddablePage(p)) {
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy', 'frame-ancestors *');
   }
   next();
 });
@@ -88,7 +98,7 @@ app.use((req, res, next) => {
 app.use(cors((req, callback) => {
   const origin = req.headers.origin;
   const path = req.path || '';
-  if (isPublicGameAsset(path)) {
+  if (isPublicGameAsset(path) || isPublicRegApi(path)) {
     callback(null, {
       origin: '*',
       credentials: false,
@@ -283,6 +293,14 @@ app.get('/w/:slug', (req, res) => {
     console.error('OG handler error:', e);
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   }
+});
+
+// Embeddable public registration route (/reg/:slug, /embed/reg/:slug) — allow iframe embedding on external sites
+app.get(['/reg/:slug', '/embed/reg/:slug'], (_req, res) => {
+  res.removeHeader('X-Frame-Options');
+  res.setHeader('Content-Security-Policy', 'frame-ancestors *');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(path.join(CLIENT_DIST, 'index.html'));
 });
 
 // SPA fallback

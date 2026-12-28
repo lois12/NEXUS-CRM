@@ -33,7 +33,7 @@ export default function MaintenanceOverlay() {
 
   // only inside the app shell (not public /login, /reg, /control)
   const path = location.pathname;
-  if (path.startsWith('/login') || path.startsWith('/reg/') || path.startsWith('/control') || path.startsWith('/w/')) {
+  if (path.startsWith('/login') || path.startsWith('/reg/') || path.startsWith('/embed/reg/') || path.startsWith('/control') || path.startsWith('/w/')) {
     return null;
   }
 

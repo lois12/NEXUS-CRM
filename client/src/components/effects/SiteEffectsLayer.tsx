@@ -163,7 +163,13 @@ export default function SiteEffectsLayer() {
     };
   }, []);
 
-  const hiddenOnRoute = !activeConfig.showOnPublic && isPublicRoute(location.pathname);
+  const isEmbeddedReg =
+    location.pathname.startsWith('/reg/') ||
+    location.pathname.startsWith('/embed/reg/') ||
+    (typeof window !== 'undefined' && (() => {
+      try { return window.self !== window.top; } catch { return true; }
+    })());
+  const hiddenOnRoute = isEmbeddedReg || (!activeConfig.showOnPublic && isPublicRoute(location.pathname));
   const activeEffects = useMemo(
     () => (hiddenOnRoute ? [] : getActiveEffects(activeConfig)),
     [hiddenOnRoute, activeConfig]

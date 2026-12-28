@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getRegistrations, getRegistrationById, createRegistration, updateRegistration, deleteRegistration, duplicateRegistration,
+  getRegistrations, getRegistrationById, createRegistration, updateRegistration, deleteRegistration, duplicateRegistration, ensureRegistrationSlug,
   uploadImage, uploadVideo, createField, updateField, deleteField, reorderFields,
   getBySlug, submitRegistration, getSubmissions, cancelSubmission, cancelByToken, deleteSubmission, exportCSV, updateSubmissionStatus,
   getMedia, uploadMedia, deleteMedia,
@@ -51,6 +51,7 @@ authRouter.put('/:id', canWrite, updateRegistration);
 authRouter.put('/:id/notify', canWrite, updateAndNotify);
 authRouter.delete('/:id', canWrite, deleteRegistration);
 authRouter.post('/:id/duplicate', canWrite, duplicateRegistration);
+authRouter.post('/:id/ensure-slug', canWrite, ensureRegistrationSlug);
 authRouter.post('/:id/image', canWrite, upload.single('file'), uploadImage);
 authRouter.post('/:id/video', canWrite, upload.single('file'), uploadVideo);
 

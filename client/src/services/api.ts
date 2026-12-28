@@ -921,6 +921,8 @@ export const registrationsApi = {
     api.delete(`/registrations/${id}`).then((res) => res.data),
   duplicate: (id: string): Promise<ApiResponse<any>> =>
     api.post(`/registrations/${id}/duplicate`).then((res) => res.data),
+  ensureSlug: (id: string): Promise<ApiResponse<{ publicSlug: string }>> =>
+    api.post(`/registrations/${id}/ensure-slug`).then((res) => res.data),
   uploadImage: (id: string, file: File): Promise<ApiResponse<any>> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -982,20 +984,26 @@ export const controlApi = {
     api.put('/registrations/control-password', { password }).then((res) => res.data),
 };
 
+// ── Public registration client — no auth token, no 401 redirect to /login ──
+const publicRegClient: AxiosInstance = axios.create({
+  baseURL: API_BASE_URL,
+  headers: { 'Content-Type': 'application/json' },
+});
+
 // Public Registration API (no auth)
 export const publicRegApi = {
   getBySlug: (slug: string): Promise<ApiResponse<any>> =>
-    api.get(`/reg/${slug}`).then((res) => res.data),
+    publicRegClient.get(`/reg/${slug}`).then((res) => res.data),
   submit: (slug: string, data: any): Promise<ApiResponse<any>> =>
-    api.post(`/reg/${slug}`, data).then((res) => res.data),
+    publicRegClient.post(`/reg/${slug}`, data).then((res) => res.data),
   cancelByToken: (token: string): Promise<ApiResponse<void>> =>
-    api.delete(`/reg/cancel/${token}`).then((res) => res.data),
+    publicRegClient.delete(`/reg/cancel/${token}`).then((res) => res.data),
   checkinGet: (token: string): Promise<ApiResponse<any>> =>
-    api.get(`/reg/checkin/${token}`).then((res) => res.data),
+    publicRegClient.get(`/reg/checkin/${token}`).then((res) => res.data),
   checkinPost: (token: string): Promise<ApiResponse<any>> =>
-    api.post(`/reg/checkin/${token}`).then((res) => res.data),
+    publicRegClient.post(`/reg/checkin/${token}`).then((res) => res.data),
   checkinByCode: (registrationId: string, code: string): Promise<ApiResponse<any>> =>
-    api.get(`/reg/checkin-code/${registrationId}/${code}`).then((res) => res.data),
+    publicRegClient.get(`/reg/checkin-code/${registrationId}/${code}`).then((res) => res.data),
   getQRUrl: (slug: string): string => `/api/reg/${slug}/qr`,
 };
 

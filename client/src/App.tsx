@@ -166,6 +166,7 @@ function AppRoutes() {
       <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <PageWrapper><Login /></PageWrapper>} />
       <Route path="/qr-confirm" element={<PageWrapper><QRConfirm /></PageWrapper>} />
       <Route path="/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
+      <Route path="/embed/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
       <Route path="/reg/cancel/:token" element={<PageWrapper><CancelRegistration /></PageWrapper>} />
       <Route path="/reg/checkin/:token" element={<PageWrapper><CheckinPage /></PageWrapper>} />
       <Route path="/control" element={<PageWrapper><NexusControl /></PageWrapper>} />
@@ -268,7 +269,7 @@ function ChatWidgetWrapper() {
   const { isAuthenticated } = useAuth();
   const { pathname } = useLocation();
   if (!isAuthenticated) return null;
-  if (pathname.startsWith('/reg/') || pathname.startsWith('/control') || pathname.startsWith('/w/')) return null;
+  if (pathname.startsWith('/reg/') || pathname.startsWith('/embed/reg/') || pathname.startsWith('/control') || pathname.startsWith('/w/')) return null;
   // в опросах / регистрации / квизах на мобиле виджет перекрывает контент — прячем
   const hideOnMobile =
     pathname.startsWith('/surveys') ||
@@ -290,6 +291,7 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/login') ||
     pathname.startsWith('/reg/') ||
     pathname.startsWith('/reg') ||
+    pathname.startsWith('/embed/reg/') ||
     pathname.startsWith('/control') ||
     pathname.startsWith('/w/') ||
     pathname.startsWith('/opros/') ||

@@ -558,6 +558,14 @@ export interface RegistrationField {
   createdAt: string;
 }
 
+export interface RegistrationMediaItem {
+  id?: string;
+  type: 'image' | 'video' | string;
+  url: string;
+  filename?: string;
+  position?: number;
+}
+
 export interface Registration {
   id: string;
   title: string;
@@ -565,6 +573,7 @@ export interface Registration {
   eventDate: string;
   eventTime: string;
   location: string;
+  organizer?: string;
   imageUrl: string;
   videoUrl: string;
   maxParticipants: number;
@@ -577,9 +586,17 @@ export interface Registration {
   registrationStart: string;
   registrationEnd: string;
   closedMessage: string;
+  mapCoords?: string;
+  showLimit?: number;
+  showTimer?: number;
+  waitlistEnabled?: number;
+  maxWaitlist?: number;
+  checkinEnabled?: number;
+  showMap?: number;
   color?: string;
   theme?: string;
   fields?: RegistrationField[];
+  media?: RegistrationMediaItem[];
   createdAt: string;
   updatedAt: string;
 }
