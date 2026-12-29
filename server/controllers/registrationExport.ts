@@ -59,7 +59,8 @@ export const checkinGet = (req: AuthRequest, res: Response) => {
     `, [token]);
     if (!sub) return res.status(404).json({ success: false, error: 'QR-код не найден' });
 
-    res.json({ success: true, data: sub });
+    const { cancelToken: _ct, ...safeSub } = sub;
+    res.json({ success: true, data: safeSub });
   } catch (error) {
     console.error('CheckinGet error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -75,11 +76,17 @@ export const checkinPost = (req: AuthRequest, res: Response) => {
     if (!sub) return res.status(404).json({ success: false, error: 'QR-код не найден' });
     if (sub.status === 'cancelled') return res.status(400).json({ success: false, error: 'Заявка отменена' });
     if (sub.status === 'waitlist') return res.status(400).json({ success: false, error: 'Участник в листе ожидания' });
-    if (sub.status === 'confirmed') return res.json({ success: true, data: { status: 'confirmed', alreadyCheckedIn: true } });
+    if (sub.status === 'confirmed' && sub.attended) {
+      return res.json({ success: true, data: { status: 'confirmed', attended: 1, attendedAt: sub.attendedAt, alreadyCheckedIn: true } });
+    }
 
-    run("UPDATE registration_submissions SET status = 'confirmed', updatedAt = datetime('now') WHERE id = ?", [sub.id]);
+    run(
+      "UPDATE registration_submissions SET status = 'confirmed', attended = 1, attendedAt = COALESCE(attendedAt, datetime('now')), updatedAt = datetime('now') WHERE id = ?",
+      [sub.id]
+    );
     const updated = get('SELECT * FROM registration_submissions WHERE id = ?', [sub.id]);
-    res.json({ success: true, data: { ...updated, alreadyCheckedIn: false } });
+    const { cancelToken: _ct, ...safeUpdated } = updated;
+    res.json({ success: true, data: { ...safeUpdated, alreadyCheckedIn: false } });
   } catch (error) {
     console.error('CheckinPost error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -98,7 +105,8 @@ export const checkinByCode = (req: AuthRequest, res: Response) => {
       WHERE rs.registrationId = ? AND rs.confirmCode = ?
     `, [registrationId, code]);
     if (!sub) return res.status(404).json({ success: false, error: 'Код не найден' });
-    res.json({ success: true, data: sub });
+    const { cancelToken: _ct, ...safeSub } = sub;
+    res.json({ success: true, data: safeSub });
   } catch (error) {
     console.error('CheckinByCode error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -198,19 +206,36 @@ export const getRegistrationStats = (req: AuthRequest, res: Response) => {
     // Total views (viewCount from registration if exists)
     const totalSubmissions = get('SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ?', [id])?.cnt || 0;
     const confirmedCount = get("SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ? AND status IN ('registered', 'confirmed')", [id])?.cnt || 0;
+    const confirmedOnlyCount = get("SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ? AND status = 'confirmed'", [id])?.cnt || 0;
+    const registeredOnlyCount = get("SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ? AND status = 'registered'", [id])?.cnt || 0;
     const waitlistCount = get("SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ? AND status = 'waitlist'", [id])?.cnt || 0;
     const cancelledCount = get("SELECT COUNT(*) as cnt FROM registration_submissions WHERE registrationId = ? AND status = 'cancelled'", [id])?.cnt || 0;
+
+    const trendMap = new Map<string, number>();
+    for (const row of daily as Array<{ date: string; count: number }>) {
+      if (!row.date) continue;
+      trendMap.set(row.date, (trendMap.get(row.date) || 0) + Number(row.count || 0));
+    }
+    const dailyTrend = Array.from(trendMap.entries())
+      .map(([date, count]) => ({ date, count }))
+      .sort((a, b) => a.date.localeCompare(b.date));
 
     res.json({
       success: true,
       data: {
         daily,
+        dailyTrend,
         totals,
         totalSubmissions,
         confirmedCount,
         waitlistCount,
         cancelledCount,
         maxParticipants: reg.maxParticipants,
+        total: totalSubmissions,
+        confirmed: confirmedOnlyCount,
+        registered: registeredOnlyCount,
+        waitlist: waitlistCount,
+        cancelled: cancelledCount,
       }
     });
   } catch (error) {
@@ -247,15 +272,34 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
     const tableHeaders = ['№', 'ФИО', 'Email', 'Телефон', 'Статус', 'Дата регистрации', ...fields.map((f: any) => escapeHtml(f.label))];
     
     const blur = String(req.query.blur || '') === '1';
+    const reportTz = process.env.REPORT_TZ || 'Asia/Krasnoyarsk';
+    const fmtReportDate = (raw?: string | null) => {
+      if (!raw) return '—';
+      const s = String(raw).trim();
+      if (!s) return '—';
+      const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+      const iso = hasTz ? s : (s.includes('T') ? s : `${s.replace(' ', 'T')}Z`);
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return s;
+      return d.toLocaleString('ru-RU', { timeZone: reportTz });
+    };
+    const maskInitial = (v?: string | null): string => {
+      const s = String(v || '').trim();
+      return s ? `${s[0]}.` : '';
+    };
     const tableRows = submissions.map((sub: any, i: number) => {
       const answers = JSON.parse(sub.answers || '{}');
       const fullName = [sub.contactLastName, sub.contactFirstName, sub.contactPatronymic].filter(Boolean).join(' ') || sub.contactName || '—';
       const safeName = blur
-        ? (sub.contactLastName
-            ? [maskSurname(sub.contactLastName), sub.contactFirstName, sub.contactPatronymic].filter(Boolean).join(' ')
-            : maskFullName(fullName))
+        ? (sub.contactLastName || sub.contactFirstName || sub.contactPatronymic
+            ? [maskSurname(sub.contactLastName), maskInitial(sub.contactFirstName), maskInitial(sub.contactPatronymic)].filter(Boolean).join(' ')
+            : (() => {
+                const parts = fullName.split(/\s+/).filter(Boolean);
+                if (!parts.length || fullName === '—') return '—';
+                return [maskSurname(parts[0]), ...parts.slice(1).map((p: string) => maskInitial(p))].filter(Boolean).join(' ');
+              })())
         : fullName;
-      const regDate = sub.createdAt ? new Date(sub.createdAt + 'Z').toLocaleString('ru-RU') : '—';
+      const regDate = fmtReportDate(sub.createdAt);
       return [
         i + 1,
         escapeHtml(safeName),
@@ -297,7 +341,7 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
 </head>
 <body>
   <h1>${escapeHtml(reg.title)}</h1>
-  <div class="meta">NEXUS CRM • Список участников • ${new Date().toLocaleString('ru-RU')}${blur ? ' • ДАННЫЕ ОБЕЗЛИЧЕНЫ (PDF с блюром)' : ''}</div>
+  <div class="meta">NEXUS CRM • Список участников • ${new Date().toLocaleString('ru-RU', { timeZone: reportTz })}${blur ? ' • ДАННЫЕ ОБЕЗЛИЧЕНЫ (PDF с блюром)' : ''}</div>
   <div class="stats">
     <span>Всего: <b>${submissions.length}</b></span>
     <span>Подтверждено: <b>${submissions.filter((s: any) => s.status === 'registered' || s.status === 'confirmed').length}</b></span>

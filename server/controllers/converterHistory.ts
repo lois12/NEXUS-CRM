@@ -17,6 +17,19 @@ function convDir(): string {
   return dir;
 }
 
+function decodeMulterFilename(raw: string): string {
+  if (!raw) return 'file';
+  try {
+    const decoded = Buffer.from(raw, 'latin1').toString('utf8');
+    if (!decoded.includes('\uFFFD') && !/[А-Яа-яЁё]/.test(raw) && /[А-Яа-яЁё]/.test(decoded)) {
+      return decoded;
+    }
+    return raw;
+  } catch {
+    return raw;
+  }
+}
+
 /** POST /api/converter/history — сохранить результат конвертации (multer уже положил файл в conv/) */
 export const uploadResult = (req: AuthRequest, res: Response) => {
   try {
@@ -28,7 +41,8 @@ export const uploadResult = (req: AuthRequest, res: Response) => {
       return res.status(400).json({ success: false, error: 'Неверный инструмент' });
     }
     const userId = req.user!.id;
-    const origName = String(req.body?.origName || file.originalname || 'file').slice(0, 200);
+    const rawOrigName = req.body?.origName ? String(req.body.origName) : decodeMulterFilename(file.originalname || 'file');
+    const origName = rawOrigName.slice(0, 200);
     const id = uuidv4();
     // multer уже сохранил файл в conv/ как <имя файла>; переименовываем в id для надёжного удаления
     const ext = path.extname(file.originalname).toLowerCase() || '.bin';

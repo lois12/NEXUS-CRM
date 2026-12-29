@@ -6,6 +6,7 @@ import { registrationsApi } from '../services/api';
 import { showToast } from '../components/ui/NexusModal';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
+  registered: { label: 'Зарегистрирован', color: '#00d4ff', icon: Clock },
   confirmed: { label: 'Подтверждено', color: '#00ff88', icon: CheckCircle },
   waitlist: { label: 'Очередь', color: '#eab308', icon: Clock },
   cancelled: { label: 'Отменено', color: '#6b7280', icon: XCircle },
@@ -161,7 +162,7 @@ export default function ParticipantsList() {
           </thead>
           <tbody>
             {filtered.map((p, i) => {
-              const statusCfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.confirmed;
+              const statusCfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.registered;
               const StatusIcon = statusCfg.icon;
               return (
                 <tr key={p.id} className="border-b border-white/5 hover:bg-white/[0.02]">

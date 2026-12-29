@@ -4,6 +4,7 @@ import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 import { motion } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, Puzzle, Copy, Globe, Lock, Upload, Code, ExternalLink, ChevronLeft, Eye, Pin, PinOff, CopyPlus, Settings, ImagePlus, X } from 'lucide-react';
 import { widgetsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
@@ -26,7 +27,8 @@ interface Widget {
   htmlCode: string;
   publicSlug: string | null;
   customSlug: string;
-  password: string;
+  password?: string;
+  hasPassword?: boolean;
   isPublic: number;
   isPinned: number;
   viewCount: number;
@@ -41,6 +43,8 @@ interface Widget {
 type SortMode = 'newest' | 'oldest' | 'name' | 'views';
 
 export default function Widgets() {
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['super_admin', 'руководитель', 'информационный']);
   const [widgets, setWidgets] = useCachedState<Widget[]>('widgets:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('widgets:list'));
   const [search, setSearch] = useState('');
@@ -59,6 +63,7 @@ export default function Widgets() {
   }, [imageFile]);
   const [uploading, setUploading] = useState(false);
   const [publishForm, setPublishForm] = useState({ customSlug: '', password: '' });
+  const [clearPassword, setClearPassword] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
@@ -187,7 +192,8 @@ export default function Widgets() {
 
   const openSettings = (w: Widget) => {
     setEditing(w);
-    setPublishForm({ customSlug: w.customSlug || '', password: w.password || '' });
+    setPublishForm({ customSlug: w.customSlug || '', password: '' });
+    setClearPassword(false);
     setView('settings');
   };
 
@@ -196,7 +202,13 @@ export default function Widgets() {
     try {
       let widgetId = editing?.id;
       if (editing) {
-        const res = await widgetsApi.update(editing.id, { title: form.title, description: form.description, category: form.category, folder: form.folder });
+        const res = await widgetsApi.update(editing.id, {
+          title: form.title,
+          description: form.description,
+          category: form.category,
+          folder: form.folder,
+          imageUrl,
+        });
         if (res.success) widgetId = editing.id;
       } else {
         const res = await widgetsApi.create({ title: form.title, description: form.description, category: form.category, folder: form.folder });
@@ -218,8 +230,8 @@ export default function Widgets() {
 
   const handleSaveCode = async () => {
     if (!editing) return;
-    // Read current code from editor (always up-to-date)
-    const currentCode = editorViewRef.current?.state.doc.toString() || htmlCode;
+    // Read current code from editor (always up-to-date, supports clearing to empty string)
+    const currentCode = editorViewRef.current ? editorViewRef.current.state.doc.toString() : htmlCode;
     try {
       const res = await widgetsApi.update(editing.id, { htmlCode: currentCode });
       if (res.success) { showToast('Код сохранён'); await fetchWidgets(); setView('list'); }
@@ -229,7 +241,17 @@ export default function Widgets() {
   const handleSavePublishSettings = async () => {
     if (!editing) return;
     try {
-      const res = await widgetsApi.updatePublishSettings(editing.id, publishForm);
+      const payload: { customSlug: string; password?: string; clearPassword?: boolean } = {
+        customSlug: publishForm.customSlug,
+      };
+      if (clearPassword) {
+        payload.clearPassword = true;
+      } else if (publishForm.password.trim()) {
+        payload.password = publishForm.password;
+      } else if (!editing.hasPassword) {
+        payload.password = '';
+      }
+      const res = await widgetsApi.updatePublishSettings(editing.id, payload);
       if (res.success) { showToast('Настройки сохранены'); await fetchWidgets(); setView('list'); }
     } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
   };
@@ -308,7 +330,7 @@ export default function Widgets() {
   );
 
   // ── Publish Settings View ──
-  if (view === 'settings' && editing) {
+  if (view === 'settings' && editing && canWrite) {
     return (
       <div className="p-4 md:p-6 max-w-lg mx-auto">
         <div className="flex items-center gap-3 mb-6">
@@ -325,28 +347,62 @@ export default function Widgets() {
           <div>
             <label className="text-xs font-mono text-gray-500 mb-2 block">Кастомная ссылка</label>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-mono text-gray-600 whitespace-nowrap">/w/</span>
+              <span className="text-xs font-mono whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>/w/</span>
               <input
                 value={publishForm.customSlug}
                 onChange={(e) => setPublishForm({ ...publishForm, customSlug: e.target.value.replace(/[^a-zA-Z0-9-_]/g, '') })}
-                className="flex-1 rounded-xl px-4 py-3 font-mono text-sm focus:outline-none"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,255,136,0.1)', color: '#e8e8ec' }}
+                className="flex-1 rounded-xl px-4 py-3 font-mono text-sm cyber-input"
                 placeholder="my-widget"
               />
             </div>
-            <p className="text-[10px] text-gray-600 mt-1 font-mono">Латиница, цифры, тире. Если пусто — генерируется автоматически.</p>
+            <p className="text-[10px] mt-1 font-mono" style={{ color: 'var(--color-text-secondary)' }}>Латиница, цифры, тире. Если пусто — генерируется автоматически.</p>
           </div>
 
           <div>
-            <label className="text-xs font-mono text-gray-500 mb-2 block">Пароль доступа</label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-mono text-gray-500">Пароль доступа</label>
+              {editing.hasPassword && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClearPassword((prev) => !prev);
+                    setPublishForm((prev) => ({ ...prev, password: '' }));
+                  }}
+                  className="text-[11px] font-mono px-2.5 py-1 rounded-lg transition-all"
+                  style={clearPassword ? {
+                    background: 'rgba(239,68,68,0.15)',
+                    color: 'var(--color-danger, #ef4444)',
+                    border: '1px solid rgba(239,68,68,0.3)',
+                  } : {
+                    color: 'var(--color-text-secondary)',
+                    border: '1px solid var(--color-border)',
+                  }}
+                >
+                  {clearPassword ? 'Отменить сброс пароля' : 'Сбросить пароль'}
+                </button>
+              )}
+            </div>
             <input
+              type="password"
               value={publishForm.password}
+              disabled={clearPassword}
               onChange={(e) => setPublishForm({ ...publishForm, password: e.target.value })}
-              className="w-full rounded-xl px-4 py-3 font-mono text-sm focus:outline-none"
-              style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,255,136,0.1)', color: '#e8e8ec' }}
-              placeholder="Оставьте пустым для свободного доступа"
+              className="w-full rounded-xl px-4 py-3 font-mono text-sm cyber-input disabled:opacity-50"
+              placeholder={
+                clearPassword
+                  ? 'Пароль будет сброшен при сохранении'
+                  : editing.hasPassword
+                    ? 'Оставьте пустым, чтобы сохранить текущий пароль'
+                    : 'Оставьте пустым для свободного доступа'
+              }
             />
-            <p className="text-[10px] text-gray-600 mt-1 font-mono">Если пусто — виджет доступен всем. Если заполнено — нужен пароль для просмотра.</p>
+            <p className="text-[10px] mt-1 font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+              {clearPassword
+                ? 'После сохранения виджет будет доступен без пароля.'
+                : editing.hasPassword
+                  ? 'Пароль уже установлен. Введите новый, чтобы заменить, или оставьте пустым, чтобы сохранить текущий.'
+                  : 'Если пусто — виджет доступен всем. Если заполнено — нужен пароль для просмотра.'}
+            </p>
           </div>
 
           <div className="flex gap-3 pt-2">
@@ -357,7 +413,7 @@ export default function Widgets() {
             </button>
             <button onClick={() => setView('list')}
               className="px-6 py-2.5 rounded-xl font-mono text-sm text-gray-400 hover:text-gray-200 transition-all"
-              style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
+              style={{ border: '1px solid var(--color-border)' }}>
               ОТМЕНА
             </button>
           </div>
@@ -367,7 +423,7 @@ export default function Widgets() {
   }
 
   // ── Code Editor View ──
-  if (view === 'code' && editing) {
+  if (view === 'code' && editing && canWrite) {
     return (
       <div className="p-4 md:p-6 h-full flex flex-col">
         <div className="flex items-center gap-3 mb-4">
@@ -399,7 +455,7 @@ export default function Widgets() {
               <iframe
                 srcDoc={htmlCode}
                 className="w-full h-full border-0"
-                sandbox="allow-scripts allow-same-origin"
+                sandbox="allow-scripts allow-forms allow-popups"
                 title="Превью виджета"
               />
             </div>
@@ -410,7 +466,7 @@ export default function Widgets() {
   }
 
   // ── Edit / Create View ──
-  if (view === 'edit') {
+  if (view === 'edit' && canWrite) {
     return (
       <div className="p-4 md:p-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 mb-6">
@@ -623,11 +679,13 @@ export default function Widgets() {
           </h1>
           <p className="text-sm text-gray-500 font-mono mt-1">Создавайте и публикуйте встраиваемые HTML-блоки</p>
         </div>
-        <button onClick={openCreate}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-mono text-sm font-bold transition-all hover:scale-105 active:scale-95"
-          style={{ background: 'rgba(0,255,136,0.15)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.3)' }}>
-          <Plus className="w-4 h-4" /> СОЗДАТЬ
-        </button>
+        {canWrite && (
+          <button onClick={openCreate}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-mono text-sm font-bold transition-all hover:scale-105 active:scale-95"
+            style={{ background: 'rgba(0,255,136,0.15)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.3)' }}>
+            <Plus className="w-4 h-4" /> СОЗДАТЬ
+          </button>
+        )}
       </div>
 
       {/* Filters */}
@@ -698,11 +756,11 @@ export default function Widgets() {
           <Puzzle className="w-16 h-16 mx-auto mb-4 text-gray-600" />
           <EmptyState
             title={search || categoryFilter || folderFilter ? 'Ничего не найдено' : 'Виджетов пока нет'}
-            description={search || categoryFilter || folderFilter ? 'Попробуйте изменить фильтры или поиск.' : 'Создайте первый виджет — HTML-карточку для публикации.'}
-            actionLabel={!search && !categoryFilter && !folderFilter ? 'СОЗДАТЬ ВИДЖЕТ' : undefined}
-            onAction={!search && !categoryFilter && !folderFilter ? () => openCreate() : undefined}
+            description={search || categoryFilter || folderFilter ? 'Попробуйте изменить фильтры или поиск.' : canWrite ? 'Создайте первый виджет — HTML-карточку для публикации.' : 'Опубликованные виджеты появятся здесь.'}
+            actionLabel={canWrite && !search && !categoryFilter && !folderFilter ? 'СОЗДАТЬ ВИДЖЕТ' : undefined}
+            onAction={canWrite && !search && !categoryFilter && !folderFilter ? () => openCreate() : undefined}
           />
-          {!search && !categoryFilter && !folderFilter && (
+          {canWrite && !search && !categoryFilter && !folderFilter && (
             <button onClick={openCreate} className="mt-4 px-5 py-2 rounded-xl font-mono text-sm"
               style={{ background: 'rgba(0,255,136,0.1)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.2)' }}>
               Создать первый
@@ -764,7 +822,7 @@ export default function Widgets() {
                       <Lock className="w-3 h-3" /> Черновик
                     </span>
                   )}
-                  {w.password && (
+                  {(w.hasPassword || w.password) && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-yellow-500"
                       style={{ background: 'rgba(234,179,8,0.1)' }}>
                       🔒
@@ -790,24 +848,28 @@ export default function Widgets() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1 flex-wrap">
-                  <button onClick={() => openEdit(w)} title="Редактировать" aria-label="Редактировать"
-                    className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => openCodeEditor(w)} title="Код" aria-label="Код"
-                    className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
-                    <Code className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => handleTogglePublish(w)} title={w.isPublic ? 'Снять с публикации' : 'Опубликовать'} aria-label={w.isPublic ? 'Снять с публикации' : 'Опубликовать'}
-                    className="p-2 rounded-lg hover:bg-white/5 transition-colors"
-                    style={{ color: w.isPublic ? 'var(--color-primary)' : undefined }}>
-                    {w.isPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                  </button>
-                  {w.isPublic && (
-                    <button onClick={() => openSettings(w)} title="Настройки публикации" aria-label="Настройки публикации"
-                      className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
-                      <Settings className="w-4 h-4" />
-                    </button>
+                  {canWrite && (
+                    <>
+                      <button onClick={() => openEdit(w)} title="Редактировать" aria-label="Редактировать"
+                        className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => openCodeEditor(w)} title="Код" aria-label="Код"
+                        className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
+                        <Code className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => handleTogglePublish(w)} title={w.isPublic ? 'Снять с публикации' : 'Опубликовать'} aria-label={w.isPublic ? 'Снять с публикации' : 'Опубликовать'}
+                        className="p-2 rounded-lg hover:bg-white/5 transition-colors"
+                        style={{ color: w.isPublic ? 'var(--color-primary)' : undefined }}>
+                        {w.isPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                      </button>
+                      {w.isPublic && (
+                        <button onClick={() => openSettings(w)} title="Настройки публикации" aria-label="Настройки публикации"
+                          className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
+                          <Settings className="w-4 h-4" />
+                        </button>
+                      )}
+                    </>
                   )}
                   {w.isPublic && w.publicSlug && (
                     <>
@@ -815,29 +877,35 @@ export default function Widgets() {
                         className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
                         <Copy className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleCopyEmbed(w.publicSlug!)} title="Embed-код" aria-label="Embed-код"
-                        className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
-                        <Code className="w-3.5 h-3.5" />
-                      </button>
+                      {canWrite && (
+                        <button onClick={() => handleCopyEmbed(w.publicSlug!)} title="Embed-код" aria-label="Embed-код"
+                          className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
+                          <Code className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <a href={`/w/${w.publicSlug}`} target="_blank" rel="noopener noreferrer" title="Открыть" aria-label="Открыть"
                         className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
                         <ExternalLink className="w-4 h-4" />
                       </a>
                     </>
                   )}
-                  <button onClick={() => handleTogglePin(w)} title={w.isPinned ? 'Открепить' : 'Закрепить'} aria-label={w.isPinned ? 'Открепить' : 'Закрепить'}
-                    className="p-2 rounded-lg hover:bg-white/5 transition-colors"
-                    style={{ color: w.isPinned ? 'var(--color-primary)' : undefined }}>
-                    {w.isPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
-                  </button>
-                  <button onClick={() => handleDuplicate(w)} title="Дублировать" aria-label="Дублировать"
-                    className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
-                    <CopyPlus className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => handleDelete(w)} title="Удалить" aria-label="Удалить"
-                    className="p-2 rounded-lg hover:bg-red-500/10 transition-colors text-gray-400 hover:text-red-400 ml-auto">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {canWrite && (
+                    <>
+                      <button onClick={() => handleTogglePin(w)} title={w.isPinned ? 'Открепить' : 'Закрепить'} aria-label={w.isPinned ? 'Открепить' : 'Закрепить'}
+                        className="p-2 rounded-lg hover:bg-white/5 transition-colors"
+                        style={{ color: w.isPinned ? 'var(--color-primary)' : undefined }}>
+                        {w.isPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+                      </button>
+                      <button onClick={() => handleDuplicate(w)} title="Дублировать" aria-label="Дублировать"
+                        className="p-2 rounded-lg hover:bg-white/5 transition-colors text-gray-400 hover:text-gray-200">
+                        <CopyPlus className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => handleDelete(w)} title="Удалить" aria-label="Удалить"
+                        className="p-2 rounded-lg hover:bg-red-500/10 transition-colors text-gray-400 hover:text-red-400 ml-auto">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </motion.div>

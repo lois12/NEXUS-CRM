@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import SmartImage from '../components/ui/SmartImage';
 import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 import { createPortal } from 'react-dom';
@@ -7,6 +7,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, BookOpen, Clock, Eye, Upload, Download, X, Image as ImageIcon, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { knowledgeApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isAdmin, isManager } from '../utils/permissions';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/NexusInput';
 import NexusFormModal from '../components/common/NexusFormModal';
@@ -47,6 +49,8 @@ function getFileExt(name: string): string {
 
 export default function Knowledge() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
   const [articles, setArticles] = useCachedState<Article[]>('knowledge:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('knowledge:list'));
   const [showModal, setShowModal] = useState(false);
@@ -64,7 +68,7 @@ export default function Knowledge() {
   const [uploading, setUploading] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [contentZoom, setContentZoom] = useState<string | null>(null);
-  const currentUserId = (() => { try { return JSON.parse(localStorage.getItem('nexus_user') || '{}').id; } catch { return ''; } })();
+  const currentUserId = user?.id || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modalFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -82,6 +86,7 @@ export default function Knowledge() {
     const onReset = () => {
       setViewing(null);
       setAttachments([]);
+      setLightboxIdx(null);
       setShowModal(false);
       if (window.location.search) navigate('/knowledge', { replace: true });
     };
@@ -96,7 +101,7 @@ export default function Knowledge() {
 
   // Deep link: /knowledge?article=<id>
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('article');
+    const id = new URLSearchParams(location.search).get('article');
     if (!id || !articles.length) return;
     const a = articles.find(x => x.id === id);
     if (a) {
@@ -104,7 +109,7 @@ export default function Knowledge() {
       fetchAttachments(a.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [articles]);
+  }, [articles, location.search]);
 
   const copyArticleLink = (a: Article) => {
     const url = `${window.location.origin}/knowledge?article=${a.id}`;
@@ -119,8 +124,8 @@ export default function Knowledge() {
 
   const filtered = articles.filter(a => {
     if (filterCategory && a.category !== filterCategory) return false;
-    if (filterTag && !a.tags.includes(filterTag)) return false;
-    if (search && !a.title.toLowerCase().includes(search.toLowerCase()) && !a.content.toLowerCase().includes(search.toLowerCase())) return false;
+    if (filterTag && !(a.tags || '').includes(filterTag)) return false;
+    if (search && !(a.title || '').toLowerCase().includes(search.toLowerCase()) && !(a.content || '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
 
@@ -166,11 +171,23 @@ export default function Knowledge() {
       if (articleId && pendingFiles.length > 0) {
         setUploading(true);
         let ok = 0;
+        let failed = 0;
+        let lastError = '';
         for (const file of pendingFiles) {
-          try { await knowledgeApi.uploadAttachment(articleId, file); ok++; } catch {}
+          try {
+            await knowledgeApi.uploadAttachment(articleId, file);
+            ok++;
+          } catch (e: any) {
+            failed++;
+            lastError = e?.response?.data?.error || 'Ошибка загрузки файла';
+          }
         }
         setUploading(false);
-        if (ok > 0) showToast(`Загружено файлов: ${ok}`, 'success');
+        if (failed > 0) {
+          showToast(ok > 0 ? `Загружено: ${ok}, ошибок: ${failed}` : (lastError || 'Ошибка загрузки файла'), ok > 0 ? 'warning' : 'error');
+        } else if (ok > 0) {
+          showToast(`Загружено файлов: ${ok}`, 'success');
+        }
       }
 
       showToast(editing ? 'Обновлено' : 'Создано', 'success');
@@ -182,8 +199,17 @@ export default function Knowledge() {
 
   const handleDelete = (a: Article) => {
     showConfirm('УДАЛИТЬ?', `"${a.title}" будет удалена.`, async () => {
-      try { await knowledgeApi.delete(a.id); showToast('Удалено', 'success'); fetchData(); }
-      catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
+      try {
+        await knowledgeApi.delete(a.id);
+        if (viewing?.id === a.id) {
+          setViewing(null);
+          setAttachments([]);
+          setLightboxIdx(null);
+          if (window.location.search) navigate('/knowledge', { replace: true });
+        }
+        showToast('Удалено', 'success');
+        fetchData();
+      } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
     }, 'danger');
   };
 
@@ -191,13 +217,23 @@ export default function Knowledge() {
     if (!viewing) return;
     setUploading(true);
     let ok = 0;
+    let failed = 0;
+    let lastError = '';
     for (const file of files) {
-      try { await knowledgeApi.uploadAttachment(viewing.id, file); ok++; } catch {}
+      try {
+        await knowledgeApi.uploadAttachment(viewing.id, file);
+        ok++;
+      } catch (e: any) {
+        failed++;
+        lastError = e?.response?.data?.error || 'Ошибка загрузки файла';
+      }
     }
     setUploading(false);
     if (ok > 0) {
-      showToast(`Загружено: ${ok}`, 'success');
+      showToast(failed > 0 ? `Загружено: ${ok}, ошибок: ${failed}` : `Загружено: ${ok}`, failed > 0 ? 'warning' : 'success');
       fetchAttachments(viewing.id);
+    } else if (failed > 0) {
+      showToast(lastError || 'Ошибка загрузки файла', 'error');
     }
   };
 
@@ -220,11 +256,20 @@ export default function Knowledge() {
     document.body.removeChild(a);
   };
 
-  const canDeleteArticle = (a: Article) => a.authorId === currentUserId;
-  const canDeleteAttachment = (att: Attachment) => att.uploadedBy === currentUserId || (viewing?.authorId === currentUserId);
+  const canDeleteArticle = (a: Article) => isAdmin(user) || isManager(user) || a.authorId === currentUserId;
+  const canDeleteAttachment = (att: Attachment) => isAdmin(user) || isManager(user) || att.uploadedBy === currentUserId || (viewing?.authorId === currentUserId);
 
   const images = attachments.filter(a => a.type === 'image');
   const documents = attachments.filter(a => a.type === 'document');
+  const currentLightboxImg = lightboxIdx !== null ? (images[lightboxIdx] || null) : null;
+
+  useEffect(() => {
+    if (lightboxIdx !== null && images.length > 0 && lightboxIdx >= images.length) {
+      setLightboxIdx(images.length - 1);
+    } else if (lightboxIdx !== null && images.length === 0) {
+      setLightboxIdx(null);
+    }
+  }, [images.length, lightboxIdx]);
 
   const addPendingFiles = (files: FileList | File[]) => {
     setPendingFiles(prev => [...prev, ...Array.from(files)]);
@@ -236,7 +281,12 @@ export default function Knowledge() {
   if (viewing) {
     return (
       <div className="max-w-4xl mx-auto space-y-4">
-        <button onClick={() => { setViewing(null); setAttachments([]); }} className="font-mono text-sm text-gray-400 hover:text-gray-200 transition-colors nx-press">
+        <button onClick={() => {
+          setViewing(null);
+          setAttachments([]);
+          setLightboxIdx(null);
+          if (window.location.search) navigate('/knowledge', { replace: true });
+        }} className="font-mono text-sm text-gray-400 hover:text-gray-200 transition-colors nx-press">
           ← НАЗАД
         </button>
 
@@ -309,7 +359,7 @@ export default function Knowledge() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {images.map((att, idx) => (
                 <div key={att.id} className="relative rounded-xl overflow-hidden group">
-                  <SmartImage src={(att as any).thumbnailUrl || att.url} alt={att.originalName} draggable="false"
+                  <SmartImage src={(att as any).thumbnailUrl || att.url} fallbackSrc={att.url} alt={att.originalName} draggable="false"
                     className="w-full h-32 object-cover select-none cursor-zoom-in hover:scale-105 transition-transform relative z-10"
                     loading="lazy" decoding="async"
                     onClick={() => setLightboxIdx(idx)} />
@@ -433,7 +483,7 @@ export default function Knowledge() {
         {/* ── Lightbox (portal — outside glass stacking context) ── */}
         {createPortal(
           <AnimatePresence>
-            {lightboxIdx !== null && images.length > 0 && (
+            {currentLightboxImg && lightboxIdx !== null && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 className="fixed inset-0 z-[300] flex items-center justify-center p-4"
                 style={{ background: 'rgba(0,0,0,0.92)', backdropFilter: 'blur(12px)' }}
@@ -442,8 +492,8 @@ export default function Knowledge() {
                   className="absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-white/20 z-10" aria-label="Предыдущее изображение">
                   <ChevronLeft className="w-6 h-6 text-white" />
                 </button>
-                <motion.img key={images[lightboxIdx]?.id}
-                  src={images[lightboxIdx]?.url} alt=""
+                <motion.img key={currentLightboxImg.id}
+                  src={currentLightboxImg.url} alt=""
                   initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
                   className="max-w-[90vw] max-h-[85vh] object-contain rounded-xl select-none cursor-zoom-out"
                   onClick={e => e.stopPropagation()} />
@@ -453,7 +503,7 @@ export default function Knowledge() {
                 </button>
                 <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4">
                   <span className="font-mono text-sm text-gray-400">{lightboxIdx + 1} / {images.length}</span>
-                  <button onClick={e => { e.stopPropagation(); handleDownload(images[lightboxIdx]); }}
+                  <button onClick={e => { e.stopPropagation(); handleDownload(currentLightboxImg); }}
                     className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-sm text-white flex items-center gap-2">
                     <Download className="w-4 h-4" /> СКАЧАТЬ
                   </button>

@@ -27,6 +27,25 @@ function normalizePublicPath(raw: unknown): string | null {
 /** SQLite datetime('now') is UTC without Z — render in Norilsk time (Krasnoyarsk) */
 const REPORT_TZ = process.env.REPORT_TZ || 'Asia/Krasnoyarsk';
 
+function isSafeRedirectUrl(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return true;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  return false;
+}
+
+function toReportDayKey(raw: string | null | undefined, tz = REPORT_TZ): string {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+  const iso = hasTz ? s : (s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  return d.toLocaleDateString('en-CA', { timeZone: tz });
+}
+
 function fmtRu(sqlite?: string | null): string {
   if (!sqlite) return '—';
   const iso = /[TzZ]/.test(String(sqlite)) ? String(sqlite) : String(sqlite).replace(' ', 'T') + 'Z';
@@ -178,6 +197,9 @@ export const createSurvey = (req: AuthRequest, res: Response) => {
       thanksRedirectUrl = DEFAULT_THANKS_URL,
     } = req.body || {};
     if (!name || !String(name).trim()) throw new HttpError(400, 'Название обязательно');
+    if (typeof thanksRedirectUrl === 'string' && thanksRedirectUrl.trim() && !isSafeRedirectUrl(thanksRedirectUrl)) {
+      throw new HttpError(400, 'Ссылка перенаправления должна начинаться с http://, https:// или /');
+    }
     const id = uuidv4();
     run(
       `INSERT INTO surveys (id, name, description, imageUrl, isAnonymous, publicSlug, isPublic, createdBy, thanksText, thanksRedirectUrl, status)
@@ -210,6 +232,9 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
       name, description, isAnonymous, imageUrl, thanksText, thanksRedirectUrl,
       publicSlug, opensAt, closesAt, status: reqStatus,
     } = req.body || {};
+    if (typeof thanksRedirectUrl === 'string' && thanksRedirectUrl.trim() && !isSafeRedirectUrl(thanksRedirectUrl)) {
+      throw new HttpError(400, 'Ссылка перенаправления должна начинаться с http://, https:// или /');
+    }
     run(
       `UPDATE surveys SET
          name = COALESCE(?, name),
@@ -252,18 +277,25 @@ export const updateSurvey = (req: AuthRequest, res: Response) => {
     // Auto-sync status with scheduled dates (opensAt / closesAt)
     const fresh = get('SELECT * FROM surveys WHERE id = ?', [id]);
     const nowMs = Date.now();
-    const nextStatus: SurveyStatus = typeof reqStatus === 'string' && STATUSES.includes(reqStatus as SurveyStatus)
+    const explicitStatus: SurveyStatus | null = typeof reqStatus === 'string' && STATUSES.includes(reqStatus as SurveyStatus)
       ? (reqStatus as SurveyStatus)
-      : normalizeStatus(fresh.status, fresh.isPublic);
-    const finalOpens = fresh.opensAt || null;
+      : null;
+    const nextStatus: SurveyStatus = explicitStatus ?? normalizeStatus(fresh.status, fresh.isPublic);
+    let finalOpens: string | null = fresh.opensAt || null;
     const finalCloses = fresh.closesAt || null;
     const opensTs = parseTimestamp(finalOpens);
     const closesTs = parseTimestamp(finalCloses);
 
     let targetStatus: SurveyStatus = nextStatus;
-    if (targetStatus !== 'completed') {
+    if (explicitStatus === 'draft') {
+      targetStatus = 'draft';
       if (opensTs !== null && nowMs < opensTs) {
-        // Future start date -> automatically scheduled (planned)
+        finalOpens = null;
+        run('UPDATE surveys SET opensAt = NULL WHERE id = ?', [id]);
+      }
+    } else if (targetStatus !== 'completed') {
+      if (opensTs !== null && nowMs < opensTs) {
+        // Future start date -> automatically scheduled (planned) when status !== 'draft'
         targetStatus = 'scheduled';
       } else if (closesTs !== null && nowMs > closesTs) {
         targetStatus = 'completed';
@@ -323,15 +355,20 @@ export const deleteSurvey = (req: AuthRequest, res: Response) => {
 };
 
 export const togglePublish = (req: AuthRequest, res: Response) => {
-  // legacy alias — treat as flip published ↔ draft
-  const cur = get('SELECT * FROM surveys WHERE id = ?', [req.params.id]);
-  if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
-  const st = normalizeStatus(cur.status, cur.isPublic);
-  req.body = { status: st === 'published' ? 'draft' : 'published' };
-  return setStatus(req, res);
+  try {
+    // legacy alias — treat as flip published ↔ draft based on effective status
+    const cur = get('SELECT * FROM surveys WHERE id = ?', [req.params.id]);
+    if (!cur) return res.status(404).json({ success: false, error: 'Опрос не найден' });
+    const st = computeEffectiveStatus(cur);
+    req.body = { status: st === 'published' ? 'draft' : 'published' };
+    return setStatus(req, res);
+  } catch (error: any) {
+    console.error('TogglePublish error:', error);
+    res.status(error instanceof HttpError ? error.status : 500).json({ success: false, error: error?.message || 'Ошибка сервера' });
+  }
 };
 
-/** POST /surveys/:id/status { status, opensAt? } */
+/** POST /surveys/:id/status { status, opensAt?, closesAt? } */
 export const setStatus = (req: AuthRequest, res: Response) => {
   try {
     const id = req.params.id;
@@ -348,9 +385,30 @@ export const setStatus = (req: AuthRequest, res: Response) => {
       if (!isNaN(d.getTime())) opensAt = d.toISOString();
     }
 
+    const closesAtRaw = (req.body || {}).closesAt;
+    let closesAt: string | null = cur.closesAt || null;
+    if (closesAtRaw === null || closesAtRaw === '') {
+      closesAt = null;
+    } else if (typeof closesAtRaw === 'string' && closesAtRaw) {
+      const d = new Date(closesAtRaw);
+      if (!isNaN(d.getTime())) closesAt = d.toISOString();
+    }
+
     let next = nextRequested;
-    const opensTs = parseTimestamp(opensAt);
+    const closesTs = parseTimestamp(closesAt);
     const nowMs = Date.now();
+
+    // Explicit draft: clear future opensAt so a draft doesn't desync as 'scheduled'
+    if (next === 'draft') {
+      opensAt = null;
+    }
+
+    // Reopening (published) when closesAt is in the past: clear closesAt so survey actually reopens
+    if (next === 'published' && closesTs !== null && nowMs > closesTs) {
+      closesAt = null;
+    }
+
+    const opensTs = parseTimestamp(opensAt);
     // If trying to publish while opensAt is in the future, keep as scheduled
     if (next === 'published' && opensTs !== null && nowMs < opensTs) {
       next = 'scheduled';
@@ -367,8 +425,8 @@ export const setStatus = (req: AuthRequest, res: Response) => {
     const isPublic = next === 'published' ? 1 : 0;
 
     run(
-      `UPDATE surveys SET status = ?, isPublic = ?, publicSlug = ?, opensAt = ?, closedAt = ?, updatedAt = datetime('now') WHERE id = ?`,
-      [next, isPublic, publicSlug, opensAt, closedAt, id],
+      `UPDATE surveys SET status = ?, isPublic = ?, publicSlug = ?, opensAt = ?, closesAt = ?, closedAt = ?, updatedAt = datetime('now') WHERE id = ?`,
+      [next, isPublic, publicSlug, opensAt, closesAt, closedAt, id],
     );
     const row = get('SELECT * FROM surveys WHERE id = ?', [id]);
     res.json({ success: true, data: publicShape(row) });
@@ -598,14 +656,15 @@ export const getSurveyStats = (req: AuthRequest, res: Response) => {
         byDay: (() => {
           const dayMap = new Map<string, number>();
           for (const r of responses) {
-            const day = String(r.createdAt || '').slice(0, 10);
+            const day = toReportDayKey(r.createdAt);
             if (!day) continue;
             dayMap.set(day, (dayMap.get(day) || 0) + 1);
           }
+          const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: REPORT_TZ });
+          const [ty, tm, td] = todayKey.split('-').map(Number);
           const arr: { date: string; count: number }[] = [];
           for (let i = 29; i >= 0; i--) {
-            const d = new Date();
-            d.setUTCDate(d.getUTCDate() - i);
+            const d = new Date(Date.UTC(ty, tm - 1, td - i));
             const key = d.toISOString().slice(0, 10);
             arr.push({ date: key, count: dayMap.get(key) || 0 });
           }
@@ -659,6 +718,7 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
     const responses = query('SELECT * FROM survey_responses WHERE surveyId = ? ORDER BY datetime(createdAt) ASC', [id]);
     const blur = String(req.query.blur || '') === '1';
 
+    const escHtml = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const rowsFor = (q: any) => {
       if (q.type === 'choice') {
         const counts: Record<string, number> = {};
@@ -673,7 +733,7 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
         return (q.options as string[]).map((o) => {
           const c = counts[o] || 0;
           const pct = total ? Math.round((c / total) * 1000) / 10 : 0;
-          return `<tr><td>${o}</td><td>${c} чел.</td><td>${pct}%</td></tr>`;
+          return `<tr><td>${escHtml(o)}</td><td>${c} чел.</td><td>${pct}%</td></tr>`;
         }).join('');
       }
       const texts: string[] = [];
@@ -683,10 +743,9 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
         const v = a[q.id];
         if (typeof v === 'string' && v.trim()) texts.push(blur ? maskTextPII(v.trim()) : v.trim());
       }
-      return texts.map((t) => `<tr><td colspan="3">${t.replace(/</g, '&lt;')}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>';
+      return texts.map((t) => `<tr><td colspan="3">${escHtml(t)}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>';
     };
 
-    const escHtml = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const maskName = (name: string) => {
       const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
       if (!parts.length) return '—';

@@ -89,6 +89,25 @@ export default function PublicSurvey() {
     return () => clearInterval(t);
   }, [survey?.mode, survey?.opensAt]);
 
+  // Auto-transition scheduled survey to live form once opensAt is reached
+  const refetchedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!slug || survey?.mode !== 'scheduled' || !survey.opensAt) return;
+    const opensMs = Date.parse(survey.opensAt);
+    if (Number.isNaN(opensMs) || nowTick < opensMs) return;
+    const guardKey = `${slug}:${survey.opensAt}`;
+    if (refetchedForRef.current === guardKey) return;
+    refetchedForRef.current = guardKey;
+    let cancelled = false;
+    publicSurveyApi.getBySlug(slug).then((res) => {
+      if (cancelled) return;
+      if (res?.success && res.data) setSurvey(res.data);
+    }).catch(() => {
+      refetchedForRef.current = null;
+    });
+    return () => { cancelled = true; };
+  }, [slug, survey?.mode, survey?.opensAt, nowTick]);
+
   const handleShare = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';
     const title = survey?.name || 'Опрос';

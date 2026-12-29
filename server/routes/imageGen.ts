@@ -21,10 +21,16 @@ function getMonthlyCount(userId: string, month: string): number {
 // POST /api/generate-image
 router.post('/generate-image', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
-    const { prompt, style, provider, width, height } = req.body;
-    if (!prompt) {
+    const { prompt, style, provider, width, height } = req.body || {};
+    if (typeof prompt !== 'string' || !prompt.trim()) {
       return res.status(400).json({ error: 'Prompt is required' });
     }
+    const cleanPrompt = prompt.trim().slice(0, 2000);
+    const clampDim = (val: unknown, fallback = 1024): number => {
+      const n = Math.round(Number(val));
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      return Math.min(2048, Math.max(64, n));
+    };
 
     const userId = req.user!.id;
     const userRoles = req.user!.roles || [req.user!.role];
@@ -68,11 +74,11 @@ router.post('/generate-image', authenticateToken, async (req: AuthRequest, res: 
     };
 
     const styleSuffix = stylePrompts[style || 'cyberpunk'] || stylePrompts.cyberpunk;
-    const fullPrompt = `${prompt}, ${styleSuffix}`;
+    const fullPrompt = `${cleanPrompt}, ${styleSuffix}`;
 
     const { buf, provider: used } = await generateImageBuffer(fullPrompt, {
-      width: Number(width) || 1024,
-      height: Number(height) || 1024,
+      width: clampDim(width, 1024),
+      height: clampDim(height, 1024),
       provider: provider === 'cloudflare' || provider === 'pollinations' ? provider : undefined,
     });
 

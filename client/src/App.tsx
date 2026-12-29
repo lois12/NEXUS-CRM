@@ -154,6 +154,11 @@ function ProtectedRoute({ children, allowedRoles }: { children: ReactNode; allow
   return <>{children}</>;
 }
 
+function getSafeReturnTo(search: string): string {
+  const raw = new URLSearchParams(search).get('returnTo');
+  return raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/';
+}
+
 function AppRoutes() {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -163,7 +168,7 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <PageWrapper><Login /></PageWrapper>} />
+      <Route path="/login" element={isAuthenticated ? <Navigate to={getSafeReturnTo(window.location.search)} replace /> : <PageWrapper><Login /></PageWrapper>} />
       <Route path="/qr-confirm" element={<PageWrapper><QRConfirm /></PageWrapper>} />
       <Route path="/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
       <Route path="/embed/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
@@ -200,7 +205,7 @@ function AppRoutes() {
         <Route path="partners" element={<PageWrapper inLayout><Partners /></PageWrapper>} />
         <Route path="vacations" element={<PageWrapper inLayout><Vacations /></PageWrapper>} />
         <Route path="inventory" element={
-          <ProtectedRoute allowedRoles={['super_admin', 'мол']}>
+          <ProtectedRoute allowedRoles={['super_admin', 'руководитель', 'туризм', 'мол']}>
             <PageWrapper inLayout><Inventory /></PageWrapper>
           </ProtectedRoute>
         } />
@@ -235,7 +240,7 @@ function AppRoutes() {
         <Route
           path="users"
           element={
-            <ProtectedRoute allowedRoles={['super_admin']}>
+            <ProtectedRoute allowedRoles={['super_admin', 'руководитель']}>
               <PageWrapper inLayout><Users /></PageWrapper>
             </ProtectedRoute>
           }
@@ -274,7 +279,7 @@ function ChatWidgetWrapper() {
   const { isAuthenticated } = useAuth();
   const { pathname } = useLocation();
   if (!isAuthenticated) return null;
-  if (pathname.startsWith('/reg/') || pathname.startsWith('/embed/') || pathname.startsWith('/control') || pathname.startsWith('/w/')) return null;
+  if (isPublicPath(pathname)) return null;
   // в опросах / регистрации / квизах на мобиле виджет перекрывает контент — прячем
   const hideOnMobile =
     pathname.startsWith('/surveys') ||
@@ -295,12 +300,15 @@ function isPublicPath(pathname: string): boolean {
   return (
     pathname.startsWith('/login') ||
     pathname.startsWith('/reg/') ||
-    pathname.startsWith('/reg') ||
+    pathname === '/reg' ||
     pathname.startsWith('/embed/') ||
     pathname.startsWith('/control') ||
     pathname.startsWith('/w/') ||
     pathname.startsWith('/opros/') ||
     pathname.startsWith('/survey/') ||
+    pathname.startsWith('/quiz/') ||
+    pathname.startsWith('/kviz/') ||
+    pathname.startsWith('/pd-request') ||
     pathname.startsWith('/lists/public/') ||
     pathname.startsWith('/qr-confirm')
   );
@@ -315,6 +323,9 @@ function OnboardingWrapper() {
 }
 
 function CommandPaletteWrapper() {
+  const { isAuthenticated } = useAuth();
+  const { pathname } = useLocation();
+  if (!isAuthenticated || isPublicPath(pathname)) return null;
   return (
     <ErrorBoundary>
       <Suspense fallback={null}>

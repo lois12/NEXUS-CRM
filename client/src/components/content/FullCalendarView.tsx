@@ -5,7 +5,7 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 import { ContentPost, SocialPlatform, ContentStatus } from '../../types';
-import { getPostPlatforms, getPrimaryPlatform, matchesPostSearch } from './contentHelpers';
+import { getPostPlatforms, getPrimaryPlatform, matchesPostSearch, parseLocalDate, hasExplicitTime } from './contentHelpers';
 
 const platformColors: Record<SocialPlatform, string> = {
   telegram: '#0088cc',
@@ -22,7 +22,7 @@ interface FullCalendarViewProps {
   canEdit?: boolean;
   onDateClick: (date: Date) => void;
   onEventClick: (post: ContentPost) => void;
-  onEventDrop: (postId: string, newDate: Date) => void;
+  onEventDrop: (postId: string, newDate: Date, isTimedDrop?: boolean) => void;
 }
 
 export default function FullCalendarView({
@@ -45,16 +45,20 @@ export default function FullCalendarView({
       })
       .map((post) => {
         const dateStr = post.scheduledDate || post.createdAt;
+        const parsedStart = dateStr ? parseLocalDate(dateStr) : undefined;
         const tags = getPostPlatforms(post);
         const primary = getPrimaryPlatform(post);
         const color = platformColors[primary] || '#6b7280';
         const platformLabel = tags.map((t) => (t === 'telegram' ? 'ТГ' : t.toUpperCase())).join('·');
+        const isScheduled = Boolean(post.scheduledDate);
+        const isTimed = Boolean(post.scheduledDate && hasExplicitTime(post.scheduledDate));
 
         return {
           id: post.id,
           title: `[${platformLabel}] ${post.title}`,
-          start: dateStr,
-          allDay: !post.scheduledDate?.includes('T'),
+          start: parsedStart,
+          allDay: isScheduled ? !isTimed : true,
+          editable: isScheduled,
           backgroundColor: `${color}25`,
           borderColor: `${color}75`,
           textColor: color,
@@ -98,7 +102,8 @@ export default function FullCalendarView({
         eventDrop={(arg: any) => {
           const postId = arg.event.id;
           const newDate = arg.event.start;
-          if (postId && newDate) onEventDrop(postId, newDate);
+          const isTimedDrop = String(arg.view?.type || '').startsWith('timeGrid');
+          if (postId && newDate) onEventDrop(postId, newDate, isTimedDrop);
           else arg.revert();
         }}
         eventDisplay="block"

@@ -3,8 +3,16 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { isAdmin } from '../middleware/permissions';
 import { logActivity } from '../utils/activityLogger';
-import { notifyUserSessionsRevoked, recordDeletedUser } from '../utils/sessionTracker';
+import { hashToken, notifyUserSessionsRevoked, recordDeletedUser } from '../utils/sessionTracker';
+
+function hasSuperAdminRole(role?: string | null, roles?: string | string[] | null): boolean {
+  if (role === 'super_admin') return true;
+  if (Array.isArray(roles)) return roles.some((r) => String(r).trim() === 'super_admin');
+  if (typeof roles === 'string' && roles) return roles.split(',').some((r) => r.trim() === 'super_admin');
+  return false;
+}
 
 export const getAllUsers = (req: AuthRequest, res: Response) => {
   try {
@@ -95,9 +103,64 @@ export const updateUser = (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const { fullName, email, role, roles, password } = req.body;
 
-    const user = get('SELECT * FROM users WHERE id = ?', [id]);
+    const user = get('SELECT * FROM users WHERE id = ?', [id]) as any;
     if (!user) {
       return res.status(404).json({ success: false, error: 'Пользователь не найден' });
+    }
+
+    const targetIsSuper = hasSuperAdminRole(user.role, user.roles);
+    const reqRolesList: string[] = roles !== undefined
+      ? (Array.isArray(roles)
+        ? roles.map((r: unknown) => String(r).trim())
+        : (typeof roles === 'string' ? roles.split(',').map((r: string) => r.trim()) : []))
+      : [];
+    const reqSetsSuper = role === 'super_admin' || reqRolesList.includes('super_admin');
+    if ((targetIsSuper || reqSetsSuper) && !isAdmin(req)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Только суперадминистратор может изменять или назначать роль super_admin',
+      });
+    }
+
+    const prevRole = String(user.role || '').trim();
+    const prevRolesArr: string[] = user.roles
+      ? String(user.roles).split(',').map((r: string) => r.trim()).filter(Boolean)
+      : (prevRole ? [prevRole] : []);
+    const prevRolesStr = prevRolesArr.join(',');
+
+    let nextRole: string | undefined;
+    let nextRolesStr: string | undefined;
+
+    if (roles !== undefined) {
+      const cleanRoles = reqRolesList.filter(Boolean);
+      if (cleanRoles.length === 0) {
+        return res.status(400).json({ success: false, error: 'Укажите хотя бы одну роль' });
+      }
+      nextRolesStr = cleanRoles.join(',');
+      if (role !== undefined && String(role).trim()) {
+        nextRole = String(role).trim();
+        if (!cleanRoles.includes(nextRole)) {
+          nextRolesStr = [nextRole, ...cleanRoles].join(',');
+        }
+      } else {
+        nextRole = cleanRoles[0];
+      }
+    } else if (role !== undefined) {
+      const trimmedRole = String(role).trim();
+      if (!trimmedRole) {
+        return res.status(400).json({ success: false, error: 'Укажите корректную роль' });
+      }
+      nextRole = trimmedRole;
+      if (trimmedRole === prevRole && prevRolesArr.length > 0) {
+        nextRolesStr = prevRolesStr;
+      } else if (prevRolesArr.includes(prevRole)) {
+        const synced = prevRolesArr.map((r) => (r === prevRole ? trimmedRole : r));
+        nextRolesStr = [...new Set(synced)].join(',');
+      } else if (prevRolesArr.includes(trimmedRole)) {
+        nextRolesStr = prevRolesStr;
+      } else {
+        nextRolesStr = trimmedRole;
+      }
     }
 
     const updates: string[] = [];
@@ -105,15 +168,8 @@ export const updateUser = (req: AuthRequest, res: Response) => {
 
     if (fullName !== undefined) { updates.push('fullName = ?'); params.push(fullName); }
     if (email !== undefined) { updates.push('email = ?'); params.push(email); }
-    if (role !== undefined) { updates.push('role = ?'); params.push(role); }
-    if (roles) {
-      const rolesStr = Array.isArray(roles) ? roles.join(',') : roles;
-      updates.push('roles = ?'); params.push(rolesStr);
-      // Also update primary role to first in list
-      if (!role && Array.isArray(roles) && roles.length > 0) {
-        updates.push('role = ?'); params.push(roles[0]);
-      }
-    }
+    if (nextRole !== undefined) { updates.push('role = ?'); params.push(nextRole); }
+    if (nextRolesStr !== undefined) { updates.push('roles = ?'); params.push(nextRolesStr); }
     if (password) { updates.push('password = ?'); params.push(bcrypt.hashSync(password, 10)); }
 
     updates.push("updatedAt = datetime('now')");
@@ -125,6 +181,16 @@ export const updateUser = (req: AuthRequest, res: Response) => {
         run("UPDATE users SET sessionsRevokedBefore = datetime('now') WHERE id = ?", [id], true);
         run("UPDATE user_sessions SET revokedAt = COALESCE(revokedAt, datetime('now')), revokedBy = ?, revokeReason = 'password_changed' WHERE userId = ? AND revokedAt IS NULL", [req.user?.id || null, id], true);
         notifyUserSessionsRevoked(id, 'Пароль аккаунта был изменён. Войдите снова.');
+      }
+      const rolesChanged = (role !== undefined || roles !== undefined) && (
+        (nextRole !== undefined && nextRole !== prevRole) ||
+        (nextRolesStr !== undefined && nextRolesStr !== prevRolesStr)
+      );
+      if (rolesChanged) {
+        try {
+          const io = req.app?.get?.('io');
+          io?.to(`user:${id}`)?.emit('user:roles-updated');
+        } catch { /* best-effort */ }
       }
       logActivity({
         req,
@@ -184,7 +250,16 @@ export const updateMyAvatar = (req: AuthRequest, res: Response) => {
 
 export const updateMyProfile = (req: AuthRequest, res: Response) => {
   try {
-    const { fullName, position, about, status, socialLinks, password } = req.body;
+    const { fullName, position, about, status, socialLinks, password, currentPassword } = req.body;
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Требуется авторизация' });
+    }
+
+    const existingUser = get('SELECT * FROM users WHERE id = ?', [userId]) as any;
+    if (!existingUser) {
+      return res.status(404).json({ success: false, error: 'Пользователь не найден' });
+    }
 
     const updates: string[] = [];
     const params: any[] = [];
@@ -194,25 +269,38 @@ export const updateMyProfile = (req: AuthRequest, res: Response) => {
     if (about !== undefined) { updates.push('about = ?'); params.push(about); }
     if (status !== undefined) { updates.push('status = ?'); params.push(status); }
     if (socialLinks !== undefined) { updates.push('socialLinks = ?'); params.push(JSON.stringify(socialLinks)); }
-    if (password) { updates.push('password = ?'); params.push(bcrypt.hashSync(password, 10)); }
+    if (password) {
+      if (typeof currentPassword !== 'string' || !currentPassword || !bcrypt.compareSync(currentPassword, existingUser.password)) {
+        return res.status(400).json({ success: false, error: 'Текущий пароль указан неверно' });
+      }
+      updates.push('password = ?');
+      params.push(bcrypt.hashSync(password, 10));
+    }
 
     updates.push("updatedAt = datetime('now')");
-    params.push(req.user?.id);
+    params.push(userId);
 
     if (updates.length > 1) {
       run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
-      if (password && req.user?.id) {
+      if (password) {
+        const authHeader = req.headers['authorization'];
+        const rawToken = authHeader && authHeader.split(' ')[1];
+        const callerTokenHash = rawToken ? hashToken(rawToken) : null;
+        const callerSessionId = req.sessionId || undefined;
         run(
-          `UPDATE user_sessions SET revokedAt = COALESCE(revokedAt, datetime('now')), revokeReason = 'password_changed'
-           WHERE userId = ? AND revokedAt IS NULL AND (? IS NULL OR id != ?)`,
-          [req.user.id, req.sessionId || null, req.sessionId || ''],
+          `UPDATE user_sessions
+           SET revokedAt = COALESCE(revokedAt, datetime('now')), revokeReason = 'password_changed'
+           WHERE userId = ? AND revokedAt IS NULL
+             AND (? IS NULL OR id != ?)
+             AND (? IS NULL OR tokenHash IS NULL OR tokenHash != ?)`,
+          [userId, callerSessionId || null, callerSessionId || '', callerTokenHash, callerTokenHash || ''],
           true,
         );
-        notifyUserSessionsRevoked(req.user.id, 'Пароль был изменён. Другие сессии завершены.', req.sessionId);
+        notifyUserSessionsRevoked(userId, 'Пароль был изменён. Другие сессии завершены.', callerSessionId, callerTokenHash);
       }
     }
 
-    const user = get('SELECT * FROM users WHERE id = ?', [req.user?.id]);
+    const user = get('SELECT * FROM users WHERE id = ?', [userId]) as any;
     res.json({ success: true, data: {
       id: user.id, username: user.username, email: user.email, fullName: user.fullName,
       role: user.role, roles: user.roles ? user.roles.split(',') : [user.role],
@@ -237,6 +325,10 @@ export const deleteUser = (req: AuthRequest, res: Response) => {
     const user = get('SELECT * FROM users WHERE id = ?', [id]);
     if (!user) {
       return res.status(404).json({ success: false, error: 'Пользователь не найден' });
+    }
+
+    if (hasSuperAdminRole((user as any).role, (user as any).roles) && !isAdmin(req)) {
+      return res.status(403).json({ success: false, error: 'Только суперадминистратор может удалять super_admin' });
     }
 
     // Cascade: clean up / reassign related records before deleting user.

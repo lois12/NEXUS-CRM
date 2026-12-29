@@ -7,6 +7,14 @@ import { CyberBackground } from '../components/ui/CyberBackground';
 type Tab = 'scan' | 'list';
 type ScanResult = { type: 'confirmed' | 'already' | 'error'; data?: any; message: string } | null;
 
+function parseSqliteUtc(raw?: string | null): Date | null {
+  if (!raw) return null;
+  const str = String(raw);
+  const iso = /[TzZ]/.test(str) ? str : `${str.replace(' ', 'T')}Z`;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export default function NexusControl() {
   const [registrations, setRegistrations] = useState<any[]>([]);
   const [selectedReg, setSelectedReg] = useState<any | null>(null);
@@ -68,9 +76,19 @@ export default function NexusControl() {
     if (unlocked && authChecked) {
       controlApi.getRegistrations().then(res => {
         if (res.success && res.data) setRegistrations(res.data);
-      }).catch(() => {});
+      }).catch((err: any) => {
+        if (err?.response?.status === 401 && err?.response?.data?.passwordRequired) {
+          setControlToken(null);
+          try { sessionStorage.removeItem('nexus_control_token'); } catch {}
+          setUnlocked(false);
+        }
+      });
     }
   }, [unlocked, authChecked]);
+
+  useEffect(() => () => {
+    scannerRef.current?.stop?.().catch?.(() => {});
+  }, []);
 
   useEffect(() => {
     if (fullscreen) {
@@ -84,7 +102,14 @@ export default function NexusControl() {
     try {
       const res = await controlApi.getSubmissions(regId);
       if (res.success && res.data) setSubmissions(res.data);
-    } catch { setSubmissions([]); }
+    } catch (err: any) {
+      setSubmissions([]);
+      if (err?.response?.status === 401 && err?.response?.data?.passwordRequired) {
+        setControlToken(null);
+        try { sessionStorage.removeItem('nexus_control_token'); } catch {}
+        setUnlocked(false);
+      }
+    }
     setLoadingSubs(false);
   }, []);
 
@@ -144,14 +169,17 @@ export default function NexusControl() {
   };
 
   const handleFileScan = async (file: File) => {
+    let scannerInstance: any = null;
     try {
       const { Html5Qrcode } = await import('html5-qrcode');
-      const scanner = new Html5Qrcode('nexus-control-scanner-temp');
-      const result = await scanner.scanFile(file, true);
+      scannerInstance = new Html5Qrcode('nexus-control-scanner-temp');
+      const result = await scannerInstance.scanFile(file, true);
       await handleScan(result);
     } catch {
       setResult({ type: 'error', message: 'QR-код не найден на изображении' });
       setFullscreen({ type: 'error', message: 'QR-код не найден на изображении' });
+    } finally {
+      try { scannerInstance?.clear?.(); } catch {}
     }
   };
 
@@ -181,7 +209,11 @@ export default function NexusControl() {
       if (postRes.success && postRes.data) {
         const successResult: ScanResult = { type: 'confirmed', data: { ...sub, ...postRes.data }, message: `${sub.contactName} — ПОДТВЕРЖДЁН` };
         setResult(successResult); setFullscreen(successResult);
-        if (selectedReg) loadSubmissions(selectedReg.id);
+        if (selectedReg) {
+          setSelectedReg((prev: any) => prev ? { ...prev, confirmedCount: (prev.confirmedCount || 0) + 1 } : prev);
+          setRegistrations(prev => prev.map(r => r.id === selectedReg.id ? { ...r, confirmedCount: (r.confirmedCount || 0) + 1 } : r));
+          loadSubmissions(selectedReg.id);
+        }
       }
     } catch (e: any) {
       const errResult: ScanResult = { type: 'error', message: 'УЧАСТНИК НЕ НАЙДЕН' };
@@ -205,7 +237,11 @@ export default function NexusControl() {
           if (postRes.success) {
             setResult({ type: 'confirmed', data: sub, message: `${sub.contactName} — ПОДТВЕРЖДЁН` });
             setFullscreen({ type: 'confirmed', data: sub, message: `${sub.contactName} — ПОДТВЕРЖДЁН` });
-            if (selectedReg) loadSubmissions(selectedReg.id);
+            if (selectedReg) {
+              setSelectedReg((prev: any) => prev ? { ...prev, confirmedCount: (prev.confirmedCount || 0) + 1 } : prev);
+              setRegistrations(prev => prev.map(r => r.id === selectedReg.id ? { ...r, confirmedCount: (r.confirmedCount || 0) + 1 } : r));
+              loadSubmissions(selectedReg.id);
+            }
           }
           return;
         }
@@ -332,7 +368,7 @@ export default function NexusControl() {
                       <Icon className="w-24 h-24 mx-auto" style={{ color, filter: `drop-shadow(0 0 30px ${color})` }} />
                     )}
                     <h2 className="font-mono text-2xl font-bold" style={{ color, textShadow: `0 0 30px ${color}` }}>
-                      {fullscreen.type === 'confirmed' ? 'ПОДТВЕРЖДЕНО' : fullscreen.type === 'already' ? 'УЖЕ ПОДТВЕРЖДЕНО' : 'УЧАСТНИК НЕ НАЙДЕН'}
+                      {fullscreen.type === 'confirmed' ? 'ПОДТВЕРЖДЕНО' : fullscreen.type === 'already' ? 'УЖЕ ПОДТВЕРЖДЕНО' : (fullscreen.message || 'УЧАСТНИК НЕ НАЙДЕН')}
                     </h2>
                     {fullscreen.data && (
                       <>
@@ -340,7 +376,7 @@ export default function NexusControl() {
                         <p className="font-mono text-sm text-gray-300">{fullscreen.data.regTitle}</p>
                       </>
                     )}
-                    {!fullscreen.data && <p className="font-mono text-sm text-gray-300">{fullscreen.message}</p>}
+                    {!fullscreen.data && fullscreen.type !== 'error' && fullscreen.message && <p className="font-mono text-sm text-gray-300">{fullscreen.message}</p>}
                     <p className="font-mono text-xs text-gray-500">нажмите чтобы закрыть</p>
                   </>
                 );
@@ -609,7 +645,10 @@ export default function NexusControl() {
                                 )}
                               </td>
                               <td className="px-4 py-2.5 font-mono text-xs text-gray-400">
-                                {s.createdAt ? new Date(s.createdAt).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}
+                                {(() => {
+                                  const d = parseSqliteUtc(s.createdAt);
+                                  return d ? d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+                                })()}
                               </td>
                             </tr>
                           ))}

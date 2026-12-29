@@ -2,13 +2,14 @@ import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { run, query, get } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { rateLimitPdRequest } from '../middleware/rateLimit';
 
 /** Public PD-subject requests (152-FZ) — no auth */
 const router = Router();
 
 const TYPES = new Set(['withdraw', 'delete', 'export', 'correct', 'info']);
 
-router.post('/', (req: AuthRequest, res: Response) => {
+router.post('/', rateLimitPdRequest, (req: AuthRequest, res: Response) => {
   try {
     const { type = 'info', contact = '', message = '', page = '' } = req.body || {};
     if (!TYPES.has(String(type))) {

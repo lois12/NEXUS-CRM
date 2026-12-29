@@ -100,16 +100,20 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [themeName, setThemeName] = useState<ThemeName>(() => {
-    const saved = localStorage.getItem('nexus_theme');
-    return (saved as ThemeName) || 'cyber-green';
+    try {
+      const saved = localStorage.getItem('nexus_theme');
+      if (saved && saved in themes) return saved as ThemeName;
+    } catch { /* ignore */ }
+    return 'cyber-green';
   });
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('nexus_theme', themeName);
+    const validName: ThemeName = themeName in themes ? themeName : 'cyber-green';
+    const theme = themes[validName] || themes['cyber-green'];
+    try { localStorage.setItem('nexus_theme', validName); } catch { /* ignore */ }
 
     // Apply theme CSS variables to root
-    const theme = themes[themeName];
     const root = document.documentElement;
     root.style.setProperty('--color-primary', theme.colors.primary);
     root.style.setProperty('--color-secondary', theme.colors.secondary);
@@ -119,12 +123,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--color-card', theme.colors.card);
     root.style.setProperty('--color-border', theme.colors.border);
     // Light / dark class for CSS overrides
-    root.classList.toggle('theme-light', themeName === 'office-light');
-    root.classList.toggle('theme-dark', themeName !== 'office-light');
+    root.classList.toggle('theme-light', validName === 'office-light');
+    root.classList.toggle('theme-dark', validName !== 'office-light');
   }, [themeName]);
 
   const setTheme = useCallback((name: ThemeName) => {
-    if (name === themeName) return;
+    if (!(name in themes) || name === themeName) return;
     
     setIsTransitioning(true);
     setThemeName(name);
@@ -134,7 +138,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [themeName]);
 
   const value = useMemo(() => ({
-    currentTheme: themes[themeName],
+    currentTheme: themes[themeName] || themes['cyber-green'],
     themeName,
     setTheme,
     themes,

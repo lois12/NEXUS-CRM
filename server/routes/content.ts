@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { getAllPosts, getPostById, createPost, updatePost, deletePost, publishPost, getComments, addComment, deleteComment } from '../controllers/contentController';
+import { getAllPosts, getPostById, createPost, updatePost, deletePost, publishPost, getComments, addComment, deleteComment, unlinkPostMedia } from '../controllers/contentController';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { requireAnyRole, ROLE_SUPER, ROLE_BOSS, ROLE_INFO } from '../middleware/permissions';
 import { upload } from '../middleware/upload';
@@ -28,8 +28,14 @@ router.post('/:id/image', canWrite, upload.single('file'), async (req: AuthReque
     const file = req.file;
     if (!file) return res.status(400).json({ success: false, error: 'Файл не загружен' });
 
-    const post = get('SELECT id FROM content_posts WHERE id = ?', [id]);
-    if (!post) return res.status(404).json({ success: false, error: 'Пост не найден' });
+    const post = get('SELECT * FROM content_posts WHERE id = ?', [id]);
+    if (!post) {
+      unlinkPostMedia(`/uploads/${file.filename}`);
+      return res.status(404).json({ success: false, error: 'Пост не найден' });
+    }
+
+    if (post.imageUrl) unlinkPostMedia(post.imageUrl);
+    if (post.thumbnailUrl) unlinkPostMedia(post.thumbnailUrl, true);
 
     const imageUrl = `/uploads/${file.filename}`;
     const thumbUrl = await generateThumbnail(file.path);

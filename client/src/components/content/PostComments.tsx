@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react';
 import { ContentComment } from '../../types';
 import { contentApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { isManager } from '../../utils/permissions';
 import { showToast } from '../ui/NexusModal';
 import { MessageSquare, Send, Trash2 } from 'lucide-react';
+import { parseLocalDate } from './contentHelpers';
 
 export default function PostComments({ postId }: { postId: string }) {
   const { user } = useAuth();
@@ -38,7 +40,7 @@ export default function PostComments({ postId }: { postId: string }) {
   };
 
   const formatTime = (dateStr: string) => {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   };
 
@@ -70,7 +72,7 @@ export default function PostComments({ postId }: { postId: string }) {
               </div>
               <p className="text-xs text-gray-400 mt-0.5 whitespace-pre-wrap">{c.content}</p>
             </div>
-            {(c.authorId === user?.id || user?.role === 'super_admin') && (
+            {(c.authorId === user?.id || isManager(user)) && (
               <button onClick={() => handleDelete(c.id)} className="p-1 rounded hover:bg-white/5 text-gray-600 hover:text-red-400 transition-colors">
                 <Trash2 className="w-3 h-3" />
               </button>

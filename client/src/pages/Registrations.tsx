@@ -71,9 +71,17 @@ export default function Registrations() {
   const [videoPreview, setVideoPreview] = useState('');
   const [mediaPreviews, setMediaPreviews] = useState<string[]>([]);
   useEffect(() => {
-    setImagePreview(imageFiles[0] ? URL.createObjectURL(imageFiles[0]) : '');
-    setVideoPreview(videoFile ? URL.createObjectURL(videoFile) : '');
-    setMediaPreviews(mediaFiles.map((f: File) => URL.createObjectURL(f)));
+    const imgUrl = imageFiles[0] ? URL.createObjectURL(imageFiles[0]) : '';
+    const vidUrl = videoFile ? URL.createObjectURL(videoFile) : '';
+    const mUrls = mediaFiles.map((f: File) => URL.createObjectURL(f));
+    setImagePreview(imgUrl);
+    setVideoPreview(vidUrl);
+    setMediaPreviews(mUrls);
+    return () => {
+      if (imgUrl) URL.revokeObjectURL(imgUrl);
+      if (vidUrl) URL.revokeObjectURL(vidUrl);
+      mUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
   }, [imageFiles, videoFile, mediaFiles]);
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
   const [listRef] = useAutoAnimate({ duration: 200 });
@@ -238,8 +246,12 @@ export default function Registrations() {
     const errs: FormErrors = {};
     const blocks = new Set<string>();
 
-    // Блок «Информация»
     if (!form.title.trim()) { errs.title = 'Укажите название мероприятия'; blocks.add('Информация'); }
+    if (form.status === 'draft') {
+      return { errs, blocks: Array.from(blocks) };
+    }
+
+    // Блок «Информация»
     if (!form.organizer.trim()) { errs.organizer = 'Укажите организатора'; blocks.add('Информация'); }
     if (!form.eventDate) { errs.eventDate = 'Укажите дату проведения'; blocks.add('Информация'); }
     if (!form.eventTime) { errs.eventTime = 'Укажите время проведения'; blocks.add('Информация'); }
@@ -274,8 +286,10 @@ export default function Registrations() {
     errors[k] ? <p className="text-[10px] font-mono mt-1" style={{ color: 'var(--color-danger)' }}>{errors[k]}</p> : null;
 
   /** Числовые поля храним строками (можно стереть 0 и ввести новое число) — на сервер числа */
-  const formPayload = () => ({
+  const formPayload = (overrides?: { imageUrl?: string; videoUrl?: string }) => ({
     ...form,
+    imageUrl: overrides?.imageUrl !== undefined ? overrides.imageUrl : imageUrl,
+    videoUrl: overrides?.videoUrl !== undefined ? overrides.videoUrl : videoUrl,
     maxParticipants: Number(form.maxParticipants) || 0,
     maxWaitlist: Number(form.maxWaitlist) || 0,
   });
@@ -369,11 +383,21 @@ export default function Registrations() {
     try {
       setUploading(true);
       // Upload media first (same as handleSave) — иначе файлы теряются
+      let nextImageUrl = imageUrl;
+      let nextVideoUrl = videoUrl;
       if (imageFiles.length > 0) {
-        await registrationsApi.uploadImage(editing.id, imageFiles[0]);
+        const upImg = await registrationsApi.uploadImage(editing.id, imageFiles[0]);
+        if (upImg?.success && upImg.data?.imageUrl) {
+          nextImageUrl = upImg.data.imageUrl;
+          setImageUrl(nextImageUrl);
+        }
       }
       if (videoFile) {
-        await registrationsApi.uploadVideo(editing.id, videoFile);
+        const upVid = await registrationsApi.uploadVideo(editing.id, videoFile);
+        if (upVid?.success && upVid.data?.videoUrl) {
+          nextVideoUrl = upVid.data.videoUrl;
+          setVideoUrl(nextVideoUrl);
+        }
       }
       if (mediaFiles.length > 0) {
         for (const file of mediaFiles) {
@@ -404,7 +428,7 @@ export default function Registrations() {
       }
 
       // Update and notify
-      const res = await registrationsApi.updateAndNotify(editing.id, formPayload());
+      const res = await registrationsApi.updateAndNotify(editing.id, formPayload({ imageUrl: nextImageUrl, videoUrl: nextVideoUrl }));
       if (res.success) {
         showToast(res.message || 'Обновлено и отправлено!', 'success');
         setView('list');

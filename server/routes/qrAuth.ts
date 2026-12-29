@@ -20,6 +20,11 @@ interface QRSession {
 
 const qrSessions = new Map<string, QRSession>();
 const QR_TTL = 5 * 60 * 1000; // 5 minutes
+const MAX_QR_SESSIONS = 1000;
+
+const genAttempts = new Map<string, { count: number; windowStart: number }>();
+const GEN_MAX = 30;
+const GEN_WINDOW_MS = 10 * 60 * 1000; // 30 generates per 10 min per IP
 
 // Cleanup expired sessions every minute
 setInterval(() => {
@@ -29,21 +34,47 @@ setInterval(() => {
       qrSessions.delete(id);
     }
   }
+  for (const [ip, entry] of genAttempts) {
+    if (now - entry.windowStart > GEN_WINDOW_MS) {
+      genAttempts.delete(ip);
+    }
+  }
 }, 60_000);
 
 // Generate QR session token (called by login page)
 router.post('/generate', (req: AuthRequest, res: Response) => {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  let entry = genAttempts.get(ip);
+  if (!entry || now - entry.windowStart > GEN_WINDOW_MS) {
+    entry = { count: 0, windowStart: now };
+    genAttempts.set(ip, entry);
+  }
+  if (entry.count >= GEN_MAX) {
+    return res.status(429).json({ success: false, error: 'Слишком много запросов на генерацию QR-кода. Попробуйте позже.' });
+  }
+  entry.count++;
+
+  if (qrSessions.size >= MAX_QR_SESSIONS) {
+    for (const [sid, s] of qrSessions) {
+      if (now > s.expiresAt) qrSessions.delete(sid);
+    }
+    if (qrSessions.size >= MAX_QR_SESSIONS) {
+      return res.status(429).json({ success: false, error: 'Слишком много активных QR-сессий. Попробуйте позже.' });
+    }
+  }
+
   const id = uuidv4();
   const session: QRSession = {
     id,
     status: 'pending',
-    createdAt: Date.now(),
-    expiresAt: Date.now() + QR_TTL,
+    createdAt: now,
+    expiresAt: now + QR_TTL,
   };
   qrSessions.set(id, session);
 
   // The QR code URL that mobile will open
-  const baseUrl = process.env.BASE_URL || `${req.protocol}://${req.get('host')}`;
+  const baseUrl = (process.env.APP_URL || process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   const qrUrl = `${baseUrl}/qr-confirm?token=${id}`;
 
   res.json({ success: true, data: { token: id, url: qrUrl, expiresAt: session.expiresAt } });
@@ -102,13 +133,22 @@ router.get('/status/:token', (req: AuthRequest, res: Response) => {
   res.json({ success: true, data: { status: session.status } });
 });
 
-// Mobile scans QR → mark as scanned
-router.post('/scan/:token', (req: AuthRequest, res: Response) => {
+// Mobile scans QR → mark as scanned (requires auth)
+router.post('/scan/:token', authenticateToken, (req: AuthRequest, res: Response) => {
   const { token } = req.params;
   const session = qrSessions.get(token);
 
   if (!session || Date.now() > session.expiresAt) {
+    if (session) qrSessions.delete(token);
     return res.status(404).json({ success: false, error: 'QR-код истёк' });
+  }
+
+  if (session.status === 'confirmed') {
+    return res.status(400).json({ success: false, error: 'QR-код уже использован' });
+  }
+
+  if (session.status !== 'pending' && session.status !== 'scanned') {
+    return res.status(400).json({ success: false, error: 'QR-код недействителен' });
   }
 
   session.status = 'scanned';
@@ -121,7 +161,16 @@ router.post('/confirm/:token', authenticateToken, (req: AuthRequest, res: Respon
   const session = qrSessions.get(token);
 
   if (!session || Date.now() > session.expiresAt) {
+    if (session) qrSessions.delete(token);
     return res.status(404).json({ success: false, error: 'QR-код истёк' });
+  }
+
+  if (session.status === 'confirmed') {
+    return res.status(400).json({ success: false, error: 'QR-код уже использован' });
+  }
+
+  if (session.status !== 'scanned' && session.status !== 'pending') {
+    return res.status(400).json({ success: false, error: 'QR-код недействителен' });
   }
 
   session.status = 'confirmed';

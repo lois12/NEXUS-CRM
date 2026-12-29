@@ -153,6 +153,9 @@ export const createTimelinePoint = (req: AuthRequest, res: Response) => {
     const { type, title, description, date } = req.body;
     if (!title) return res.status(400).json({ success: false, error: 'Название обязательно' });
 
+    const project = get('SELECT id FROM projects WHERE id = ?', [projectId]);
+    if (!project) return res.status(404).json({ success: false, error: 'Проект не найден' });
+
     const maxPos = get('SELECT MAX(position) as maxPos FROM project_timeline WHERE projectId = ?', [projectId]);
     const position = (maxPos?.maxPos ?? -1) + 1;
 

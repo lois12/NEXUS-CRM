@@ -26,7 +26,7 @@ function deleteSetting(key: string): void {
 
 /** Whether a control password is currently set. */
 export function isControlPasswordSet(): boolean {
-  return !!getSetting('controlPasswordHash');
+  return Boolean(getSetting('controlPasswordHash')?.trim());
 }
 
 /**
@@ -45,15 +45,19 @@ export const authControl = (req: AuthRequest, res: Response) => {
   if (!password || typeof password !== 'string') {
     return res.status(400).json({ success: false, error: 'Введите пароль' });
   }
+  const cleaned = password.trim();
+  if (!cleaned) {
+    return res.status(400).json({ success: false, error: 'Введите пароль' });
+  }
 
-  const hash = getSetting('controlPasswordHash');
+  const hash = getSetting('controlPasswordHash')?.trim();
   if (!hash) {
     // No password configured — issue token anyway so client flow stays uniform
     const token = jwt.sign({ scope: 'control' }, JWT_SECRET, { expiresIn: CONTROL_TOKEN_TTL });
     return res.json({ success: true, data: { token, passwordRequired: false } });
   }
 
-  if (!bcrypt.compareSync(password, hash)) {
+  if (!bcrypt.compareSync(cleaned, hash) && !bcrypt.compareSync(password, hash)) {
     return res.status(401).json({ success: false, error: 'Неверный пароль' });
   }
 
@@ -73,11 +77,11 @@ export const setControlPassword = (req: AuthRequest, res: Response) => {
     return res.json({ success: true, message: 'Пароль CONTROL сброшен' });
   }
 
-  if (typeof password !== 'string' || password.length < 4) {
+  if (typeof password !== 'string' || password.trim().length < 4) {
     return res.status(400).json({ success: false, error: 'Пароль должен быть не короче 4 символов' });
   }
 
-  const hash = bcrypt.hashSync(password, 10);
+  const hash = bcrypt.hashSync(password.trim(), 10);
   setSetting('controlPasswordHash', hash);
   res.json({ success: true, message: 'Пароль CONTROL установлен' });
 };

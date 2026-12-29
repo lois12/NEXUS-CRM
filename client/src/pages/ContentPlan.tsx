@@ -171,10 +171,12 @@ export default function ContentPlan() {
     };
 
     if (isNew) {
-      setEditingPost(null);
-      setEditorInitialDate(undefined);
-      setShowModal(true);
       clearParams();
+      if (canEdit) {
+        setEditingPost(null);
+        setEditorInitialDate(undefined);
+        setShowModal(true);
+      }
       return;
     }
 
@@ -195,7 +197,7 @@ export default function ContentPlan() {
         }
       })();
     }
-  }, []);
+  }, [canEdit]);
 
   // ── Filtered data & derived stats (multi-platform aware!) ──
   const platformCounts = useMemo(() => {
@@ -358,7 +360,10 @@ export default function ContentPlan() {
           ? {
               ...p,
               status: nextStatus,
-              publishedDate: nextStatus === 'опубликован' ? new Date().toISOString() : p.publishedDate,
+              publishedDate:
+                nextStatus === 'опубликован'
+                  ? (p.status === 'опубликован' ? p.publishedDate : new Date().toISOString())
+                  : (p.status === 'опубликован' && nextStatus === 'черновик' ? undefined : p.publishedDate),
             }
           : p
       )
@@ -390,14 +395,24 @@ export default function ContentPlan() {
     }
   };
 
-  // Drag-and-drop date move (пункт 2) — preserves existing HH:MM or sets 12:00 for unscheduled
-  const handleMovePostDate = async (postId: string, targetDate: Date) => {
+  // Drag-and-drop date move (пункт 2) — preserves dropped time in timeGrid views, or existing HH:MM in month view
+  const handleMovePostDate = async (postId: string, targetDate: Date, isTimedDrop?: boolean) => {
     if (!canEdit) return;
     const target = posts.find((p) => p.id === postId);
     if (!target) return;
 
+    const hasDroppedTime = isTimedDrop === true || targetDate.getHours() !== 0 || targetDate.getMinutes() !== 0;
     let nextDateStr: string;
-    if (target.scheduledDate && hasExplicitTime(target.scheduledDate)) {
+    if (hasDroppedTime) {
+      const merged = new Date(
+        targetDate.getFullYear(),
+        targetDate.getMonth(),
+        targetDate.getDate(),
+        targetDate.getHours(),
+        targetDate.getMinutes()
+      );
+      nextDateStr = formatLocalDate(merged);
+    } else if (target.scheduledDate && hasExplicitTime(target.scheduledDate)) {
       const orig = parseLocalDate(target.scheduledDate);
       const merged = new Date(
         targetDate.getFullYear(),
@@ -568,8 +583,8 @@ export default function ContentPlan() {
     );
   };
 
-  const handleFullCalendarDrop = async (postId: string, newDate: Date) => {
-    await handleMovePostDate(postId, newDate);
+  const handleFullCalendarDrop = async (postId: string, newDate: Date, isTimedDrop?: boolean) => {
+    await handleMovePostDate(postId, newDate, isTimedDrop);
   };
 
   return (
@@ -633,8 +648,9 @@ export default function ContentPlan() {
               { key: 'csv', label: 'CSV', hint: 'таблица' },
             ]}
             onPick={(key) => {
-              if (key === 'pdf') exportWeekPdf(filteredPosts);
-              else if (key === 'csv') exportWeekCsv(filteredPosts);
+              const anchor = selectedDate || currentDate;
+              if (key === 'pdf') exportWeekPdf(filteredPosts, anchor);
+              else if (key === 'csv') exportWeekCsv(filteredPosts, anchor);
             }}
           />
 
@@ -1218,66 +1234,72 @@ export default function ContentPlan() {
 
       {/* ── Context Menu (right-click on day) ── */}
       <AnimatePresence>
-        {contextMenu && (
-          <motion.div
-            ref={contextMenuRef}
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.14 }}
-            className="fixed z-[100] glass-frost rounded-xl p-1.5 shadow-2xl min-w-[200px]"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-          >
-            <div className="text-[11px] font-mono px-3 py-1.5 mb-0.5" style={{ color: 'var(--color-primary)' }}>
-              {contextMenu.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
-            </div>
+        {contextMenu && (() => {
+          const menuWidth = 220;
+          const menuHeight = 180;
+          const left = Math.max(8, Math.min(contextMenu.x, window.innerWidth - menuWidth - 8));
+          const top = Math.max(8, Math.min(contextMenu.y, window.innerHeight - menuHeight - 8));
+          return (
+            <motion.div
+              ref={contextMenuRef}
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.14 }}
+              className="fixed z-[100] glass-frost rounded-xl p-1.5 shadow-2xl min-w-[200px]"
+              style={{ left, top }}
+            >
+              <div className="text-[11px] font-mono px-3 py-1.5 mb-0.5" style={{ color: 'var(--color-primary)' }}>
+                {contextMenu.date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
+              </div>
 
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  const d = contextMenu.date;
-                  setContextMenu(null);
-                  setSelectedDate(d);
-                  openCreateModal(d);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono hover:bg-white/10 theme-light:hover:bg-black/5 transition-colors"
-                style={{ color: 'var(--color-text-primary)' }}
-              >
-                <Plus className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
-                Добавить пост
-              </button>
-            )}
-
-            {contextMenu.posts.length > 0 && (
-              <>
+              {canEdit && (
                 <button
                   type="button"
-                  onClick={() => openDayModal(contextMenu.date)}
+                  onClick={() => {
+                    const d = contextMenu.date;
+                    setContextMenu(null);
+                    setSelectedDate(d);
+                    openCreateModal(d);
+                  }}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono hover:bg-white/10 theme-light:hover:bg-black/5 transition-colors"
                   style={{ color: 'var(--color-text-primary)' }}
                 >
-                  <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-                  Все посты ({contextMenu.posts.length})
+                  <Plus className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
+                  Добавить пост
                 </button>
+              )}
 
-                {canEdit && (
-                  <>
-                    <div className="h-px my-1 bg-white/10 theme-light:bg-black/10" />
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAllForDay(contextMenu.date)}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono text-red-500 hover:bg-red-500/10 transition-colors"
-                    >
-                      <Trash className="w-3.5 h-3.5" />
-                      Удалить все ({contextMenu.posts.length})
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </motion.div>
-        )}
+              {contextMenu.posts.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openDayModal(contextMenu.date)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono hover:bg-white/10 theme-light:hover:bg-black/5 transition-colors"
+                    style={{ color: 'var(--color-text-primary)' }}
+                  >
+                    <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                    Все посты ({contextMenu.posts.length})
+                  </button>
+
+                  {canEdit && (
+                    <>
+                      <div className="h-px my-1 bg-white/10 theme-light:bg-black/10" />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAllForDay(contextMenu.date)}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono text-red-500 hover:bg-red-500/10 transition-colors"
+                      >
+                        <Trash className="w-3.5 h-3.5" />
+                        Удалить все ({contextMenu.posts.length})
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* ── Day Detail Modal ── */}

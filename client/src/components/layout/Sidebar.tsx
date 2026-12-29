@@ -41,6 +41,7 @@ const ALL = ['super_admin', 'руководитель', 'информацион�
 const WRITE = ['super_admin', 'руководитель', 'информационный', 'туризм', 'редактор', 'smm', 'документовед'];
 const BOSS_ONLY = ['super_admin', 'руководитель'];
 const SUPER_ONLY = ['super_admin'];
+const INVENTORY_ROLES = ['super_admin', 'руководитель', 'туризм', 'мол'];
 
 export const navGroups: NavGroup[] = [
   {
@@ -146,9 +147,9 @@ export const navGroups: NavGroup[] = [
     id: 'mol',
     icon: Package,
     label: 'Оборудование',
-    roles: ALL,
+    roles: INVENTORY_ROLES,
     children: [
-      { to: '/inventory', label: 'Список', roles: ALL },
+      { to: '/inventory', label: 'Список', roles: INVENTORY_ROLES },
     ],
   },
   {

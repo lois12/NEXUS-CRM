@@ -9,6 +9,14 @@ import { logActivity } from '../utils/activityLogger';
 
 const COLUMNS = ['queue', 'in_progress', 'review', 'done'];
 
+function unlinkUploadFile(filePath?: string | null) {
+  if (!filePath) return;
+  try {
+    const fullPath = path.join(UPLOADS_DIR, path.basename(filePath));
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch { /* non-fatal */ }
+}
+
 export const getTasks = (req: AuthRequest, res: Response) => {
   try {
     const archived = req.query.archived === '1' ? 1 : 0;
@@ -91,8 +99,15 @@ export const deleteTask = (req: AuthRequest, res: Response) => {
     const task = get('SELECT * FROM kanban_tasks WHERE id = ? AND userId = ?', [id, req.user?.id]);
     if (!task) return res.status(404).json({ success: false, error: 'Задача не найдена' });
 
-    run('DELETE FROM task_attachments WHERE taskId = ?', [id]);
-    run('DELETE FROM kanban_tasks WHERE id = ?', [id]);
+    const attachments = query('SELECT filePath FROM task_attachments WHERE taskId = ?', [id]);
+    for (const att of attachments) {
+      unlinkUploadFile(att.filePath);
+    }
+
+    transaction(() => {
+      run('DELETE FROM task_attachments WHERE taskId = ?', [id]);
+      run('DELETE FROM kanban_tasks WHERE id = ?', [id]);
+    });
     logActivity({
       req,
       type: 'kanban_deleted',

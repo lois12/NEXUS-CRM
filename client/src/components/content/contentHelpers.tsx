@@ -105,21 +105,31 @@ export function stripHtml(html: string): string {
 
 export function parseLocalDate(dateStr: string): Date {
   if (!dateStr) return new Date();
-  if (dateStr.includes('T')) {
-    const [datePart, timePart] = dateStr.split('T');
+  const s = String(dateStr).trim();
+  if (!s) return new Date();
+  // ISO string with explicit timezone (Z or ±HH:MM)
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+    return new Date(s);
+  }
+  // Explicit local wall-clock datetime from datetime-local input: YYYY-MM-DDTHH:MM[:SS]
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
+    const [datePart, timePart] = s.split('T');
     if (timePart) {
       const [y, m, d] = datePart.split('-').map(Number);
       const [h, min] = timePart.split(':').map(Number);
       return new Date(y, m - 1, d, h || 0, min || 0);
     }
   }
-  const parts = dateStr.split(' ');
-  if (parts[0] && parts[0].includes('-')) {
-    const [y, m, d] = parts[0].split('-').map(Number);
-    const [h, min] = (parts[1] || '00:00').split(':').map(Number);
-    return new Date(y, m - 1, d, h || 0, min || 0);
+  // SQLite UTC datetime string (YYYY-MM-DD HH:MM:SS without Z/T)
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) {
+    return new Date(s.replace(' ', 'T') + 'Z');
   }
-  return new Date(dateStr);
+  // Date-only YYYY-MM-DD -> local midnight
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return new Date(s);
 }
 
 export function formatLocalDate(date: Date): string {

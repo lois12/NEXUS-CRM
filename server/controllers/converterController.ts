@@ -52,10 +52,16 @@ export const officeToPdf = async (req: AuthRequest, res: Response) => {
     const originalName = displayName(file);
 
     const ext = path.extname(originalName).toLowerCase();
-    if (!OFFICE_EXTS.has(ext)) return fail(res, 400, 'Неподдерживаемый тип файла');
+    if (!OFFICE_EXTS.has(ext)) {
+      try { fs.unlinkSync(file.path); } catch {}
+      return fail(res, 400, 'Неподдерживаемый тип файла');
+    }
 
     const lo = await ensureLibreOffice();
-    if (!lo.ok) return fail(res, 503, 'LibreOffice не установлен на сервере');
+    if (!lo.ok) {
+      try { fs.unlinkSync(file.path); } catch {}
+      return fail(res, 503, 'LibreOffice не установлен на сервере');
+    }
 
     const { jobDir, inputPath } = prepareJobDir(originalName);
     moveFile(file.path, inputPath);
@@ -74,6 +80,7 @@ export const officeToPdf = async (req: AuthRequest, res: Response) => {
       return fail(res, 500, 'Ошибка конвертации');
     }
   } catch (error) {
+    if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
     console.error('officeToPdf error:', error);
     return fail(res, 500, 'Ошибка сервера');
   }
@@ -86,7 +93,10 @@ export const pdfToDocx = async (req: AuthRequest, res: Response) => {
     const file = req.file;
     if (!file) return fail(res, 400, 'Файл не загружен');
     const originalName = displayName(file);
-    if (path.extname(originalName).toLowerCase() !== '.pdf') return fail(res, 400, 'Ожидается PDF-файл');
+    if (path.extname(originalName).toLowerCase() !== '.pdf') {
+      try { fs.unlinkSync(file.path); } catch {}
+      return fail(res, 400, 'Ожидается PDF-файл');
+    }
 
     const { jobDir } = prepareJobDir(originalName);
     const originalBase = path.basename(originalName, '.pdf');
@@ -106,6 +116,7 @@ export const pdfToDocx = async (req: AuthRequest, res: Response) => {
       try { fs.unlinkSync(file.path); } catch {}
     }
   } catch (error) {
+    if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
     console.error('pdfToDocx error:', error);
     return fail(res, 500, 'Ошибка сервера');
   }
@@ -117,7 +128,10 @@ export const pdfToXlsx = async (req: AuthRequest, res: Response) => {
     const file = req.file;
     if (!file) return fail(res, 400, 'Файл не загружен');
     const originalName = displayName(file);
-    if (path.extname(originalName).toLowerCase() !== '.pdf') return fail(res, 400, 'Ожидается PDF-файл');
+    if (path.extname(originalName).toLowerCase() !== '.pdf') {
+      try { fs.unlinkSync(file.path); } catch {}
+      return fail(res, 400, 'Ожидается PDF-файл');
+    }
 
     const { jobDir } = prepareJobDir(originalName);
     const originalBase = path.basename(originalName, '.pdf');
@@ -136,6 +150,7 @@ export const pdfToXlsx = async (req: AuthRequest, res: Response) => {
       try { fs.unlinkSync(file.path); } catch {}
     }
   } catch (error) {
+    if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
     console.error('pdfToXlsx error:', error);
     return fail(res, 500, 'Ошибка сервера');
   }
@@ -147,7 +162,10 @@ export const pdfToPptx = async (req: AuthRequest, res: Response) => {
     const file = req.file;
     if (!file) return fail(res, 400, 'Файл не загружен');
     const originalName = displayName(file);
-    if (path.extname(originalName).toLowerCase() !== '.pdf') return fail(res, 400, 'Ожидается PDF-файл');
+    if (path.extname(originalName).toLowerCase() !== '.pdf') {
+      try { fs.unlinkSync(file.path); } catch {}
+      return fail(res, 400, 'Ожидается PDF-файл');
+    }
 
     const { jobDir } = prepareJobDir(originalName);
     const originalBase = path.basename(originalName, '.pdf');
@@ -167,6 +185,7 @@ export const pdfToPptx = async (req: AuthRequest, res: Response) => {
       try { fs.unlinkSync(file.path); } catch {}
     }
   } catch (error) {
+    if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
     console.error('pdfToPptx error:', error);
     return fail(res, 500, 'Ошибка сервера');
   }
@@ -212,6 +231,7 @@ export const protectPdf = async (req: AuthRequest, res: Response) => {
     const job = registerJob(outPath, `${originalBase}_protected.pdf`, req.user!.id);
     res.json({ success: true, data: jobResponse(job) });
   } catch (e: any) {
+    if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
     // Cleanup ONLY the job dir — never derive from req.file.path (it points into shared /uploads)
     if (jobDir) {
       try { fs.rmSync(jobDir, { recursive: true, force: true }); } catch {}

@@ -26,6 +26,33 @@ const SOCIAL_PLATFORMS = [
   { key: 'phone', label: 'Телефон', placeholder: '+7 ...' },
 ];
 
+function persistUpdatedUser(updatedUser: unknown) {
+  try {
+    const serialized = JSON.stringify(updatedUser);
+    if (localStorage.getItem('nexus_token')) {
+      localStorage.setItem('nexus_user', serialized);
+      sessionStorage.removeItem('nexus_user');
+    } else if (sessionStorage.getItem('nexus_token')) {
+      sessionStorage.setItem('nexus_user', serialized);
+      localStorage.removeItem('nexus_user');
+    } else {
+      localStorage.setItem('nexus_user', serialized);
+    }
+  } catch { /* ignore */ }
+}
+
+function formatSocialHref(key: string, raw: string): string {
+  const val = String(raw || '').trim();
+  if (!val) return '#';
+  if (/^https?:\/\//i.test(val)) return val;
+  if (key === 'telegram') {
+    const cleaned = val.replace(/^@/, '');
+    if (/^(t\.me|telegram\.me)\//i.test(cleaned)) return `https://${cleaned}`;
+    return `https://t.me/${cleaned}`;
+  }
+  return `https://${val}`;
+}
+
 export default function Profile() {
   const { user, setUser } = useAuth();
   const [isLoading, setIsLoading] = useState(() => !user);
@@ -33,7 +60,7 @@ export default function Profile() {
   const [isEditing, setIsEditing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showPasswordChange, setShowPasswordChange] = useState(false);
-  const [passwords, setPasswords] = useState({ new: '', confirm: '' });
+  const [passwords, setPasswords] = useState({ current: '', new: '', confirm: '' });
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -168,7 +195,7 @@ export default function Profile() {
       const res = await usersApi.updateMyProfile(form);
       if (res.success && res.data) {
         const updatedUser = { ...user, ...res.data };
-        localStorage.setItem('nexus_user', JSON.stringify(updatedUser));
+        persistUpdatedUser(updatedUser);
         setUser(updatedUser as any);
         showToast('Профиль обновлён', 'success');
         setIsEditing(false);
@@ -183,7 +210,7 @@ export default function Profile() {
       const res = await usersApi.uploadMyAvatar(file);
       if (res.success && res.data) {
         const updatedUser = { ...user, avatar: res.data.avatar };
-        localStorage.setItem('nexus_user', JSON.stringify(updatedUser));
+        persistUpdatedUser(updatedUser);
         setUser(updatedUser as any);
         showToast('Аватар обновлён', 'success');
       }
@@ -192,18 +219,22 @@ export default function Profile() {
   };
 
   const handlePasswordChange = async () => {
+    if (!passwords.current) { showToast('Введите текущий пароль', 'error'); return; }
     if (!passwords.new || passwords.new.length < 4) { showToast('Пароль слишком короткий', 'error'); return; }
     if (passwords.new !== passwords.confirm) { showToast('Пароли не совпадают', 'error'); return; }
     setIsSaving(true);
     try {
-      const res = await usersApi.updateMyProfile({ password: passwords.new });
+      const res = await usersApi.updateMyProfile({ currentPassword: passwords.current, password: passwords.new } as any);
       if (res.success) {
         showToast('Пароль изменён', 'success');
         setShowPasswordChange(false);
-        setPasswords({ new: '', confirm: '' });
+        setPasswords({ current: '', new: '', confirm: '' });
       }
-    } catch { showToast('Ошибка смены пароля', 'error'); }
-    finally { setIsSaving(false); }
+    } catch (e: any) {
+      showToast(e?.response?.data?.error || 'Ошибка смены пароля', 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const updateSocialLink = (key: string, value: string) => {
@@ -270,9 +301,23 @@ export default function Profile() {
                 )}
               </div>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
-                <span className="font-mono text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--color-primary)', color: '#000' }}>
-                  {user?.role}
-                </span>
+                {(() => {
+                  const allRoles: string[] = Array.isArray((user as any)?.roles) && (user as any).roles.length > 0
+                    ? (user as any).roles.filter(Boolean)
+                    : user?.role ? [user.role] : [];
+                  return allRoles.map((r, idx) => (
+                    <span
+                      key={r}
+                      className="font-mono text-xs px-2 py-0.5 rounded"
+                      style={idx === 0
+                        ? { backgroundColor: 'var(--color-primary)', color: '#000' }
+                        : { backgroundColor: 'color-mix(in srgb, var(--color-primary) 18%, transparent)', color: 'var(--color-primary)', border: '1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)' }
+                      }
+                    >
+                      {r}
+                    </span>
+                  ));
+                })()}
                 {(user as any).position && (
                   <span className="font-mono text-xs" style={{ color: 'var(--color-text-secondary)' }}>
                     {(user as any).position}
@@ -347,7 +392,7 @@ export default function Profile() {
                   ) : (
                     <div className="flex-1">
                       {(user as any).socialLinks?.[platform.key] ? (
-                        <a href={(user as any).socialLinks[platform.key].startsWith('http') ? (user as any).socialLinks[platform.key] : `https://${(user as any).socialLinks[platform.key]}`}
+                        <a href={formatSocialHref(platform.key, (user as any).socialLinks[platform.key])}
                           target="_blank" rel="noopener noreferrer"
                           className="font-mono text-sm hover:underline transition-colors"
                           style={{ color: 'var(--color-primary)' }}>
@@ -435,11 +480,27 @@ export default function Profile() {
                 <span className="font-mono text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Email</span>
                 <span className="font-mono text-xs" style={{ color: 'var(--color-text-primary)' }}>{user?.email}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="font-mono text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Роль</span>
-                <span className="font-mono text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--color-primary)', color: '#000' }}>
-                  {user?.role}
-                </span>
+              <div className="flex justify-between items-start gap-2">
+                <span className="font-mono text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Роли</span>
+                <div className="flex flex-wrap justify-end gap-1">
+                  {(() => {
+                    const allRoles: string[] = Array.isArray((user as any)?.roles) && (user as any).roles.length > 0
+                      ? (user as any).roles.filter(Boolean)
+                      : user?.role ? [user.role] : [];
+                    return allRoles.map((r, idx) => (
+                      <span
+                        key={r}
+                        className="font-mono text-xs px-2 py-0.5 rounded"
+                        style={idx === 0
+                          ? { backgroundColor: 'var(--color-primary)', color: '#000' }
+                          : { backgroundColor: 'color-mix(in srgb, var(--color-primary) 18%, transparent)', color: 'var(--color-primary)', border: '1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)' }
+                        }
+                      >
+                        {r}
+                      </span>
+                    ));
+                  })()}
+                </div>
               </div>
               <div className="flex justify-between">
                 <span className="font-mono text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Создан</span>
@@ -504,16 +565,16 @@ export default function Profile() {
             <div className="nx-divider mb-4" />
             {showPasswordChange ? (
               <div className="space-y-3">
+                <input type="password" value={passwords.current} onChange={e => setPasswords(p => ({ ...p, current: e.target.value }))}
+                  placeholder="Текущий пароль *" className="w-full px-3 py-2 rounded-lg text-sm nx-input" />
                 <input type="password" value={passwords.new} onChange={e => setPasswords(p => ({ ...p, new: e.target.value }))}
-                  placeholder="Новый пароль" className="w-full px-3 py-2 rounded-lg text-sm outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.06)', color: '#e0e0e0' }} />
+                  placeholder="Новый пароль" className="w-full px-3 py-2 rounded-lg text-sm nx-input" />
                 <input type="password" value={passwords.confirm} onChange={e => setPasswords(p => ({ ...p, confirm: e.target.value }))}
-                  placeholder="Повторите пароль" className="w-full px-3 py-2 rounded-lg text-sm outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.06)', color: '#e0e0e0' }}
+                  placeholder="Повторите пароль" className="w-full px-3 py-2 rounded-lg text-sm nx-input"
                   onKeyDown={e => e.key === 'Enter' && handlePasswordChange()} />
                 <div className="flex gap-2">
-                  <button onClick={() => { setShowPasswordChange(false); setPasswords({ new: '', confirm: '' }); }}
-                    className="flex-1 py-2 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: '#8a8aa0', border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <button onClick={() => { setShowPasswordChange(false); setPasswords({ current: '', new: '', confirm: '' }); }}
+                    className="flex-1 py-2 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: 'var(--color-text-tertiary)', border: '1px solid var(--color-border)' }}>
                     Отмена
                   </button>
                   <button onClick={handlePasswordChange} disabled={isSaving}
@@ -524,7 +585,7 @@ export default function Profile() {
                 </div>
               </div>
             ) : (
-              <p className="text-xs font-mono" style={{ color: '#5a5a70' }}>••••••••</p>
+              <p className="text-xs font-mono" style={{ color: 'var(--color-text-tertiary)' }}>••••••••</p>
             )}
           </div>
         </motion.div>

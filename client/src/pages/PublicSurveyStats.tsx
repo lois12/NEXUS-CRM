@@ -54,19 +54,45 @@ export default function PublicSurveyStats() {
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let hasLoaded = false;
+
+    const stopPolling = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
 
     const load = async () => {
       try {
         const res = await publicSurveyApi.getStats(slug!);
         if (cancelled) return;
         if (res?.success && res.data) {
+          hasLoaded = true;
           setData(res.data);
           setError('');
         } else {
-          setError(res?.error || 'Опрос не найден');
+          const msg = String(res?.error || 'Опрос не найден');
+          const isNotFound = /не найден/i.test(msg);
+          if (isNotFound) {
+            stopPolling();
+            setData(null);
+            setError(msg);
+          } else if (!hasLoaded) {
+            setError(msg);
+          }
         }
       } catch (e: any) {
-        if (!cancelled) setError(e?.response?.data?.error || 'Опрос не найден');
+        if (cancelled) return;
+        const status = e?.response?.status;
+        const msg = e?.response?.data?.error || 'Опрос не найден';
+        if (status === 404) {
+          stopPolling();
+          setData(null);
+          setError(msg);
+        } else if (!hasLoaded) {
+          setError(msg);
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -79,7 +105,7 @@ export default function PublicSurveyStats() {
     timer = setInterval(load, POLL_MS);
     return () => {
       cancelled = true;
-      if (timer) clearInterval(timer);
+      stopPolling();
     };
   }, [slug]);
 
@@ -91,7 +117,7 @@ export default function PublicSurveyStats() {
     );
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
         <div className="glass rounded-xl p-8 text-center max-w-md">

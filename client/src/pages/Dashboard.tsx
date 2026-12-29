@@ -7,6 +7,7 @@ import {
   Rocket, FolderOpen, BarChart3, LucideIcon,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import MyDay from '../components/dashboard/MyDay';
 import SystemUpdatesWindow from '../components/dashboard/SystemUpdatesWindow';
 import { preloadRoute } from '../utils/routePreload';
@@ -376,20 +377,23 @@ function HeroScene({ isLight }: { isLight: boolean }) {
   );
 }
 
+const ALL_ROLES = ['super_admin', 'руководитель', 'информационный', 'туризм', 'редактор', 'smm', 'документовед', 'мол'];
+const INVENTORY_ROLES = ['super_admin', 'руководитель', 'туризм', 'мол'];
+
 /** Quick-launch routes — same paths as Sidebar. */
-const LAUNCH: { label: string; to: string; icon: LucideIcon }[] = [
-  { label: 'Контент-план', to: '/content', icon: Calendar },
-  { label: 'Задачи', to: '/kanban', icon: CheckSquare },
-  { label: 'QR генератор', to: '/qr', icon: QrCode },
-  { label: 'Мероприятия', to: '/events', icon: PartyPopper },
-  { label: 'Проекты', to: '/projects', icon: Rocket },
-  { label: 'Погода', to: '/weather', icon: CloudSun },
-  { label: 'Аналитика', to: '/analytics', icon: BarChart3 },
-  { label: 'База знаний', to: '/knowledge', icon: BookOpen },
-  { label: 'Материалы', to: '/materials', icon: FolderOpen },
-  { label: 'Оборудование', to: '/inventory', icon: Package },
-  { label: 'IP Ping', to: '/ping', icon: Wifi },
-  { label: 'Рандомайзер', to: '/random', icon: Shuffle },
+const LAUNCH: { label: string; to: string; icon: LucideIcon; roles: string[] }[] = [
+  { label: 'Контент-план', to: '/content', icon: Calendar, roles: ALL_ROLES },
+  { label: 'Задачи', to: '/kanban', icon: CheckSquare, roles: ALL_ROLES },
+  { label: 'QR генератор', to: '/qr', icon: QrCode, roles: ALL_ROLES },
+  { label: 'Мероприятия', to: '/events', icon: PartyPopper, roles: ALL_ROLES },
+  { label: 'Проекты', to: '/projects', icon: Rocket, roles: ALL_ROLES },
+  { label: 'Погода', to: '/weather', icon: CloudSun, roles: ALL_ROLES },
+  { label: 'Аналитика', to: '/analytics', icon: BarChart3, roles: ALL_ROLES },
+  { label: 'База знаний', to: '/knowledge', icon: BookOpen, roles: ALL_ROLES },
+  { label: 'Материалы', to: '/materials', icon: FolderOpen, roles: ALL_ROLES },
+  { label: 'Оборудование', to: '/inventory', icon: Package, roles: INVENTORY_ROLES },
+  { label: 'IP Ping', to: '/ping', icon: Wifi, roles: ALL_ROLES },
+  { label: 'Рандомайзер', to: '/random', icon: Shuffle, roles: ALL_ROLES },
 ];
 
 function SectionHead({ title, hint }: { title: string; hint?: string }) {
@@ -413,10 +417,12 @@ function SectionHead({ title, hint }: { title: string; hint?: string }) {
 
 export default function Dashboard() {
   const { themeName } = useTheme();
+  const { hasRole } = useAuth();
   const isLight = themeName === 'office-light';
   const reducedMotion = usePrefersReducedMotion();
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 0 : 0;
   const [sessionTime] = useState(() => new Date());
+  const visibleLaunch = useMemo(() => LAUNCH.filter((item) => hasRole(item.roles)), [hasRole]);
   // При первом входе в сессию проигрываем полную заставку, при возврате на главную — быстрый мягкий вход
   const [playIntro] = useState(() => {
     if (hasSeenDashboardIntro) return false;
@@ -429,10 +435,10 @@ export default function Dashboard() {
     return [
       `[${t}] ядро — инициализация завершена`,
       `[${t}] графика — постер-сцена активна`,
-      `[${t}] потоков — ${cores || 'н/д'} · быстрый доступ — ${LAUNCH.length}`,
+      `[${t}] потоков — ${cores || 'н/д'} · быстрый доступ — ${visibleLaunch.length}`,
       `[${t}] статус — OPERATIONAL`,
     ];
-  }, [cores, sessionTime]);
+  }, [cores, sessionTime, visibleLaunch.length]);
 
   return (
     <div className="mx-auto w-full max-w-[1400px] pb-10">
@@ -551,7 +557,7 @@ export default function Dashboard() {
         <section className="lg:col-span-7 nx-rise nx-rise-4">
           <SectionHead title="БЫСТРЫЙ ЗАПУСК" hint="основные модули" />
           <div className="flex flex-wrap gap-2 mt-3">
-            {LAUNCH.map((item) => (
+            {visibleLaunch.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}

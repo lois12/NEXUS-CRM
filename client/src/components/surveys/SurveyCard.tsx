@@ -311,7 +311,7 @@ export default function SurveyCard({
               onClick={(e) => {
                 e.stopPropagation();
                 setOpenStatus(false);
-                if (survey.status !== st) onSetStatus(st);
+                if (effStatus !== st) onSetStatus(st);
               }}
               className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-white/5 transition-colors"
               style={{ color: STATUS_META[st].color }}

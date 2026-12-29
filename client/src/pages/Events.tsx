@@ -3,6 +3,7 @@ import SmartImage from '../components/ui/SmartImage';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, Calendar, MapPin, DollarSign, ArrowLeft, Clock, Camera, Image, ChevronRight, User } from 'lucide-react';
 import { eventsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { showToast, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/NexusInput';
 import NexusFormModal from '../components/common/NexusFormModal';
@@ -22,6 +23,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 const DEFAULT_FORM = { title: '', description: '', date: '', location: '', status: 'planned', responsiblePerson: '', budget: 0, imageUrl: '' };
 
 export default function Events() {
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['super_admin', 'руководитель', 'информационный']);
+  const canDelete = hasRole(['super_admin', 'руководитель']);
   const {
     items: events, isLoading, showModal, setShowModal,
     editing, setEditing, search, setSearch, form, setForm,
@@ -127,8 +131,12 @@ export default function Events() {
               <h1 className="text-2xl font-bold font-mono text-gray-200">{viewing.title}</h1>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => { setViewing(null); openEdit(viewing); }} className="p-2 rounded-lg hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>
-              <button onClick={() => onDeleteEvent(viewing)} className="p-2 rounded-lg hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-4 h-4 text-red-400" /></button>
+              {canWrite && (
+                <button onClick={() => { setViewing(null); openEdit(viewing); }} className="p-2 rounded-lg hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>
+              )}
+              {canDelete && (
+                <button onClick={() => onDeleteEvent(viewing)} className="p-2 rounded-lg hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-4 h-4 text-red-400" /></button>
+              )}
             </div>
           </div>
 
@@ -167,24 +175,26 @@ export default function Events() {
           <div className="mt-6 pt-4 border-t border-white/5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-mono font-bold" style={{ color: 'var(--color-primary)' }}>// БЛОКИ ({blocks.length})</h3>
-              <button onClick={() => setShowBlockForm(!showBlockForm)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: 'var(--color-primary)', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <Plus className="w-3 h-3" /> Добавить
-              </button>
+              {canWrite && (
+                <button onClick={() => setShowBlockForm(!showBlockForm)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: 'var(--color-primary)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <Plus className="w-3 h-3" /> Добавить
+                </button>
+              )}
             </div>
 
             <AnimatePresence>
-              {showBlockForm && (
+              {showBlockForm && canWrite && (
                 <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
                   className="nx-tile rounded-xl p-4 mb-3 space-y-3 overflow-hidden">
                   <input value={blockForm.title} onChange={e => setBlockForm({ ...blockForm, title: e.target.value })}
-                    placeholder="Название блока" className="w-full px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                    placeholder="Название блока" className="w-full px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                   <textarea value={blockForm.description} onChange={e => setBlockForm({ ...blockForm, description: e.target.value })}
-                    placeholder="Описание" rows={2} className="w-full px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono resize-none" />
+                    placeholder="Описание" rows={2} className="w-full px-3 py-2 rounded-lg cyber-input text-sm font-mono resize-none" />
                   <div className="grid grid-cols-2 gap-3">
                     <input value={blockForm.responsiblePerson} onChange={e => setBlockForm({ ...blockForm, responsiblePerson: e.target.value })}
-                      placeholder="Ответственный" className="px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                      placeholder="Ответственный" className="px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                     <input type="date" value={blockForm.deadline} onChange={e => setBlockForm({ ...blockForm, deadline: e.target.value })}
-                      className="px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                      className="px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                   </div>
                   <div className="flex gap-2">
                     <button onClick={() => setShowBlockForm(false)} className="flex-1 py-2 rounded-lg text-xs font-mono text-gray-400 hover:bg-white/5 border border-gray-700 nx-press">Отмена</button>
@@ -211,9 +221,11 @@ export default function Events() {
                           className="overflow-hidden border-t border-white/5">
                           <div className="px-4 pb-3 pt-2">
                             {block.description && <p className="text-xs text-gray-400 mb-2 whitespace-pre-wrap">{block.description}</p>}
-                            <button onClick={() => handleDeleteBlock(block.id)} className="text-[10px] font-mono text-red-400 hover:text-red-300 transition-colors">
-                              <Trash2 className="w-3 h-3 inline mr-1" /> Удалить блок
-                            </button>
+                            {canWrite && (
+                              <button onClick={() => handleDeleteBlock(block.id)} className="text-[10px] font-mono text-red-400 hover:text-red-300 transition-colors">
+                                <Trash2 className="w-3 h-3 inline mr-1" /> Удалить блок
+                              </button>
+                            )}
                           </div>
                         </motion.div>
                       )}
@@ -232,6 +244,8 @@ export default function Events() {
           </div>
           </div>
         </div>
+        <ConfirmModal isOpen={confirmState.isOpen} onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }} onCancel={closeConfirm}
+          title={confirmState.title} message={confirmState.message} type={confirmState.type} />
       </div>
     );
   }
@@ -250,17 +264,19 @@ export default function Events() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ПОИСК..."
-              className="pl-9 pr-4 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)] w-44" />
+              className="pl-9 pr-4 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none w-44" />
           </div>
           <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
-            className="px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none">
+            className="px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none">
             <option value="">ВСЕ СТАТУСЫ</option>
             {Object.entries(STATUS_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
-          <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
-            >
-            <Plus className="w-4 h-4" /> ДОБАВИТЬ
-          </button>
+          {canWrite && (
+            <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
+              >
+              <Plus className="w-4 h-4" /> ДОБАВИТЬ
+            </button>
+          )}
         </div>
       </div>
 
@@ -283,10 +299,12 @@ export default function Events() {
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded mt-1 inline-block"
                       style={{ backgroundColor: `${sc.color}20`, color: sc.color }}>{sc.label}</span>
                   </div>
-                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={ev => ev.stopPropagation()}>
-                    <button onClick={() => openEdit(e)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>
-                    <button onClick={() => onDeleteEvent(e)} className="p-1 rounded hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
-                  </div>
+                  {(canWrite || canDelete) && (
+                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={ev => ev.stopPropagation()}>
+                      {canWrite && <button onClick={() => openEdit(e)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>}
+                      {canDelete && <button onClick={() => onDeleteEvent(e)} className="p-1 rounded hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>}
+                    </div>
+                  )}
                 </div>
                 {e.description && <p className="font-mono text-xs text-gray-500 mb-2 line-clamp-2">{e.description}</p>}
                 <div className="space-y-1 text-[10px] font-mono text-gray-400">
@@ -303,8 +321,8 @@ export default function Events() {
             <EmptyState
               icon={<Calendar className="w-7 h-7" style={{ color: 'var(--color-primary)' }} />}
               title="МЕРОПРИЯТИЙ НЕТ"
-              actionLabel="СОЗДАТЬ ПЕРВОЕ"
-              onAction={openCreate}
+              actionLabel={canWrite ? 'СОЗДАТЬ ПЕРВОЕ' : undefined}
+              onAction={canWrite ? openCreate : undefined}
             />
           </div>
         )}

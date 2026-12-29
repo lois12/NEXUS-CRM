@@ -21,7 +21,11 @@ export default function Login() {
   const { login, loginWithToken } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const returnTo = searchParams.get('returnTo');
+  const rawReturnTo = searchParams.get('returnTo');
+  const safeReturnTo =
+    rawReturnTo && rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') && !rawReturnTo.startsWith('/\\')
+      ? rawReturnTo
+      : '/';
 
   useEffect(() => {
     try {
@@ -34,8 +38,8 @@ export default function Login() {
   }, []);
 
   const handleGlitchComplete = useCallback(() => {
-    navigate(returnTo || '/');
-  }, [navigate, returnTo]);
+    navigate(safeReturnTo);
+  }, [navigate, safeReturnTo]);
 
   const handleQRLogin = useCallback((token: string, user: any) => {
     loginWithToken(token, user);

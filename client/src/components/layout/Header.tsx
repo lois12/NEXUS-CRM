@@ -121,14 +121,22 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
   }, []);
 
   useEffect(() => {
-    if (searchQuery.length < 2) { setSearchResults([]); return; }
+    let cancelled = false;
+    const q = searchQuery.trim();
+    setSearchResults([]);
+    if (q.length < 2) return;
     const timeout = setTimeout(async () => {
       try {
-        const res = await searchApi.search(searchQuery);
-        if (res.success && res.data) setSearchResults(res.data);
-      } catch {}
+        const res = await searchApi.search(q);
+        if (!cancelled && res.success && res.data) setSearchResults(res.data);
+      } catch {
+        if (!cancelled) setSearchResults([]);
+      }
     }, 200);
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [searchQuery]);
 
   return (

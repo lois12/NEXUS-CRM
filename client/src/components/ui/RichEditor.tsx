@@ -89,6 +89,14 @@ export default function RichEditor({ content, onChange, placeholder = '// ВВЕ
   });
 
   useEffect(() => {
+    if (!editor || content === undefined) return;
+    const currentHtml = editor.getHTML();
+    if (content !== currentHtml && !(content === '' && editor.isEmpty)) {
+      editor.commands.setContent(content || '', { emitUpdate: false });
+    }
+  }, [editor, content]);
+
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (colorRef.current && !colorRef.current.contains(e.target as Node)) setShowColorPicker(false);
       if (linkRef.current && !linkRef.current.contains(e.target as Node)) setShowLinkInput(false);
@@ -100,8 +108,11 @@ export default function RichEditor({ content, onChange, placeholder = '// ВВЕ
   if (!editor) return null;
 
   const addLink = () => {
-    if (linkUrl) {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: linkUrl }).run();
+    const raw = linkUrl.trim();
+    if (!raw) return;
+    const normalized = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) ? raw : `https://${raw}`;
+    if (/^(https?:\/\/|\/)/i.test(normalized)) {
+      editor.chain().focus().extendMarkRange('link').setLink({ href: normalized }).run();
       setLinkUrl('');
       setShowLinkInput(false);
     }

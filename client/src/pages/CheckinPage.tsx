@@ -116,7 +116,12 @@ export default function CheckinPage() {
             </div>
             <h2 className="font-mono text-lg font-bold" style={{ color: '#eab308' }}>УЖЕ ПОДТВЕРЖДЕНО</h2>
             <p className="font-mono text-sm text-gray-200">{data.contactName}</p>
-            {data.updatedAt && <p className="font-mono text-xs text-gray-400">Время: {new Date(data.updatedAt).toLocaleString('ru-RU')}</p>}
+            {data.updatedAt && (() => {
+              const raw = String(data.updatedAt);
+              const iso = /[TzZ]/.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`;
+              const d = new Date(iso);
+              return <p className="font-mono text-xs text-gray-400">Время: {Number.isNaN(d.getTime()) ? raw : d.toLocaleString('ru-RU')}</p>;
+            })()}
           </>
         )}
 

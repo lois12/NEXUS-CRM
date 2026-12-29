@@ -11,10 +11,26 @@ import {
   Play, Circle, CheckCircle2, Target, GitBranch, ZoomIn, Sliders, Link, Eye,
 } from 'lucide-react';
 import { projectsApi } from '../services/api';
-import { showToast } from '../components/ui/NexusModal';
+import { useAuth } from '../context/AuthContext';
+import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
 import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
+
+const MEDIA_GRID_PRESETS = [
+  { label: 'S', cols: 'grid-cols-3 md:grid-cols-4 lg:grid-cols-6', imgH: 'h-24' },
+  { label: 'M', cols: 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4', imgH: 'h-36' },
+  { label: 'L', cols: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3', imgH: 'h-48' },
+  { label: 'XL', cols: 'grid-cols-1 md:grid-cols-2', imgH: 'h-64' },
+] as const;
+
+function isSafeLinkUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  const url = String(raw).trim();
+  if (!url) return false;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  return /^https?:\/\//i.test(url);
+}
 
 interface Project {
   id: string; title: string; description: string; status: string; priority: string;
@@ -94,6 +110,10 @@ function formatFileSize(bytes: number): string {
 
 export default function Projects() {
   const location = useLocation();
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['super_admin', 'руководитель', 'информационный', 'документовед']);
+  const canDelete = hasRole(['super_admin', 'руководитель']);
+  const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
   const [projects, setProjects] = useCachedState<Project[]>('projects:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('projects:list'));
   const [search, setSearch] = useState(() => {
@@ -118,20 +138,15 @@ export default function Projects() {
   const [previewDoc, setPreviewDoc] = useState<ProjectDocument | null>(null);
   const [mediaGridSize, setMediaGridSize] = useState(() => {
     const saved = localStorage.getItem('nexus_projects_media_grid');
-    return saved ? parseInt(saved) : 2;
+    const parsed = saved !== null ? parseInt(saved, 10) : 2;
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < MEDIA_GRID_PRESETS.length ? parsed : 2;
   });
   const fileRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  const MEDIA_GRID_PRESETS = [
-    { label: 'S', cols: 'grid-cols-3 md:grid-cols-4 lg:grid-cols-6', imgH: 'h-24' },
-    { label: 'M', cols: 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4', imgH: 'h-36' },
-    { label: 'L', cols: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3', imgH: 'h-48' },
-    { label: 'XL', cols: 'grid-cols-1 md:grid-cols-2', imgH: 'h-64' },
-  ];
-  const mediaPreset = MEDIA_GRID_PRESETS[mediaGridSize];
+  const mediaPreset = MEDIA_GRID_PRESETS[mediaGridSize] || MEDIA_GRID_PRESETS[1];
 
   useEffect(() => { localStorage.setItem('nexus_projects_media_grid', String(mediaGridSize)); }, [mediaGridSize]);
 
@@ -173,19 +188,23 @@ export default function Projects() {
 
   const handleAddLink = async () => {
     if (!viewing || !linkForm.title || !linkForm.url) return;
+    if (!isSafeLinkUrl(linkForm.url)) {
+      showToast('Ссылка должна начинаться с http://, https:// или /', 'error');
+      return;
+    }
     try {
       await projectsApi.createLink(viewing.id, linkForm);
       setLinkForm({ title: '', url: '', description: '' });
       setShowLinkForm(false);
       fetchLinks(viewing.id);
       showToast('Ссылка добавлена', 'success');
-    } catch { showToast('Ошибка', 'error'); }
+    } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
   };
 
   const handleDeleteLink = async (linkId: string) => {
     if (!viewing) return;
     try { await projectsApi.deleteLink(viewing.id, linkId); fetchLinks(viewing.id); showToast('Удалено', 'success'); }
-    catch { showToast('Ошибка', 'error'); }
+    catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
   };
 
   const fetchProjects = async () => {
@@ -208,12 +227,14 @@ export default function Projects() {
 
   // CRUD
   const openCreate = () => {
+    if (!canWrite) return;
     setEditing(null);
     setForm({ title: '', description: '', status: 'active', priority: 'medium', startDate: '', endDate: '', responsiblePerson: '', budget: 0, progress: 0 });
     setShowModal(true);
   };
 
   const openEdit = (p: Project) => {
+    if (!canWrite) return;
     setEditing(p);
     setForm({ title: p.title, description: p.description, status: p.status, priority: p.priority, startDate: p.startDate || '', endDate: p.endDate || '', responsiblePerson: p.responsiblePerson, budget: p.budget, progress: p.progress });
     setShowModal(true);
@@ -224,19 +245,36 @@ export default function Projects() {
     try {
       if (editing) {
         await projectsApi.update(editing.id, form);
+        if (viewing && viewing.id === editing.id) {
+          setViewing(prev => prev && prev.id === editing.id ? { ...prev, ...form } : prev);
+        }
         showToast('Проект обновлён', 'success');
       } else {
         await projectsApi.create(form);
         showToast('Проект создан', 'success');
       }
       setShowModal(false);
-      fetchProjects();
-    } catch { showToast('Ошибка', 'error'); }
+      await fetchProjects();
+      if (viewing && editing && viewing.id === editing.id) {
+        const refreshed = await projectsApi.getAll();
+        if (refreshed.success && refreshed.data) {
+          const found = refreshed.data.find((p: Project) => p.id === viewing.id);
+          if (found) setViewing(found);
+        }
+      }
+    } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
   };
 
-  const handleDelete = async (id: string) => {
-    try { await projectsApi.delete(id); showToast('Удалено', 'success'); if (viewing?.id === id) setViewing(null); fetchProjects(); }
-    catch { showToast('Ошибка', 'error'); }
+  const handleDelete = (p: Project) => {
+    if (!canDelete) return;
+    showConfirm('УДАЛИТЬ ПРОЕКТ?', `Проект «${p.title}» будет удалён безвозвратно.`, async () => {
+      try {
+        await projectsApi.delete(p.id);
+        showToast('Удалено', 'success');
+        if (viewing?.id === p.id) setViewing(null);
+        fetchProjects();
+      } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
+    }, 'danger');
   };
 
   // Image upload
@@ -489,7 +527,9 @@ export default function Projects() {
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded" style={{ backgroundColor: `${PRIORITY_CONFIG[viewing.priority]?.color}20`, color: PRIORITY_CONFIG[viewing.priority]?.color }}>{PRIORITY_CONFIG[viewing.priority]?.label}</span>
               </div>
             </div>
-            <button onClick={() => openEdit(viewing)} className="p-2 rounded-lg hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>
+            {canWrite && (
+              <button onClick={() => openEdit(viewing)} className="p-2 rounded-lg hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>
+            )}
           </div>
         </div>
 
@@ -551,10 +591,12 @@ export default function Projects() {
                   </div>
                 </div>
                 <div><span className="text-gray-500 font-mono text-xs block mb-2">ОПИСАНИЕ</span><p className="text-gray-300 text-sm whitespace-pre-wrap">{viewing.description || 'Нет описания'}</p></div>
-                <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-50' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
-                  <Upload className="w-3.5 h-3.5" /> {uploading ? 'ЗАГРУЗКА...' : 'ЗАГРУЗИТЬ ОБЛОЖКУ'}
-                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} disabled={uploading} />
-                </label>
+                {canWrite && (
+                  <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-50' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
+                    <Upload className="w-3.5 h-3.5" /> {uploading ? 'ЗАГРУЗКА...' : 'ЗАГРУЗИТЬ ОБЛОЖКУ'}
+                    <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} disabled={uploading} />
+                  </label>
+                )}
               </div>
             )}
 
@@ -585,14 +627,16 @@ export default function Projects() {
                         </button>
                       ))}
                     </div>
-                    <label className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-70 pointer-events-none' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
-                      {uploading ? (
-                        <><span className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }} /> ЗАГРУЗКА...</>
-                      ) : (
-                        <><Upload className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ</>
-                      )}
-                      <input ref={mediaRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleUploadMedia} disabled={uploading} />
-                    </label>
+                    {canWrite && (
+                      <label className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-70 pointer-events-none' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
+                        {uploading ? (
+                          <><span className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }} /> ЗАГРУЗКА...</>
+                        ) : (
+                          <><Upload className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ</>
+                        )}
+                        <input ref={mediaRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleUploadMedia} disabled={uploading} />
+                      </label>
+                    )}
                   </div>
                 </div>
                 {(() => {
@@ -654,15 +698,17 @@ export default function Projects() {
                               >
                                 <Download className="w-3 h-3 text-white" />
                               </a>
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
-                                className="p-1.5 rounded bg-black/65 hover:bg-red-500/80 nx-press"
-                                title="Удалить"
-                                aria-label="Удалить"
-                              >
-                                <Trash2 className="w-3 h-3 text-white" />
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
+                                  className="p-1.5 rounded bg-black/65 hover:bg-red-500/80 nx-press"
+                                  title="Удалить"
+                                  aria-label="Удалить"
+                                >
+                                  <Trash2 className="w-3 h-3 text-white" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -702,14 +748,16 @@ export default function Projects() {
                         </button>
                       ))}
                     </div>
-                    <label className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-70 pointer-events-none' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
-                      {uploading ? (
-                        <><span className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }} /> ЗАГРУЗКА...</>
-                      ) : (
-                        <><Upload className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ</>
-                      )}
-                      <input ref={docRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json" multiple className="hidden" onChange={handleUploadDoc} disabled={uploading} />
-                    </label>
+                    {canWrite && (
+                      <label className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs cursor-pointer transition-all nx-press ${uploading ? 'opacity-70 pointer-events-none' : 'hover:bg-white/10'}`} style={{ border: '1px solid rgba(255,255,255,0.1)' }}>
+                        {uploading ? (
+                          <><span className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--color-primary)', borderTopColor: 'transparent' }} /> ЗАГРУЗКА...</>
+                        ) : (
+                          <><Upload className="w-3.5 h-3.5" /> ЗАГРУЗИТЬ</>
+                        )}
+                        <input ref={docRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json" multiple className="hidden" onChange={handleUploadDoc} disabled={uploading} />
+                      </label>
+                    )}
                   </div>
                 </div>
                 {(() => {
@@ -759,15 +807,17 @@ export default function Projects() {
                                 >
                                   <Download className="w-3 h-3" />
                                 </a>
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
-                                  className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 text-[10px] nx-press"
-                                  aria-label="Удалить"
-                                  title="Удалить"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.id); }}
+                                    className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 text-[10px] nx-press"
+                                    aria-label="Удалить"
+                                    title="Удалить"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -785,9 +835,11 @@ export default function Projects() {
               <div className="glass rounded-xl p-6">
                 <div className="flex items-center justify-between mb-6">
                   <span className="font-mono text-xs text-gray-400">ПРОЦЕСС РЕАЛИЗАЦИИ</span>
-                  <button onClick={openAddPoint} className="btn-primary nx-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs font-bold" >
-                    <Plus className="w-3.5 h-3.5" /> ДОБАВИТЬ ТОЧКУ
-                  </button>
+                  {canWrite && (
+                    <button onClick={openAddPoint} className="btn-primary nx-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs font-bold" >
+                      <Plus className="w-3.5 h-3.5" /> ДОБАВИТЬ ТОЧКУ
+                    </button>
+                  )}
                 </div>
 
                 {timeline.length === 0 ? (
@@ -826,10 +878,12 @@ export default function Projects() {
                                     <span className="text-[10px] font-mono px-2 py-0.5 rounded" style={{ backgroundColor: `${cfg.color}20`, color: cfg.color }}>{cfg.label}</span>
                                     <span className="font-mono text-sm text-gray-200">{point.title}</span>
                                   </div>
-                                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button onClick={() => openEditPoint(point)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>
-                                    <button onClick={() => handleDeletePoint(point.id)} className="p-1 rounded hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
-                                  </div>
+                                  {(canWrite || canDelete) && (
+                                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      {canWrite && <button onClick={() => openEditPoint(point)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Редактировать"><Edit3 className="w-3.5 h-3.5 text-gray-400" /></button>}
+                                      {canDelete && <button onClick={() => handleDeletePoint(point.id)} className="p-1 rounded hover:bg-red-500/20 nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>}
+                                    </div>
+                                  )}
                                 </div>
                                 {point.date && <p className="font-mono text-[10px] text-gray-500 mb-1"><Calendar className="w-3 h-3 inline mr-1" />{point.date}</p>}
                                 {point.description && <p className="font-mono text-xs text-gray-400">{point.description}</p>}
@@ -849,20 +903,22 @@ export default function Projects() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-mono font-bold" style={{ color: 'var(--color-primary)' }}>// ССЫЛКИ ({links.length})</h3>
-                  <button onClick={() => setShowLinkForm(!showLinkForm)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: 'var(--color-primary)', border: '1px solid rgba(255,255,255,0.1)' }}>
-                    <Plus className="w-3 h-3" /> Добавить
-                  </button>
+                  {canWrite && (
+                    <button onClick={() => setShowLinkForm(!showLinkForm)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors hover:bg-white/5 nx-press" style={{ color: 'var(--color-primary)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <Plus className="w-3 h-3" /> Добавить
+                    </button>
+                  )}
                 </div>
                 <AnimatePresence>
-                  {showLinkForm && (
+                  {showLinkForm && canWrite && (
                     <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
                       className="glass-card rounded-xl p-4 space-y-3 overflow-hidden">
                       <input value={linkForm.title} onChange={e => setLinkForm({ ...linkForm, title: e.target.value })}
-                        placeholder="Название" className="w-full px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                        placeholder="Название" className="w-full px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                       <input value={linkForm.url} onChange={e => setLinkForm({ ...linkForm, url: e.target.value })}
-                        placeholder="https://..." className="w-full px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                        placeholder="https://..." className="w-full px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                       <input value={linkForm.description} onChange={e => setLinkForm({ ...linkForm, description: e.target.value })}
-                        placeholder="Описание (необязательно)" className="w-full px-3 py-2 rounded-lg bg-black/30 border border-gray-700 text-sm text-gray-200 font-mono" />
+                        placeholder="Описание (необязательно)" className="w-full px-3 py-2 rounded-lg cyber-input text-sm font-mono" />
                       <div className="flex gap-2">
                         <button onClick={() => setShowLinkForm(false)} className="flex-1 py-2 rounded-lg text-xs font-mono text-gray-400 hover:bg-white/5 border border-gray-700 nx-press">Отмена</button>
                         <button onClick={handleAddLink} className="btn-primary nx-press flex-1 py-2 rounded-lg text-xs font-mono font-bold" >Добавить</button>
@@ -876,12 +932,18 @@ export default function Projects() {
                       <div key={link.id} className="glass-card rounded-xl px-4 py-3 flex items-center gap-3 group">
                         <Link className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
                         <div className="flex-1 min-w-0">
-                          <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-gray-200 hover:underline truncate block">{link.title}</a>
+                          {isSafeLinkUrl(link.url) ? (
+                            <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-gray-200 hover:underline truncate block">{link.title}</a>
+                          ) : (
+                            <span className="text-sm font-medium text-gray-200 truncate block" title={String(link.url || '')}>{link.title}</span>
+                          )}
                           {link.description && <p className="text-[10px] text-gray-500 truncate">{link.description}</p>}
                         </div>
-                        <button onClick={() => handleDeleteLink(link.id)} className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-red-500/10 transition-all nx-press" aria-label="Удалить">
-                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                        </button>
+                        {canDelete && (
+                          <button onClick={() => handleDeleteLink(link.id)} className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-red-500/10 transition-all nx-press" aria-label="Удалить">
+                            <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -953,6 +1015,18 @@ export default function Projects() {
             onClose={() => setPreviewDoc(null)}
           />
         )}
+
+        {/* Create/Edit Modal (also available in Detail View) */}
+        {renderProjectModal()}
+
+        <ConfirmModal
+          isOpen={confirmState.isOpen}
+          onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }}
+          onCancel={closeConfirm}
+          title={confirmState.title}
+          message={confirmState.message}
+          type={confirmState.type}
+        />
       </div>
     );
   }
@@ -965,9 +1039,11 @@ export default function Projects() {
           <h1 className="text-2xl md:text-3xl font-bold font-mono neon-text" style={{ color: 'var(--color-primary)' }}>ПРОЕКТЫ</h1>
           <p className="text-gray-400 font-mono text-sm mt-1">// {projects.length} ПРОЕКТОВ</p>
         </div>
-        <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold" >
-          <Plus className="w-4 h-4" /> СОЗДАТЬ
-        </button>
+        {canWrite && (
+          <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold" >
+            <Plus className="w-4 h-4" /> СОЗДАТЬ
+          </button>
+        )}
       </div>
 
       <div className="nx-divider" />
@@ -975,9 +1051,9 @@ export default function Projects() {
       <div className="flex gap-3">
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="// ПОИСК..." className="w-full pl-10 pr-4 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)] [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="// ПОИСК..." className="w-full pl-10 pr-4 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]" />
         </div>
-        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-3 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
+        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-3 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
           <option value="all">ВСЕ</option>
           {Object.entries(STATUS_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
@@ -997,7 +1073,9 @@ export default function Projects() {
             )}
             <div className="flex items-start justify-between mb-2">
               <h3 className="font-mono text-sm font-bold text-gray-200 truncate flex-1">{p.title}</h3>
-              <button onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }} className="p-1 rounded hover:bg-red-500/20 opacity-0 group-hover:opacity-100 transition-opacity nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
+              {canDelete && (
+                <button onClick={(e) => { e.stopPropagation(); handleDelete(p); }} className="p-1 rounded hover:bg-red-500/20 opacity-0 group-hover:opacity-100 transition-opacity nx-press" aria-label="Удалить"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
+              )}
             </div>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: `${STATUS_CONFIG[p.status]?.color}20`, color: STATUS_CONFIG[p.status]?.color }}>{STATUS_CONFIG[p.status]?.label}</span>
@@ -1015,7 +1093,21 @@ export default function Projects() {
         ))}
       </div>
 
-      {/* Create/Edit Modal */}
+      {renderProjectModal()}
+
+      <ConfirmModal
+        isOpen={confirmState.isOpen}
+        onConfirm={() => { confirmState.onConfirm(); closeConfirm(); }}
+        onCancel={closeConfirm}
+        title={confirmState.title}
+        message={confirmState.message}
+        type={confirmState.type}
+      />
+    </div>
+  );
+
+  function renderProjectModal() {
+    return (
       <AnimatePresence>
         {showModal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 flex items-center justify-center z-[100] p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => setShowModal(false)}>
@@ -1025,23 +1117,23 @@ export default function Projects() {
                 <button onClick={() => setShowModal(false)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Закрыть"><X className="w-5 h-5 text-gray-400" /></button>
               </div>
               <div className="space-y-3">
-                <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="// НАЗВАНИЕ ПРОЕКТА" className="w-full px-4 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)]" />
-                <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="// ОПИСАНИЕ" rows={3} className="w-full px-4 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)] resize-none" />
+                <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="// НАЗВАНИЕ ПРОЕКТА" className="w-full px-4 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none" />
+                <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="// ОПИСАНИЕ" rows={3} className="w-full px-4 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none resize-none" />
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="font-mono text-xs text-gray-500 mb-1 block">СТАТУС</label>
-                    <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none">
+                    <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none">
                       {Object.entries(STATUS_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select>
                   </div>
                   <div><label className="font-mono text-xs text-gray-500 mb-1 block">ПРИОРИТЕТ</label>
-                    <select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none">
+                    <select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none">
                       {Object.entries(PRIORITY_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select>
                   </div>
-                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">НАЧАЛО</label><input type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none" /></div>
-                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">КОНЕЦ</label><input type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none" /></div>
-                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">ОТВЕТСТВЕННЫЙ</label><input value={form.responsiblePerson} onChange={e => setForm({ ...form, responsiblePerson: e.target.value })} placeholder="// ИМЯ" className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none" /></div>
-                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">БЮДЖЕТ (₽)</label><input type="number" value={form.budget} onChange={e => setForm({ ...form, budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none" /></div>
+                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">НАЧАЛО</label><input type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none" /></div>
+                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">КОНЕЦ</label><input type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none" /></div>
+                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">ОТВЕТСТВЕННЫЙ</label><input value={form.responsiblePerson} onChange={e => setForm({ ...form, responsiblePerson: e.target.value })} placeholder="// ИМЯ" className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none" /></div>
+                  <div><label className="font-mono text-xs text-gray-500 mb-1 block">БЮДЖЕТ (₽)</label><input type="number" value={form.budget} onChange={e => setForm({ ...form, budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none" /></div>
                 </div>
                 <div><label className="font-mono text-xs text-gray-500 mb-1 block">ПРОГРЕСС: {form.progress}%</label><input type="range" min="0" max="100" value={form.progress} onChange={e => setForm({ ...form, progress: Number(e.target.value) })} className="w-full accent-[var(--color-primary)]" /></div>
               </div>
@@ -1053,6 +1145,6 @@ export default function Projects() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
+    );
+  }
 }

@@ -88,6 +88,10 @@ export default function Users() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.roles || formData.roles.length === 0) {
+      showToast('Выберите хотя бы одну роль', 'error');
+      return;
+    }
     try {
       const payload = { ...formData, role: (formData.roles[0] || 'редактор') as UserRole, roles: formData.roles };
       if (editingUser) {
@@ -101,7 +105,9 @@ export default function Users() {
       setEditingUser(null);
       resetForm();
       fetchUsers();
-    } catch (error) { showToast('Ошибка', 'error'); }
+    } catch (error: any) {
+      showToast(error?.response?.data?.error || 'Ошибка', 'error');
+    }
   };
 
   const handleDelete = (user: UserType) => {
@@ -276,7 +282,7 @@ export default function Users() {
             className="fixed inset-0 flex items-center justify-center z-[100] p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               className="rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto"
-              style={{ border: '1px solid var(--color-border)', backgroundColor: 'rgba(15,15,25,0.95)', backdropFilter: 'blur(20px)' }}>
+              style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-card)', backdropFilter: 'blur(20px)' }}>
               <div className="flex items-center justify-between mb-5">
                 <h2 className="font-mono text-lg font-bold neon-text" style={{ color: 'var(--color-primary)' }}>
                   {editingUser ? 'РЕДАКТИРОВАТЬ' : 'НОВЫЙ ПОЛЬЗОВАТЕЛЬ'}

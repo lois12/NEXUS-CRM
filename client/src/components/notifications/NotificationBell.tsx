@@ -84,9 +84,12 @@ export default function NotificationBell() {
   };
 
   const formatTime = (dateStr: string) => {
-    const date = new Date(dateStr);
+    if (!dateStr) return '';
+    const iso = /[TzZ]/.test(dateStr) ? dateStr : `${dateStr.replace(' ', 'T')}Z`;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
     const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
+    const diffMs = Math.max(0, now.getTime() - date.getTime());
     const diffMin = Math.floor(diffMs / 60000);
     if (diffMin < 1) return 'сейчас';
     if (diffMin < 60) return `${diffMin}м`;

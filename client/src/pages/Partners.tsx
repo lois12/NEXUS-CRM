@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, X, Building2, Mail, Phone, MapPin, Send, ArrowLeft } from 'lucide-react';
 import { Partner } from '../types';
 import { partnersApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusTextarea, NexusSelect } from '../components/common/NexusInput';
 import NexusFormModal from '../components/common/NexusFormModal';
@@ -27,6 +28,9 @@ function saveCategories(cats: string[]) {
 }
 
 export default function Partners() {
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['super_admin', 'руководитель', 'редактор']);
+  const canDelete = hasRole(['super_admin', 'руководитель']);
   const [partners, setPartners] = useCachedState<Partner[]>('partners:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('partners:list'));
   const [showModal, setShowModal] = useState(false);
@@ -62,12 +66,23 @@ export default function Partners() {
     : [];
 
   const openCreate = () => {
+    if (!canWrite) return;
     setEditing(null);
-    setForm({ name: '', category: activeCategory || '', contactPerson: '', email: '', phone: '', address: '', inn: '', notes: '' });
+    setForm({
+      name: '',
+      category: activeCategory && activeCategory !== 'Без категории' ? activeCategory : '',
+      contactPerson: '',
+      email: '',
+      phone: '',
+      address: '',
+      inn: '',
+      notes: '',
+    });
     setShowModal(true);
   };
 
   const openEdit = (p: Partner) => {
+    if (!canWrite) return;
     setEditing(p);
     setForm({ name: p.name, category: (p as any).category || '', contactPerson: p.contactPerson, email: p.email, phone: p.phone, address: p.address, inn: p.inn, notes: p.notes });
     setShowModal(true);
@@ -89,6 +104,7 @@ export default function Partners() {
   };
 
   const handleDelete = (p: Partner) => {
+    if (!canDelete) return;
     showConfirm('УДАЛИТЬ?', `"${p.name}" будет удалён.`, async () => {
       try { await partnersApi.delete(p.id); showToast('Удалено', 'success'); fetchData(); }
       catch (e) { showToast('Ошибка', 'error'); }
@@ -96,6 +112,7 @@ export default function Partners() {
   };
 
   const addCategory = () => {
+    if (!canWrite) return;
     const name = newCat.trim();
     if (!name || categories.includes(name)) return;
     const updated = [...categories, name];
@@ -105,10 +122,18 @@ export default function Partners() {
   };
 
   const removeCategory = (cat: string) => {
-    if (DEFAULT_CATEGORIES.includes(cat)) return;
+    if (!canWrite || DEFAULT_CATEGORIES.includes(cat)) return;
+    const affected = partners.filter(p => (p as any).category === cat);
     const updated = categories.filter(c => c !== cat);
     setCategories(updated);
     saveCategories(updated);
+    if (affected.length > 0) {
+      const affectedIds = new Set(affected.map(p => p.id));
+      setPartners(prev => prev.map(p => affectedIds.has(p.id) ? (Object.assign({}, p, { category: '' }) as Partner) : p));
+      Promise.allSettled(affected.map(p => partnersApi.update(p.id, { category: '' } as any)))
+        .then(() => fetchData());
+      showToast(`Категория «${cat}» удалена, партнёры перенесены в «Без категории»`, 'info');
+    }
   };
 
   const getShareText = (p: Partner) =>
@@ -136,9 +161,11 @@ export default function Partners() {
             </h1>
             <p className="text-gray-400 mt-1 font-mono text-sm">// {partners.length} ПАРТНЁРОВ • {categories.length} КАТЕГОРИЙ</p>
           </div>
-          <button onClick={() => setShowCatModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold glass hover:bg-white/10 nx-press">
-            <Plus className="w-4 h-4" /> КАТЕГОРИЯ
-          </button>
+          {canWrite && (
+            <button onClick={() => setShowCatModal(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold glass hover:bg-white/10 nx-press">
+              <Plus className="w-4 h-4" /> КАТЕГОРИЯ
+            </button>
+          )}
         </div>
 
         {/* Category tiles */}
@@ -194,9 +221,9 @@ export default function Partners() {
                 </div>
                 <div className="space-y-2 mb-4 max-h-60 overflow-y-auto">
                   {categories.map(c => (
-                    <div key={c} className="flex items-center justify-between px-3 py-2 rounded-lg bg-black/20">
+                    <div key={c} className="flex items-center justify-between px-3 py-2 rounded-lg bg-white/5">
                       <span className="font-mono text-sm text-gray-200">{c} <span className="text-gray-500">({catCounts[c] || 0})</span></span>
-                      {!DEFAULT_CATEGORIES.includes(c) && (
+                      {canWrite && !DEFAULT_CATEGORIES.includes(c) && (
                         <button onClick={() => removeCategory(c)} className="p-1 rounded hover:bg-red-500/20" aria-label="Удалить категорию"><Trash2 className="w-3.5 h-3.5 text-red-400" /></button>
                       )}
                     </div>
@@ -204,7 +231,7 @@ export default function Partners() {
                 </div>
                 <div className="flex gap-2">
                   <input value={newCat} onChange={e => setNewCat(e.target.value)} placeholder="// НОВАЯ КАТЕГОРИЯ"
-                    className="flex-1 px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)]"
+                    className="flex-1 px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none"
                     onKeyDown={e => e.key === 'Enter' && addCategory()} />
                   <button onClick={addCategory} className="btn-primary px-4 py-2 rounded-lg font-mono text-sm font-bold"
                     >+</button>
@@ -238,22 +265,26 @@ export default function Partners() {
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ПОИСК..."
               className="pl-9 pr-4 py-2 rounded-lg focus:border-[var(--color-primary)] [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)] w-full sm:w-48" />
           </div>
-          <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
-            >
-            <Plus className="w-4 h-4" /> ДОБАВИТЬ
-          </button>
+          {canWrite && (
+            <button onClick={openCreate} className="btn-primary nx-press flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
+              >
+              <Plus className="w-4 h-4" /> ДОБАВИТЬ
+            </button>
+          )}
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 content-start">
-        {filtered.filter(p => !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.contactPerson.toLowerCase().includes(search.toLowerCase())).map(p => (
+        {filtered.filter(p => !search || (p.name || '').toLowerCase().includes(search.toLowerCase()) || (p.contactPerson || '').toLowerCase().includes(search.toLowerCase())).map(p => (
           <motion.div key={p.id} layout className="nx-tile p-4 group">
             <div className="flex items-start justify-between mb-3">
               <h3 className="font-mono text-sm font-bold text-gray-200">{p.name}</h3>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button onClick={() => openEdit(p)} className="p-1.5 rounded hover:bg-white/10" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>
-                <button onClick={() => handleDelete(p)} className="p-1.5 rounded hover:bg-red-500/20" aria-label="Удалить"><Trash2 className="w-4 h-4 text-red-400" /></button>
-              </div>
+              {(canWrite || canDelete) && (
+                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {canWrite && <button onClick={() => openEdit(p)} className="p-1.5 rounded hover:bg-white/10" aria-label="Редактировать"><Edit3 className="w-4 h-4 text-gray-400" /></button>}
+                  {canDelete && <button onClick={() => handleDelete(p)} className="p-1.5 rounded hover:bg-red-500/20" aria-label="Удалить"><Trash2 className="w-4 h-4 text-red-400" /></button>}
+                </div>
+              )}
             </div>
             <div className="space-y-1.5 text-xs font-mono text-gray-400">
               {p.contactPerson && <p>👤 {p.contactPerson}</p>}
@@ -281,7 +312,9 @@ export default function Partners() {
           <div className="col-span-full text-center py-12">
             <Building2 className="w-16 h-16 mx-auto mb-4 opacity-30 text-gray-500" />
             <p className="font-mono text-gray-500 mb-4">// ПАРТНЁРОВ НЕТ</p>
-            <button onClick={openCreate} className="px-5 py-2.5 rounded-xl font-mono text-xs font-bold transition-all" style={{ background: 'rgba(0,255,136,0.15)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.3)' }}>СОЗДАТЬ ПЕРВОГО</button>
+            {canWrite && (
+              <button onClick={openCreate} className="px-5 py-2.5 rounded-xl font-mono text-xs font-bold transition-all" style={{ background: 'rgba(0,255,136,0.15)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.3)' }}>СОЗДАТЬ ПЕРВОГО</button>
+            )}
           </div>
         )}
       </div>

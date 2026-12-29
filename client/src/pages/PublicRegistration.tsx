@@ -6,7 +6,7 @@ import PrivacyFooter from '../components/common/PrivacyFooter';
 import { RegistrationField } from '../types';
 import RegHeroHeader from '../components/registrations/public/RegHeroHeader';
 import RegQuickInfoBar from '../components/registrations/public/RegQuickInfoBar';
-import RegFormCard from '../components/registrations/public/RegFormCard';
+import RegFormCard, { isFieldVisible } from '../components/registrations/public/RegFormCard';
 import RegEventSidebar from '../components/registrations/public/RegEventSidebar';
 import {
   RegLoadingScreen,
@@ -100,23 +100,37 @@ export default function PublicRegistration() {
       }
     };
 
+    const parseKrasnoyarskDate = (raw?: string | null): Date | null => {
+      if (!raw || typeof raw !== 'string') return null;
+      const s = raw.trim();
+      if (!s) return null;
+      if (s.includes('T') || s.includes('-')) {
+        const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+        const iso = hasTz ? s : `${s.replace(' ', 'T')}+07:00`;
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      return null;
+    };
+
     const determineState = (data: any) => {
       clearTimer();
-      const now = new Date();
-      const start = data.registrationStart ? new Date(data.registrationStart) : null;
-      const end = data.registrationEnd ? new Date(data.registrationEnd) : null;
+      const nowMs = Date.now();
+      const start = parseKrasnoyarskDate(data.registrationStart);
+      const end = parseKrasnoyarskDate(data.registrationEnd);
 
       if (data.status === 'draft' || data.status === 'archived' || data.status === 'closed') {
         setState('ended');
         return;
       }
 
-      if (start && !Number.isNaN(start.getTime()) && now < start) {
+      if (start && nowMs < start.getTime()) {
+        const startIso = start.toISOString();
         setTimerType('before');
-        setTimeLeft(calcTimeLeft(data.registrationStart));
+        setTimeLeft(calcTimeLeft(startIso));
         setState('timer');
         intervalRef.current = setInterval(() => {
-          const tl = calcTimeLeft(data.registrationStart);
+          const tl = calcTimeLeft(startIso);
           if (!tl) {
             clearTimer();
             setState('form');
@@ -129,16 +143,17 @@ export default function PublicRegistration() {
         return;
       }
 
-      if (end && !Number.isNaN(end.getTime()) && now > end) {
+      if (end && nowMs > end.getTime()) {
         setState('ended');
         return;
       }
 
-      if (end && !Number.isNaN(end.getTime())) {
+      if (end) {
+        const endIso = end.toISOString();
         setTimerType('during');
-        setTimeLeft(calcTimeLeft(data.registrationEnd));
+        setTimeLeft(calcTimeLeft(endIso));
         intervalRef.current = setInterval(() => {
-          const tl = calcTimeLeft(data.registrationEnd);
+          const tl = calcTimeLeft(endIso);
           if (!tl) {
             clearTimer();
             setState('ended');
@@ -208,7 +223,7 @@ export default function PublicRegistration() {
     const errors: Record<string, string> = {};
 
     for (const field of fields) {
-      if (field.required === 1 && !LAYOUT_FIELD_TYPES.includes(field.type)) {
+      if (field.required === 1 && !LAYOUT_FIELD_TYPES.includes(field.type) && isFieldVisible(field, answers)) {
         const val = answers[field.id];
         if (!val || (typeof val === 'string' && !val.trim())) {
           errors[field.id] = `Заполните поле «${field.label}»`;

@@ -60,6 +60,7 @@ import {
 import { setAdminLiveBridge } from './utils/adminLive';
 
 const app = express();
+app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
 const PORT: number = Number(process.env.PORT) || 8080;
 
 // Middleware
@@ -123,6 +124,7 @@ app.use(cors((req, callback) => {
     credentials: true,
   });
 }));
+app.use('/api/collage', express.json({ limit: '25mb' }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
@@ -156,6 +158,13 @@ app.get('/api/docs.json', (req, res) => res.json(swaggerSpec));
 // into executable content (stored XSS mitigation — combined with server-side
 // extension allowlist in upload.ts)
 app.use('/uploads', (req, res, next) => {
+  const rawPath = (req.path || '').replace(/\\/g, '/');
+  let decodedPath = rawPath;
+  try { decodedPath = decodeURIComponent(rawPath); } catch { /* keep raw */ }
+  const normalized = path.posix.normalize(decodedPath.replace(/\\/g, '/')).toLowerCase();
+  if (normalized === '/conv' || normalized.startsWith('/conv/')) {
+    return res.status(403).json({ success: false, error: 'Доступ запрещён' });
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // Allow Chrome's built-in PDF plugin in iframes while keeping strict sandbox for everything else
   if (req.path.toLowerCase().endsWith('.pdf')) {
@@ -272,14 +281,22 @@ app.get('/w/:slug', (req, res) => {
   // Bot — serve HTML with OG tags
   try {
     // get is already imported at the top of the file
-    const widget = get('SELECT title, description, imageUrl FROM widgets WHERE publicSlug = ? AND isPublic = 1', [req.params.slug]);
-    if (!widget) {
+    const widget = get<{ title?: string; description?: string; imageUrl?: string; password?: string | null }>(
+      'SELECT title, description, imageUrl, password FROM widgets WHERE publicSlug = ? AND isPublic = 1',
+      [req.params.slug],
+    );
+    if (!widget || (typeof widget.password === 'string' && widget.password.trim().length > 0)) {
       return res.sendFile(path.join(CLIENT_DIST, 'index.html'));
     }
 
     const title = escapeHtml(widget.title || 'NEXUS Виджет');
     const description = escapeHtml(widget.description || '');
-    const imageUrl = widget.imageUrl ? `https://nexus-liberty.online${escapeHtml(widget.imageUrl)}` : '';
+    const rawImg = typeof widget.imageUrl === 'string' ? widget.imageUrl.trim() : '';
+    const imageUrl = rawImg
+      ? (/^https?:\/\//i.test(rawImg)
+        ? escapeHtml(rawImg)
+        : `https://nexus-liberty.online${escapeHtml(rawImg.startsWith('/') ? rawImg : `/${rawImg}`)}`)
+      : '';
 
     res.send(`<!DOCTYPE html>
 <html lang="ru">
@@ -336,7 +353,7 @@ async function start() {
 
     // Socket.IO with auth
     const io = new SocketIOServer(server, {
-      cors: { origin: process.env.ALLOWED_ORIGIN || true, methods: ['GET', 'POST'] },
+      cors: { origin: allowedOrigins.length > 0 ? allowedOrigins : true, methods: ['GET', 'POST'] },
     });
 
     // Socket.IO JWT authentication middleware (also verifies session revocation)
@@ -348,6 +365,12 @@ async function start() {
         const sessionCheck = validateSessionToken(decoded, token);
         if (!sessionCheck.valid) {
           return next(new Error(sessionCheck.reason || 'Session revoked'));
+        }
+        if (sessionCheck.role) {
+          decoded.role = sessionCheck.role;
+          decoded.roles = (sessionCheck.roles && sessionCheck.roles.length > 0)
+            ? sessionCheck.roles
+            : [sessionCheck.role];
         }
         (socket as any).user = decoded;
         (socket as any).sessionId = sessionCheck.sessionId || decoded.sid || null;

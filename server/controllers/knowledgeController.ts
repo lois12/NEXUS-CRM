@@ -2,10 +2,21 @@ import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import path from 'path';
 import fs from 'fs';
-import { query, get, run } from '../db/database';
+import { query, get, run, transaction } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { isManager } from '../middleware/permissions';
 import { UPLOADS_DIR } from '../paths';
 import { logActivity } from '../utils/activityLogger';
+
+function unlinkUploadFile(fileUrl?: string | null, subdir?: string) {
+  if (!fileUrl) return;
+  try {
+    const target = subdir
+      ? path.join(UPLOADS_DIR, subdir, path.basename(fileUrl))
+      : path.join(UPLOADS_DIR, path.basename(fileUrl));
+    if (fs.existsSync(target)) fs.unlinkSync(target);
+  } catch { /* non-fatal */ }
+}
 
 // ── Articles ──
 
@@ -91,23 +102,23 @@ export const deleteArticle = (req: AuthRequest, res: Response) => {
     const article = get('SELECT id, title, authorId FROM knowledge_base WHERE id = ?', [id]);
     if (!article) return res.status(404).json({ success: false, error: 'Статья не найдена' });
 
-    // Only author or super_admin can delete
+    // Only author or manager (super_admin / руководитель) can delete
     const userId = req.user?.id;
-    const userRoles = req.user?.roles || [req.user?.role || ''];
-    const isSuperAdmin = userRoles.some((r: string) => ['super_admin'].includes(r));
-    if (article.authorId !== userId && !isSuperAdmin) {
-      return res.status(403).json({ success: false, error: 'Только автор или администратор может удалить статью' });
+    if (article.authorId !== userId && !isManager(req)) {
+      return res.status(403).json({ success: false, error: 'Только автор или руководитель может удалить статью' });
     }
 
-    // Delete attachment files from disk
-    const attachments = query('SELECT url FROM knowledge_attachments WHERE articleId = ?', [id]);
+    // Delete attachment and thumbnail files from disk
+    const attachments = query('SELECT * FROM knowledge_attachments WHERE articleId = ?', [id]);
     for (const att of attachments) {
-      const filePath = path.join(UPLOADS_DIR, path.basename(att.url));
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      unlinkUploadFile(att.url);
+      if (att.thumbnailUrl) unlinkUploadFile(att.thumbnailUrl, 'thumbs');
     }
 
-    run('DELETE FROM knowledge_attachments WHERE articleId = ?', [id]);
-    run('DELETE FROM knowledge_base WHERE id = ?', [id]);
+    transaction(() => {
+      run('DELETE FROM knowledge_attachments WHERE articleId = ?', [id]);
+      run('DELETE FROM knowledge_base WHERE id = ?', [id]);
+    });
     logActivity({
       req,
       type: 'knowledge_deleted',
@@ -199,19 +210,17 @@ export const deleteAttachment = (req: AuthRequest, res: Response) => {
     const attachment = get('SELECT * FROM knowledge_attachments WHERE id = ?', [attId]);
     if (!attachment) return res.status(404).json({ success: false, error: 'Файл не найден' });
 
-    // Only uploader or article author or super_admin can delete
+    // Only uploader, article author, or manager (super_admin / руководитель) can delete
     const userId = req.user?.id;
-    const userRoles = req.user?.roles || [req.user?.role || ''];
-    const isSuperAdmin = userRoles.some((r: string) => ['super_admin'].includes(r));
     const article = get('SELECT authorId FROM knowledge_base WHERE id = ?', [attachment.articleId]);
 
-    if (attachment.uploadedBy !== userId && article?.authorId !== userId && !isSuperAdmin) {
+    if (attachment.uploadedBy !== userId && article?.authorId !== userId && !isManager(req)) {
       return res.status(403).json({ success: false, error: 'Нет прав на удаление этого файла' });
     }
 
-    // Delete file from disk
-    const filePath = path.join(UPLOADS_DIR, path.basename(attachment.url));
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    // Delete file and thumbnail from disk
+    unlinkUploadFile(attachment.url);
+    if (attachment.thumbnailUrl) unlinkUploadFile(attachment.thumbnailUrl, 'thumbs');
 
     run('DELETE FROM knowledge_attachments WHERE id = ?', [attId]);
     res.json({ success: true, message: 'Файл удалён' });

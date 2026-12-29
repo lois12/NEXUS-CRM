@@ -1,9 +1,27 @@
 import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import path from 'path';
+import fs from 'fs';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { isManager } from '../middleware/permissions';
+import { UPLOADS_DIR } from '../paths';
 import { createNotification } from './notificationController';
 import { logActivity } from '../utils/activityLogger';
+
+export function unlinkPostMedia(fileUrl?: string | null, forceThumbs = false) {
+  if (!fileUrl || typeof fileUrl !== 'string') return;
+  if (/^(https?:|data:|blob:)/i.test(fileUrl)) return;
+  try {
+    const filename = path.basename(fileUrl);
+    if (!filename) return;
+    const isThumb = forceThumbs || fileUrl.includes('/thumbs/');
+    const fullPath = isThumb
+      ? path.join(UPLOADS_DIR, 'thumbs', filename)
+      : path.join(UPLOADS_DIR, filename);
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch { /* non-fatal */ }
+}
 
 /** platforms JSON-array with legacy fallback to single `platform` column */
 function parsePlatforms(row: any): string[] {
@@ -130,20 +148,36 @@ export const updatePost = (req: AuthRequest, res: Response) => {
     }
     if (status) {
       updates.push('status = ?'); params.push(status);
-      if (status === 'опубликован') updates.push("publishedDate = datetime('now')");
+      if (status === 'опубликован' && post.status !== 'опубликован') {
+        updates.push("publishedDate = datetime('now')");
+      } else if (post.status === 'опубликован' && status === 'черновик') {
+        updates.push('publishedDate = NULL');
+      }
     }
     if (scheduledDate !== undefined) { updates.push('scheduledDate = ?'); params.push(scheduledDate || null); }
-    if (imageUrl !== undefined) { updates.push('imageUrl = ?'); params.push(imageUrl || null); }
+    let clearThumb = false;
+    if (imageUrl !== undefined) {
+      updates.push('imageUrl = ?'); params.push(imageUrl || null);
+      if (imageUrl === null || imageUrl === '') {
+        if (post.imageUrl) unlinkPostMedia(post.imageUrl);
+        if (post.thumbnailUrl) unlinkPostMedia(post.thumbnailUrl, true);
+        clearThumb = true;
+      } else if (post.imageUrl && post.imageUrl !== imageUrl) {
+        unlinkPostMedia(post.imageUrl);
+        if (post.thumbnailUrl) {
+          unlinkPostMedia(post.thumbnailUrl, true);
+          clearThumb = true;
+        }
+      }
+    }
+    if (clearThumb) {
+      updates.push('thumbnailUrl = NULL');
+    }
 
     updates.push("updatedAt = datetime('now')");
     params.push(id);
 
     if (updates.length > 1) run(`UPDATE content_posts SET ${updates.join(', ')} WHERE id = ?`, params);
-
-    // Если обложку убрали (imageUrl === null), зануляем и миниатюру
-    if (imageUrl === null) {
-      run('UPDATE content_posts SET thumbnailUrl = NULL WHERE id = ?', [id]);
-    }
 
     if (status === 'опубликован' && post.status !== 'опубликован') {
       logActivity({
@@ -152,7 +186,7 @@ export const updatePost = (req: AuthRequest, res: Response) => {
         module: 'content',
         description: `Опубликован пост «${title || post.title}»`,
       });
-    } else if (updates.length > 1 || imageUrl === null) {
+    } else if (updates.length > 1 || clearThumb) {
       logActivity({
         req,
         type: 'post_updated',
@@ -186,6 +220,9 @@ export const deletePost = (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const post = get('SELECT * FROM content_posts WHERE id = ?', [id]);
     if (!post) return res.status(404).json({ success: false, error: 'Пост не найден' });
+
+    if (post.imageUrl) unlinkPostMedia(post.imageUrl);
+    if (post.thumbnailUrl) unlinkPostMedia(post.thumbnailUrl, true);
 
     run('DELETE FROM content_comments WHERE postId = ?', [id]);
     run('DELETE FROM content_approvals WHERE postId = ?', [id]);
@@ -260,12 +297,14 @@ export const addComment = (req: AuthRequest, res: Response) => {
     const { content } = req.body;
     if (!content) return res.status(400).json({ success: false, error: 'Комментарий не может быть пустым' });
 
+    const post = get('SELECT authorId, title FROM content_posts WHERE id = ?', [postId]);
+    if (!post) return res.status(404).json({ success: false, error: 'Пост не найден' });
+
     const commentId = uuidv4();
     run('INSERT INTO content_comments (id, postId, content, authorId) VALUES (?, ?, ?, ?)', [commentId, postId, content, req.user!.id]);
 
     // Notify post author (if not self)
-    const post = get('SELECT authorId, title FROM content_posts WHERE id = ?', [postId]);
-    if (post && post.authorId !== req.user!.id) {
+    if (post.authorId !== req.user!.id) {
       createNotification({
         userId: post.authorId,
         type: 'content_comment',
@@ -290,7 +329,7 @@ export const deleteComment = (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const comment = get('SELECT * FROM content_comments WHERE id = ?', [id]);
     if (!comment) return res.status(404).json({ success: false, error: 'Комментарий не найден' });
-    if (comment.authorId !== req.user!.id && !(req.user!.roles || [req.user!.role]).includes('super_admin')) {
+    if (comment.authorId !== req.user!.id && !isManager(req)) {
       return res.status(403).json({ success: false, error: 'Нельзя удалить чужой комментарий' });
     }
     run('DELETE FROM content_comments WHERE id = ?', [id]);

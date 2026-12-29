@@ -15,7 +15,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // ── Сохранённые результаты конвертации (последние 5 на юзера на инструмент) ──
-const RESULT_EXTS = new Set(['.pdf', '.xlsx', '.csv', '.zip', '.txt']);
+const RESULT_EXTS = new Set(['.pdf', '.docx', '.pptx', '.xlsx', '.csv', '.zip', '.txt']);
 const uploadConvResult = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => {

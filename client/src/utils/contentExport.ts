@@ -2,14 +2,35 @@ import type { ContentPost } from '../types';
 
 function parseLocalDate(dateStr: string): Date {
   if (!dateStr) return new Date();
-  if (dateStr.includes('T')) return new Date(dateStr);
-  const [datePart, timePart] = dateStr.split(' ');
-  if (datePart && datePart.includes('-')) {
+  const s = String(dateStr).trim();
+  if (!s) return new Date();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+    return new Date(s);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
+    const [datePart, timePart] = s.split('T');
     const [y, m, d] = datePart.split('-').map(Number);
     const [h, min] = (timePart || '00:00').split(':').map(Number);
     return new Date(y, m - 1, d, h || 0, min || 0);
   }
-  return new Date(dateStr);
+  // SQLite UTC datetime string (YYYY-MM-DD HH:MM:SS without Z/T)
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) {
+    return new Date(s.replace(' ', 'T') + 'Z');
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return new Date(s);
+}
+
+function escapeHtml(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function dayKey(d: Date): string {
@@ -72,7 +93,8 @@ export function postsForWeek(posts: ContentPost[], anchor?: Date): ContentPost[]
 }
 
 /** Download week as CSV (BOM + `;` for Excel RU) */
-export function exportWeekCsv(posts: ContentPost[], anchor?: Date) {
+export function exportWeekCsv(posts: ContentPost[], anchorDate?: Date) {
+  const anchor = anchorDate || new Date();
   const { start, end } = getWeekRange(anchor);
   const week = postsForWeek(posts, anchor);
   const header = ['Дата', 'Время', 'День', 'Заголовок', 'Текст', 'Площадки', 'Статус', 'Автор'];
@@ -109,7 +131,8 @@ export function exportWeekCsv(posts: ContentPost[], anchor?: Date) {
 }
 
 /** Open printable week PDF (window.print) */
-export function exportWeekPdf(posts: ContentPost[], anchor?: Date) {
+export function exportWeekPdf(posts: ContentPost[], anchorDate?: Date) {
+  const anchor = anchorDate || new Date();
   const { start, end } = getWeekRange(anchor);
   const week = postsForWeek(posts, anchor);
   const byDay = new Map<string, ContentPost[]>();
@@ -134,9 +157,9 @@ export function exportWeekPdf(posts: ContentPost[], anchor?: Date) {
         <div class="day-h">${fmtDate(day)} · ${weekdays[i]}</div>
         ${list.length === 0 ? '<div class="empty">— постов нет —</div>' : list.map((p) => `
           <div class="post">
-            <div class="meta"><b>${platformsOf(p)}</b> · ${p.status}</div>
-            <div class="title">${p.title}</div>
-            <div class="text">${stripHtml(p.content).slice(0, 400)}</div>
+            <div class="meta"><b>${escapeHtml(platformsOf(p))}</b> · ${escapeHtml(p.status)}</div>
+            <div class="title">${escapeHtml(p.title)}</div>
+            <div class="text">${escapeHtml(stripHtml(p.content).slice(0, 400))}</div>
           </div>
         `).join('')}
       </div>

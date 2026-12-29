@@ -2,6 +2,7 @@ import { Response } from 'express';
 import crypto from 'crypto';
 import { query, get, run } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { isManager } from '../middleware/permissions';
 import { asyncAuthHandler, HttpError } from '../middleware/errorHandler';
 
 /**
@@ -13,6 +14,26 @@ import { asyncAuthHandler, HttpError } from '../middleware/errorHandler';
 
 const MAX_VERSIONS = 20;
 const MAX_IMAGES = 80;
+
+function safeJsonParse(raw: unknown, fallback: unknown): unknown {
+  if (typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw || JSON.stringify(fallback));
+  } catch {
+    return fallback;
+  }
+}
+
+function parsePagesJson(pagesJson: unknown): unknown[] {
+  if (typeof pagesJson === 'string') {
+    try {
+      return sanitizePages(JSON.parse(pagesJson || '[]'));
+    } catch {
+      throw new HttpError(400, 'Некорректный формат pagesJson');
+    }
+  }
+  return sanitizePages(pagesJson);
+}
 
 function sanitizeImages(raw: unknown): { id: string; dataUrl: string }[] {
   if (!Array.isArray(raw)) return [];
@@ -61,8 +82,8 @@ export const getProject = asyncAuthHandler(async (req: AuthRequest, res: Respons
     data: {
       ...metaRow(row),
       pagesJson: row.pagesJson,
-      images: sanitizeImages(JSON.parse(row.imagesJson || '[]')),
-      versions: sanitizeVersions(JSON.parse(row.versionsJson || '[]')),
+      images: sanitizeImages(safeJsonParse(row.imagesJson, '[]')),
+      versions: sanitizeVersions(safeJsonParse(row.versionsJson, '[]')),
     },
   });
 });
@@ -73,7 +94,7 @@ export const createProject = asyncAuthHandler(async (req: AuthRequest, res: Resp
   const title = typeof name === 'string' ? name.trim() : '';
   if (!title) throw new HttpError(400, 'Укажите имя проекта');
 
-  const pages = sanitizePages(typeof pagesJson === 'string' ? JSON.parse(pagesJson || '[]') : pagesJson);
+  const pages = parsePagesJson(pagesJson);
   const imgs = sanitizeImages(images);
   const id = `cp_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const pagesStr = JSON.stringify(pages.length ? pages : [{
@@ -116,7 +137,7 @@ export const saveProject = asyncAuthHandler(async (req: AuthRequest, res: Respon
   if (!existing) throw new HttpError(404, 'Проект не найден');
 
   const { name, description, pagesJson, images, pageCount } = req.body || {};
-  const pages = sanitizePages(typeof pagesJson === 'string' ? JSON.parse(pagesJson || '[]') : pagesJson);
+  const pages = parsePagesJson(pagesJson);
   const imgs = sanitizeImages(images);
 
   run(
@@ -132,7 +153,7 @@ export const saveProject = asyncAuthHandler(async (req: AuthRequest, res: Respon
       typeof name === 'string' ? name.trim() : null,
       typeof description === 'string' ? description : null,
       typeof pageCount === 'number' ? pageCount : null,
-      pages.length || typeof pagesJson === 'string' ? JSON.stringify(pages) : null,
+      (pages.length > 0 || typeof pagesJson === 'string') ? JSON.stringify(pages) : null,
       images !== undefined ? JSON.stringify(imgs) : null,
       req.params.id,
     ],
@@ -144,8 +165,8 @@ export const saveProject = asyncAuthHandler(async (req: AuthRequest, res: Respon
     data: {
       ...metaRow(row),
       pagesJson: row.pagesJson,
-      images: sanitizeImages(JSON.parse(row.imagesJson || '[]')),
-      versions: sanitizeVersions(JSON.parse(row.versionsJson || '[]')),
+      images: sanitizeImages(safeJsonParse(row.imagesJson, '[]')),
+      versions: sanitizeVersions(safeJsonParse(row.versionsJson, '[]')),
     },
   });
 });
@@ -175,9 +196,8 @@ export const patchMeta = asyncAuthHandler(async (req: AuthRequest, res: Response
 export const removeProject = asyncAuthHandler(async (req: AuthRequest, res: Response) => {
   const existing = get('SELECT id, ownerId FROM collage_projects WHERE id = ?', [req.params.id]);
   if (!existing) throw new HttpError(404, 'Проект не найден');
-  // creator or super_admin
-  const roles = req.user!.roles || [req.user!.role];
-  if (existing.ownerId !== req.user!.id && !roles.includes('super_admin')) {
+  // creator or manager (super_admin / руководитель)
+  if (existing.ownerId !== req.user!.id && !isManager(req)) {
     throw new HttpError(403, 'Можно удалять только свои проекты');
   }
   run('DELETE FROM collage_projects WHERE id = ?', [req.params.id]);
@@ -192,13 +212,13 @@ export const addVersion = asyncAuthHandler(async (req: AuthRequest, res: Respons
     ? req.body.name.trim()
     : `v · ${new Date().toLocaleString('ru-RU')}`;
 
-  const versions = sanitizeVersions(JSON.parse(row.versionsJson || '[]'));
+  const versions = sanitizeVersions(safeJsonParse(row.versionsJson, '[]'));
   versions.unshift({
     id: `v_${Date.now().toString(36)}`,
     name,
     at: Date.now(),
     pagesJson: row.pagesJson,
-    images: sanitizeImages(JSON.parse(row.imagesJson || '[]')),
+    images: sanitizeImages(safeJsonParse(row.imagesJson, '[]')),
   });
   run('UPDATE collage_projects SET versionsJson = ?, updatedAt = datetime(\'now\') WHERE id = ?', [
     JSON.stringify(versions.slice(0, MAX_VERSIONS)),
@@ -211,7 +231,7 @@ export const addVersion = asyncAuthHandler(async (req: AuthRequest, res: Respons
 export const removeVersion = asyncAuthHandler(async (req: AuthRequest, res: Response) => {
   const row = get('SELECT versionsJson FROM collage_projects WHERE id = ?', [req.params.id]);
   if (!row) throw new HttpError(404, 'Проект не найден');
-  const versions = sanitizeVersions(JSON.parse(row.versionsJson || '[]'))
+  const versions = sanitizeVersions(safeJsonParse(row.versionsJson, '[]'))
     .filter((v: any) => v.id !== req.params.vid);
   run('UPDATE collage_projects SET versionsJson = ?, updatedAt = datetime(\'now\') WHERE id = ?', [
     JSON.stringify(versions),

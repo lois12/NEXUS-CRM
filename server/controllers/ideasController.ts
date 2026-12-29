@@ -1,7 +1,20 @@
 import { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { query, get, run } from '../db/database';
+import path from 'path';
+import fs from 'fs';
+import { query, get, run, transaction } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
+import { isManager } from '../middleware/permissions';
+import { UPLOADS_DIR } from '../paths';
+
+function unlinkAttachmentFile(fileUrl?: string | null) {
+  if (!fileUrl || typeof fileUrl !== 'string') return;
+  if (/^(https?:|data:|blob:)/i.test(fileUrl)) return;
+  try {
+    const fullPath = path.join(UPLOADS_DIR, path.basename(fileUrl));
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch { /* non-fatal */ }
+}
 
 export const getAllIdeas = (req: AuthRequest, res: Response) => {
   try {
@@ -27,6 +40,13 @@ export const createIdea = (req: AuthRequest, res: Response) => {
 
     if (!title) {
       return res.status(400).json({ success: false, error: 'Заголовок обязателен' });
+    }
+
+    if (parentId) {
+      const parent = get('SELECT id FROM ideas WHERE id = ?', [parentId]);
+      if (!parent) {
+        return res.status(404).json({ success: false, error: 'Родительская идея не найдена' });
+      }
     }
 
     const id = uuidv4();
@@ -75,6 +95,16 @@ export const updateIdea = (req: AuthRequest, res: Response) => {
       return res.status(404).json({ success: false, error: 'Идея не найдена' });
     }
 
+    if (parentId) {
+      if (parentId === id) {
+        return res.status(400).json({ success: false, error: 'Идея не может быть родителем самой себя' });
+      }
+      const parent = get('SELECT id FROM ideas WHERE id = ?', [parentId]);
+      if (!parent) {
+        return res.status(404).json({ success: false, error: 'Родительская идея не найдена' });
+      }
+    }
+
     const updates: string[] = [];
     const params: any[] = [];
 
@@ -107,14 +137,22 @@ export const deleteIdea = (req: AuthRequest, res: Response) => {
       return res.status(404).json({ success: false, error: 'Идея не найдена' });
     }
 
-    // Delete children first (old schemas may lack ON DELETE CASCADE)
-    run('DELETE FROM idea_links WHERE sourceId = ? OR targetId = ?', [id, id]);
-    run('DELETE FROM idea_comments WHERE ideaId = ?', [id]);
-    run('DELETE FROM idea_attachments WHERE ideaId = ?', [id]);
-    // Detach children
-    run('UPDATE ideas SET parentId = NULL WHERE parentId = ?', [id]);
-    // Delete idea
-    run('DELETE FROM ideas WHERE id = ?', [id]);
+    // Unlink attachment files from disk
+    const attachments = query('SELECT url FROM idea_attachments WHERE ideaId = ?', [id]);
+    for (const att of attachments) {
+      unlinkAttachmentFile(att.url);
+    }
+
+    transaction(() => {
+      // Delete children first (old schemas may lack ON DELETE CASCADE)
+      run('DELETE FROM idea_links WHERE sourceId = ? OR targetId = ?', [id, id]);
+      run('DELETE FROM idea_comments WHERE ideaId = ?', [id]);
+      run('DELETE FROM idea_attachments WHERE ideaId = ?', [id]);
+      // Detach children
+      run('UPDATE ideas SET parentId = NULL WHERE parentId = ?', [id]);
+      // Delete idea
+      run('DELETE FROM ideas WHERE id = ?', [id]);
+    });
 
     res.json({ success: true, message: 'Идея удалена' });
   } catch (error: any) {
@@ -130,6 +168,15 @@ export const createLink = (req: AuthRequest, res: Response) => {
     if (!sourceId || !targetId) {
       return res.status(400).json({ success: false, error: 'sourceId и targetId обязательны' });
     }
+
+    if (sourceId === targetId) {
+      return res.status(400).json({ success: false, error: 'Нельзя связать идею с самой собой' });
+    }
+
+    const source = get('SELECT id FROM ideas WHERE id = ?', [sourceId]);
+    if (!source) return res.status(404).json({ success: false, error: 'Исходная идея не найдена' });
+    const target = get('SELECT id FROM ideas WHERE id = ?', [targetId]);
+    if (!target) return res.status(404).json({ success: false, error: 'Целевая идея не найдена' });
 
     // Check if link already exists
     const existing = get(
@@ -191,6 +238,9 @@ export const addComment = (req: AuthRequest, res: Response) => {
     const { content } = req.body;
     if (!content) return res.status(400).json({ success: false, error: 'Текст обязателен' });
 
+    const idea = get('SELECT id FROM ideas WHERE id = ?', [ideaId]);
+    if (!idea) return res.status(404).json({ success: false, error: 'Идея не найдена' });
+
     const id = uuidv4();
     run('INSERT INTO idea_comments (id, ideaId, content, authorId) VALUES (?, ?, ?, ?)', [id, ideaId, content, req.user?.id]);
     const comment = get('SELECT c.*, u.fullName as authorName FROM idea_comments c LEFT JOIN users u ON c.authorId = u.id WHERE c.id = ?', [id]);
@@ -206,7 +256,7 @@ export const deleteComment = (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const comment = get('SELECT * FROM idea_comments WHERE id = ?', [id]);
     if (!comment) return res.status(404).json({ success: false, error: 'Комментарий не найден' });
-    if (comment.authorId !== req.user!.id && !(req.user!.roles || [req.user!.role]).includes('super_admin')) {
+    if (comment.authorId !== req.user!.id && !isManager(req)) {
       return res.status(403).json({ success: false, error: 'Нельзя удалить чужой комментарий' });
     }
     run('DELETE FROM idea_comments WHERE id = ?', [id]);
@@ -232,7 +282,12 @@ export const getAttachments = (req: AuthRequest, res: Response) => {
 export const uploadAttachment = (req: AuthRequest, res: Response) => {
   try {
     const { ideaId } = req.params;
+    const idea = get('SELECT id FROM ideas WHERE id = ?', [ideaId]);
     const file = req.file;
+    if (!idea) {
+      if (file) unlinkAttachmentFile(`/uploads/${file.filename}`);
+      return res.status(404).json({ success: false, error: 'Идея не найдена' });
+    }
     if (!file) return res.status(400).json({ success: false, error: 'Файл не загружен' });
 
     const id = uuidv4();
@@ -252,9 +307,10 @@ export const deleteAttachment = (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const att = get('SELECT * FROM idea_attachments WHERE id = ?', [id]);
     if (!att) return res.status(404).json({ success: false, error: 'Вложение не найдено' });
-    if (att.uploadedBy !== req.user!.id && !(req.user!.roles || [req.user!.role]).includes('super_admin')) {
+    if (att.uploadedBy !== req.user!.id && !isManager(req)) {
       return res.status(403).json({ success: false, error: 'Нельзя удалить чужое вложение' });
     }
+    if (att.url) unlinkAttachmentFile(att.url);
     run('DELETE FROM idea_attachments WHERE id = ?', [id]);
     res.json({ success: true, message: 'Вложение удалено' });
   } catch (error) {

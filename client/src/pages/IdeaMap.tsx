@@ -146,9 +146,15 @@ export default function IdeaMap() {
       if (response.success && response.data) {
         // Save position for the new node
         if (pendingPosRef.current) {
-          const positions = JSON.parse(localStorage.getItem('nexus-ideamap-nodes') || '{}');
-          positions[response.data.id] = pendingPosRef.current;
-          localStorage.setItem('nexus-ideamap-nodes', JSON.stringify(positions));
+          try {
+            let positions: Record<string, any> = {};
+            try {
+              const parsed = JSON.parse(localStorage.getItem('nexus-ideamap-nodes') || '{}');
+              if (parsed && typeof parsed === 'object') positions = parsed;
+            } catch { positions = {}; }
+            positions[response.data.id] = pendingPosRef.current;
+            localStorage.setItem('nexus-ideamap-nodes', JSON.stringify(positions));
+          } catch { /* ignore */ }
           pendingPosRef.current = null;
         }
         await fetchData();

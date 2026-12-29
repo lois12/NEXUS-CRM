@@ -29,6 +29,28 @@ function deviceId(): string {
   return v;
 }
 
+function activeSessionKey(slug: string): string {
+  return `nexus_quiz_active_${slug}`;
+}
+
+function readActiveSession(slug: string): any | null {
+  try {
+    const raw = localStorage.getItem(activeSessionKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.deviceId !== deviceId()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function clearActiveSession(slug: string): void {
+  try {
+    localStorage.removeItem(activeSessionKey(slug));
+  } catch { /* ignore */ }
+}
+
 function fmtCountdownParts(ms: number) {
   const clamped = Math.max(0, ms);
   const totalSec = Math.floor(clamped / 1000);
@@ -121,14 +143,61 @@ export default function PublicQuiz() {
   useEffect(() => {
     if (!slug) return;
     let alive = true;
-    api.get(`${slug}?deviceId=${encodeURIComponent(deviceId())}`).then((d) => {
+    const saved = readActiveSession(slug);
+    const qs = `?deviceId=${encodeURIComponent(deviceId())}${saved ? '&resume=1' : ''}`;
+    api.get(`${slug}${qs}`).then((d) => {
       if (!alive) return;
-      if (d.success) setQuiz(d.data);
-      else setError(d.error || 'Квиз не найден');
+      if (d.success && d.data) {
+        setQuiz(d.data);
+        if (d.data.alreadyParticipated) {
+          clearActiveSession(slug);
+        } else if (
+          d.data.pendingParticipantId &&
+          d.data.phase === 'open' &&
+          Array.isArray(d.data.questions) &&
+          d.data.questions.length > 0
+        ) {
+          setParticipantId(d.data.pendingParticipantId);
+          if (saved?.form) {
+            setForm((prev) => ({ ...prev, ...saved.form }));
+          }
+          if (saved?.answers && typeof saved.answers === 'object') {
+            setAnswers(saved.answers);
+          }
+          if (typeof saved?.step === 'number' && saved.step >= 0) {
+            setStep(Math.min(saved.step, d.data.questions.length - 1));
+          }
+          if (saved?.startedAt) {
+            const startedMs = new Date(saved.startedAt).getTime();
+            if (Number.isFinite(startedMs)) startRef.current = startedMs;
+          }
+          if (saved?.form?.lastName && saved?.form?.firstName) {
+            setPhase('quiz');
+          }
+        }
+        if (d.data.phase === 'finished') {
+          api.results(slug).then((r) => { if (alive && r.success) setResults(r.data || []); }).catch(() => {});
+        }
+      } else {
+        setError(d.error || 'Квиз не найден');
+      }
     }).catch(() => { if (alive) setError('Ошибка сети'); }).finally(() => { if (alive) setLoading(false); });
-    api.results(slug).then((d) => { if (alive && d.success) setResults(d.data || []); }).catch(() => {});
     return () => { alive = false; };
   }, [slug]);
+
+  useEffect(() => {
+    if (!slug || phase !== 'quiz' || !participantId) return;
+    try {
+      localStorage.setItem(activeSessionKey(slug), JSON.stringify({
+        participantId,
+        startedAt: startRef.current ? new Date(startRef.current).toISOString() : new Date().toISOString(),
+        deviceId: deviceId(),
+        form,
+        answers,
+        step,
+      }));
+    } catch { /* quota */ }
+  }, [slug, phase, participantId, form, answers, step]);
 
   useEffect(() => {
     if (!quiz?.startsAt) return;
@@ -141,7 +210,9 @@ export default function PublicQuiz() {
         if (ms <= 0) {
           clearInterval(t);
           setQuiz((q: any) => (q ? { ...q, phase: 'open' } : q));
-          api.get(slug).then((d) => { if (d.success) setQuiz(d.data); }).catch(() => {});
+          const saved = readActiveSession(slug);
+          const qs = `?deviceId=${encodeURIComponent(deviceId())}${saved ? '&resume=1' : ''}`;
+          api.get(`${slug}${qs}`).then((d) => { if (d.success && d.data) setQuiz(d.data); }).catch(() => {});
         }
       }, 1000);
       return () => clearInterval(t);
@@ -199,7 +270,17 @@ export default function PublicQuiz() {
       });
       if (d.success && d.data?.participantId) {
         setParticipantId(d.data.participantId);
-        startRef.current = Date.now();
+        startRef.current = d.data.startedAt ? new Date(d.data.startedAt).getTime() : Date.now();
+        try {
+          localStorage.setItem(activeSessionKey(slug), JSON.stringify({
+            participantId: d.data.participantId,
+            startedAt: new Date(startRef.current).toISOString(),
+            deviceId: deviceId(),
+            form: { lastName: form.lastName.trim(), firstName: form.firstName.trim(), patronymic: form.patronymic.trim(), phone: form.phone.trim(), email: form.email.trim() },
+            answers,
+            step: 0,
+          }));
+        } catch { /* quota */ }
         setPhase('quiz');
       } else if (d.error && /уже приняли участие/i.test(d.error)) {
         setQuiz((q: any) => (q ? { ...q, alreadyParticipated: true } : q));
@@ -228,10 +309,13 @@ export default function PublicQuiz() {
         })),
       });
       if (d.success) {
+        clearActiveSession(slug);
+        setQuiz((q: any) => (q ? { ...q, alreadyParticipated: true, pendingParticipantId: '' } : q));
         setResult(d.data);
         setPhase('done');
         api.results(slug).then((r) => { if (r.success) setResults(r.data || []); });
       } else if (d.error && /уже приняли участие/i.test(d.error)) {
+        clearActiveSession(slug);
         setQuiz((q: any) => (q ? { ...q, alreadyParticipated: true } : q));
         setPhase('intro');
       } else {
@@ -289,6 +373,8 @@ export default function PublicQuiz() {
   const upcoming = quiz?.phase === 'upcoming';
   const finished = quiz?.phase === 'finished';
   const questionsCount = quiz?.questionCount ?? quiz?.questions?.length ?? 0;
+  const hasQuestions = Array.isArray(quiz?.questions) && quiz.questions.length > 0;
+  const canResume = Boolean(quiz?.pendingParticipantId && hasQuestions);
   const countdown = fmtCountdownParts(left);
 
   return (
@@ -427,7 +513,29 @@ export default function PublicQuiz() {
               <h2 className="text-lg sm:text-xl font-semibold text-[var(--color-primary)]">
                 Вы уже приняли участие в этом квизе
               </h2>
-              <p className="text-sm text-[var(--reg-text-soft)]">Повторное прохождение с этого устройства недоступно.</p>
+              {quiz.pendingParticipantId && hasQuestions ? (
+                <>
+                  <p className="text-sm text-[var(--reg-text-soft)]">Вы начали прохождение, но ещё не завершили квиз.</p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const r = await api.get(`${slug}?deviceId=${encodeURIComponent(deviceId())}&resume=1`);
+                      if (r.success && r.data?.pendingParticipantId) {
+                        setQuiz(r.data);
+                        setParticipantId(r.data.pendingParticipantId);
+                        setStep(0);
+                        setPhase('quiz');
+                      }
+                    }}
+                    className="reg-btn-primary w-full mt-2"
+                  >
+                    <span>Продолжить квиз</span>
+                    <ButtonArrowIcon />
+                  </button>
+                </>
+              ) : (
+                <p className="text-sm text-[var(--reg-text-soft)]">Повторное прохождение с этого устройства недоступно.</p>
+              )}
               {quiz.afterEndText && <p className="text-sm text-[var(--reg-text-muted)]">{quiz.afterEndText}</p>}
             </div>
           </div>
@@ -476,8 +584,46 @@ export default function PublicQuiz() {
           </div>
         )}
 
-        {/* INTRO — participant form */}
-        {!quiz?.alreadyParticipated && !upcoming && !finished && phase === 'intro' && (
+            {!quiz?.alreadyParticipated && quiz?.phase === 'open' && !hasQuestions && (
+              <div className="reg-shell reg-fade-up">
+                <div className="reg-core p-6 sm:p-8 text-center space-y-2">
+                  <div
+                    className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full"
+                    style={{ border: '1px solid var(--reg-hairline-strong)', background: 'var(--reg-inset-bg)' }}
+                  >
+                    <ListChecks className="h-6 w-6 text-[var(--reg-text-muted)]" />
+                  </div>
+                  <p className="reg-caption">В квизе пока нет вопросов</p>
+                  <p className="text-sm text-[var(--reg-text-soft)]">Организатор ещё не добавил вопросы. Загляните позже.</p>
+                </div>
+              </div>
+            )}
+
+            {!quiz?.alreadyParticipated && quiz?.phase === 'open' && hasQuestions && canResume && !form.lastName && !form.firstName && (
+              <div className="reg-card p-5 sm:p-8 reg-fade-up space-y-4 text-center">
+                <h2 className="text-lg sm:text-xl font-semibold text-[var(--color-text-primary)]">
+                  Вы начали проходить этот квиз
+                </h2>
+                <p className="text-sm text-[var(--reg-text-soft)]">
+                  Нажмите кнопку ниже, чтобы продолжить с того места, где остановились.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParticipantId(quiz.pendingParticipantId);
+                    setStep(0);
+                    setPhase('quiz');
+                  }}
+                  className="reg-btn-primary w-full"
+                >
+                  <span>Продолжить квиз</span>
+                  <ButtonArrowIcon />
+                </button>
+              </div>
+            )}
+
+            {/* INTRO — participant form */}
+            {!quiz?.alreadyParticipated && !upcoming && !finished && hasQuestions && !(canResume && !form.lastName && !form.firstName) && phase === 'intro' && (
           <div className={`reg-card ${isEmbed ? 'p-4 sm:p-6' : 'p-5 sm:p-8'} reg-fade-up reg-fade-2`}>
             <div className="mb-5">
               <h2 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
@@ -613,7 +759,7 @@ export default function PublicQuiz() {
               </div>
 
               <div className="space-y-2 pt-1">
-                <button type="submit" disabled={submitting} className="reg-btn-primary w-full">
+                <button type="submit" disabled={submitting || !hasQuestions} className="reg-btn-primary w-full">
                   {submitting ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -905,7 +1051,7 @@ function ResultsTable({ results, highlight }: { results: any[]; highlight?: stri
                     {i + 1}
                   </td>
                   <td className="py-2.5 text-[var(--color-text-primary)] truncate">
-                    {r.lastName} {r.firstName}
+                    {[r.lastName, r.firstName, r.patronymic].filter(Boolean).join(' ') || 'Участник'}
                     {isMe && (
                       <span className="ml-2 text-[10px] font-semibold uppercase" style={{ color: 'var(--color-primary)' }}>
                         вы

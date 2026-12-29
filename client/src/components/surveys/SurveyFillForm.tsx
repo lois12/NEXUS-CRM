@@ -14,6 +14,13 @@ interface Props {
 const DEFAULT_THANKS = 'Спасибо что уделили время и прошли опрос, Ваше мнение важно для нас';
 const DEFAULT_THANKS_URL = 'https://visit-norilsk.ru';
 
+function sanitizeRedirectUrl(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || (s.startsWith('/') && !s.startsWith('//'))) return s;
+  return '';
+}
+
 function ButtonArrowIcon() {
   return (
     <span aria-hidden="true" className="reg-btn-arrow">
@@ -37,7 +44,7 @@ export default function SurveyFillForm({ survey, slug, isEmbed = false, onStateC
   const [secondsLeft, setSecondsLeft] = useState(5);
   const isAnon = !!survey.isAnonymous;
   const thanksText = survey.thanksText || DEFAULT_THANKS;
-  const thanksUrl = survey.thanksRedirectUrl || DEFAULT_THANKS_URL;
+  const thanksUrl = sanitizeRedirectUrl(survey.thanksRedirectUrl) || sanitizeRedirectUrl(DEFAULT_THANKS_URL);
   const questions = survey.questions || [];
   const draftKey = `survey_draft_${slug}`;
 
@@ -46,14 +53,29 @@ export default function SurveyFillForm({ survey, slug, isEmbed = false, onStateC
       const raw = localStorage.getItem(draftKey);
       if (!raw) return;
       const d = JSON.parse(raw);
-      if (d?.answers) setAnswers(d.answers);
+      if (d?.answers && typeof d.answers === 'object' && !Array.isArray(d.answers)) {
+        const validIds = new Set(questions.map((q) => q.id).filter(Boolean));
+        const questionById = new Map(questions.filter((q) => q.id).map((q) => [q.id!, q]));
+        const sanitized: Record<string, string> = {};
+        for (const [qid, val] of Object.entries(d.answers)) {
+          if (!validIds.has(qid) || typeof val !== 'string') continue;
+          const q = questionById.get(qid);
+          if (!q) continue;
+          if (q.type === 'choice') {
+            const opts = Array.isArray(q.options) ? q.options : [];
+            if (!opts.includes(val)) continue;
+          }
+          sanitized[qid] = val;
+        }
+        setAnswers(sanitized);
+      }
       if (d?.contactName) setContactName(d.contactName);
       if (d?.contactPhone) setContactPhone(d.contactPhone);
       if (d?.contactEmail) setContactEmail(d.contactEmail);
       if (d?.consent) setConsent(!!d.consent);
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey]);
+  }, [draftKey, survey.questions]);
 
   useEffect(() => {
     if (done) {

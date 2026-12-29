@@ -17,7 +17,9 @@ export function controlAuth(req: AuthRequest, res: Response, next: NextFunction)
   }
 
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = authHeader && authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : authHeader && authHeader.split(' ')[1];
   if (!token) {
     res.status(401).json({ success: false, error: 'Требуется пароль CONTROL', passwordRequired: true });
     return;

@@ -15,10 +15,16 @@ export function hasCloudflare(): boolean {
   return !!(CF_ACCOUNT_ID && CF_API_TOKEN);
 }
 
+function clampDim(val: unknown, fallback = 1024): number {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(2048, Math.max(64, n));
+}
+
 /** Cloudflare Workers AI — flux-1-schnell (free quota). Returns JPEG/PNG buffer. */
 export async function generateWithCloudflare(prompt: string, opts?: { width?: number; height?: number }): Promise<Buffer> {
-  const width = opts?.width || 1024;
-  const height = opts?.height || 1024;
+  const width = clampDim(opts?.width, 1024);
+  const height = clampDim(opts?.height, 1024);
   // flux-1-schnell: cheap + fast on free tier
   const model = '@cf/black-forest-labs/flux-1-schnell';
   const url = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/ai/run/${model}`;
@@ -50,8 +56,8 @@ export async function generateWithCloudflare(prompt: string, opts?: { width?: nu
 
 /** Pollinations.ai — free, no API key. Returns JPEG buffer. */
 export async function generateWithPollinations(prompt: string, opts?: { width?: number; height?: number }): Promise<Buffer> {
-  const width = opts?.width || 1024;
-  const height = opts?.height || 1024;
+  const width = clampDim(opts?.width, 1024);
+  const height = clampDim(opts?.height, 1024);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${Date.now() % 1e9}`;
 
   const res = await fetch(url, {
@@ -82,20 +88,29 @@ export async function generateImageBuffer(
   prompt: string,
   opts?: { width?: number; height?: number; provider?: ImageProvider }
 ): Promise<{ buf: Buffer; provider: ImageProvider }> {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
+  if (!cleanPrompt) throw new Error('Prompt is required');
+  const safeOpts = {
+    width: clampDim(opts?.width, 1024),
+    height: clampDim(opts?.height, 1024),
+  };
   const preferred = opts?.provider;
-  const order: ImageProvider[] = preferred
-    ? [preferred]
-    : hasCloudflare()
-      ? ['cloudflare', 'pollinations']
-      : ['pollinations'];
+  const order: ImageProvider[] = preferred === 'cloudflare'
+    ? (hasCloudflare() ? ['cloudflare', 'pollinations'] : ['pollinations'])
+    : preferred === 'pollinations'
+      ? ['pollinations']
+      : hasCloudflare()
+        ? ['cloudflare', 'pollinations']
+        : ['pollinations'];
 
   let lastErr: Error | null = null;
   for (const p of order) {
     try {
-      const buf = p === 'cloudflare' && hasCloudflare()
-        ? await generateWithCloudflare(prompt, opts)
-        : await generateWithPollinations(prompt, opts);
-      return { buf, provider: p };
+      const actualProvider: ImageProvider = (p === 'cloudflare' && hasCloudflare()) ? 'cloudflare' : 'pollinations';
+      const buf = actualProvider === 'cloudflare'
+        ? await generateWithCloudflare(cleanPrompt, safeOpts)
+        : await generateWithPollinations(cleanPrompt, safeOpts);
+      return { buf, provider: actualProvider };
     } catch (e) {
       lastErr = e as Error;
       console.warn(`[imageGen] ${p} failed:`, (e as Error).message);

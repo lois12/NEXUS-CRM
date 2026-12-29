@@ -6,6 +6,18 @@ import { HttpError } from '../middleware/errorHandler';
 
 const DEFAULT_THANKS = 'Спасибо что уделили время и проши опрос, Ваше мнение важно для нас';
 const DEFAULT_THANKS_URL = 'https://visit-norilsk.ru';
+const REPORT_TZ = process.env.REPORT_TZ || 'Asia/Krasnoyarsk';
+
+function toReportDayKey(raw: string | null | undefined, tz = REPORT_TZ): string {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+  const iso = hasTz ? s : (s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  return d.toLocaleDateString('en-CA', { timeZone: tz });
+}
 
 function safeJson(s: any): any[] {
   try {
@@ -16,11 +28,13 @@ function safeJson(s: any): any[] {
   }
 }
 
-/** Public: live stats page data by slug (no auth, published only) */
+/** Public: live stats page data by slug (no auth, published/scheduled/completed — draft returns 404) */
 export const getPublicSurveyStats = (req: AuthRequest, res: Response) => {
   try {
-    const survey = get('SELECT * FROM surveys WHERE publicSlug = ? AND isPublic = 1', [req.params.slug]);
+    const survey = get('SELECT * FROM surveys WHERE publicSlug = ?', [req.params.slug]);
     if (!survey) return res.status(404).json({ success: false, error: 'Опрос не найден или не опубликован' });
+    const mode = getPublicSurveyMode(survey);
+    if (mode === 'draft') return res.status(404).json({ success: false, error: 'Опрос не найден или не опубликован' });
 
     const questions = query(
       'SELECT * FROM survey_questions WHERE surveyId = ? ORDER BY position ASC, createdAt ASC',
@@ -73,17 +87,18 @@ export const getPublicSurveyStats = (req: AuthRequest, res: Response) => {
       return { id: q.id, type: 'open', title: q.title, total: openAnswers.length, distribution: [], openAnswers };
     });
 
-    // votes per day (last 30 days)
+    // votes per day (last 30 days in REPORT_TZ)
     const byDay: { date: string; count: number }[] = [];
     const dayMap = new Map<string, number>();
     for (const r of responses) {
-      const day = String(r.createdAt || '').slice(0, 10);
+      const day = toReportDayKey(r.createdAt);
       if (!day) continue;
       dayMap.set(day, (dayMap.get(day) || 0) + 1);
     }
+    const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: REPORT_TZ });
+    const [ty, tm, td] = todayKey.split('-').map(Number);
     for (let i = 29; i >= 0; i--) {
-      const d = new Date();
-      d.setUTCDate(d.getUTCDate() - i);
+      const d = new Date(Date.UTC(ty, tm - 1, td - i));
       const key = d.toISOString().slice(0, 10);
       byDay.push({ date: key, count: dayMap.get(key) || 0 });
     }
@@ -223,7 +238,7 @@ export const submitSurveyResponse = (req: AuthRequest, res: Response) => {
       contactPhone = '',
       contactEmail = '',
       answers = {},
-      consent = true,
+      consent = false,
     } = req.body || {};
 
     const dev = String(deviceId || '').trim().slice(0, 64);
@@ -235,8 +250,8 @@ export const submitSurveyResponse = (req: AuthRequest, res: Response) => {
       if (!String(contactEmail).trim()) throw new HttpError(400, 'Укажите email');
     }
 
-    // consent proof (152-FZ) — public forms always require it
-    if (!consent) throw new HttpError(400, 'Нужно согласие на обработку персональных данных');
+    // consent proof (152-FZ) — public forms always require explicit consent === true
+    if (consent !== true) throw new HttpError(400, 'Нужно согласие на обработку персональных данных');
 
     // one response per device
     const existing = get(
@@ -245,7 +260,32 @@ export const submitSurveyResponse = (req: AuthRequest, res: Response) => {
     );
     if (existing) throw new HttpError(400, 'Вы уже проходили этот опрос');
 
-    if (!answers || typeof answers !== 'object') throw new HttpError(400, 'Некорректные ответы');
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+      throw new HttpError(400, 'Некорректные ответы');
+    }
+
+    const questions = query(
+      'SELECT * FROM survey_questions WHERE surveyId = ? ORDER BY position ASC, createdAt ASC',
+      [survey.id],
+    ).map((q: any) => ({ ...q, options: safeJson(q.options) }));
+
+    const cleanAnswers: Record<string, string> = {};
+    for (const q of questions) {
+      const qid = String(q.id);
+      const rawVal = answers[qid];
+      const val = typeof rawVal === 'string' ? rawVal.trim() : (rawVal != null ? String(rawVal).trim() : '');
+      if (q.required && !val) {
+        throw new HttpError(400, `Ответьте на обязательный вопрос: ${q.title}`);
+      }
+      if (!val) continue;
+      if (q.type === 'choice') {
+        const allowed = Array.isArray(q.options) ? q.options.map((o: any) => String(o)) : [];
+        if (!allowed.includes(val)) {
+          throw new HttpError(400, `Недопустимый вариант ответа в вопросе «${q.title}»`);
+        }
+      }
+      cleanAnswers[qid] = val;
+    }
 
     const consentIp = (req.ip || req.socket?.remoteAddress || '').toString().slice(0, 64);
 
@@ -261,7 +301,7 @@ export const submitSurveyResponse = (req: AuthRequest, res: Response) => {
         survey.isAnonymous ? '' : String(contactName).trim(),
         survey.isAnonymous ? '' : String(contactPhone).trim(),
         survey.isAnonymous ? '' : String(contactEmail).trim(),
-        JSON.stringify(answers),
+        JSON.stringify(cleanAnswers),
         1,
         consentIp,
       ],

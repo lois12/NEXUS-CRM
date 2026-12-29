@@ -45,18 +45,17 @@ export default function PublicWidget() {
     setLoading(true);
     setPasswordError('');
     try {
-      const res = await fetch(`/api/w/${slug}?pass=${encodeURIComponent(password)}`);
-      const data = await res.json();
-      if (data.success && data.data) {
-        if (data.data.requiresPassword) {
+      const res = await publicWidgetApi.getBySlug(slug, password);
+      if (res.success && res.data) {
+        if (res.data.requiresPassword) {
           setPasswordError('Неверный пароль');
           setLoading(false);
           return;
         }
-        setWidget(data.data);
+        setWidget(res.data);
         setNeedsPassword(false);
       } else {
-        setPasswordError('Ошибка');
+        setPasswordError(res.error || 'Ошибка');
       }
     } catch {
       setPasswordError('Ошибка соединения');
@@ -104,14 +103,13 @@ export default function PublicWidget() {
                   {widget?.title || 'Виджет'}
                 </h2>
                 {widget?.description && <p className="text-xs text-gray-500 text-center mb-4">{widget.description}</p>}
-                <p className="font-mono text-xs text-gray-400 text-center mb-4">Введите пароль для доступа</p>
+                <p className="font-mono text-xs text-center mb-4" style={{ color: 'var(--color-text-secondary)' }}>Введите пароль для доступа</p>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handlePasswordSubmit()}
-                  className="w-full rounded-xl px-4 py-3 font-mono text-sm focus:outline-none mb-3 [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,255,136,0.15)', color: '#e8e8ec' }}
+                  className="w-full rounded-xl px-4 py-3 font-mono text-sm cyber-input mb-3"
                   placeholder="Пароль"
                 />
                 {passwordError && <p className="text-xs text-red-400 font-mono mb-3">{passwordError}</p>}
@@ -133,7 +131,7 @@ export default function PublicWidget() {
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         className="relative z-10 px-4 py-4 flex items-center gap-3"
-        style={{ borderBottom: '1px solid rgba(0,255,136,0.08)' }}
+        style={{ borderBottom: '1px solid var(--color-border)' }}
       >
         <Puzzle className="w-5 h-5" style={{ color: 'var(--color-primary)' }} />
         <div>
@@ -141,7 +139,7 @@ export default function PublicWidget() {
           {widget.description && <p className="text-xs text-gray-500 truncate max-w-md">{widget.description}</p>}
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-[10px] font-mono text-gray-600">NEXUS</span>
+          <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-secondary)' }}>NEXUS</span>
           <a href={`https://vk.com/share.php?url=${encodeURIComponent(window.location.href)}`} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg hover:bg-white/5 transition-colors" title="Поделиться в VK">
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="#0077FF"><path d="M12.785 16.241s.288-.032.436-.194c.136-.148.132-.427.132-.427s-.02-1.304.587-1.496c.596-.189 1.362 1.26 2.174 1.817.613.42 1.079.328 1.079.328l2.172-.03s1.136-.07.598-.964c-.044-.073-.314-.66-1.618-1.866-1.364-1.264-1.182-1.06.462-3.246.999-1.33 1.398-2.143 1.273-2.49-.12-.334-.86-.246-.86-.246l-2.446.015s-.182-.025-.316.056c-.131.079-.216.263-.216.263s-.387 1.026-.902 1.906c-1.086 1.85-1.524 1.952-1.702 1.838-.415-.268-.312-1.076-.312-1.65 0-1.793.272-2.54-.529-2.734-.266-.064-.462-.107-1.143-.114-.874-.008-1.613.003-2.032.208-.28.137-.496.442-.363.46.163.022.532.099.728.366.254.346.245 1.124.245 1.124s.146 2.15-.34 2.416c-.333.184-.791-.19-1.776-1.9-.503-.877-.882-1.844-.882-1.844s-.073-.18-.204-.277c-.159-.118-.38-.156-.38-.156l-2.32.015s-.348.01-.476.162c-.114.135-.01.413-.01.413s1.82 4.262 3.882 6.408c1.89 1.968 4.04 1.836 4.04 1.836h.976z"/></svg>
           </a>
@@ -161,14 +159,14 @@ export default function PublicWidget() {
             srcDoc={widget.htmlCode}
             className="w-full border-0"
             style={{ minHeight: 'calc(100vh - 60px)' }}
-            sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+            sandbox="allow-scripts allow-forms allow-popups"
             title={widget.title}
           />
         ) : (
           <div className="flex items-center justify-center py-32">
             <div className="text-center">
-              <Puzzle className="w-16 h-16 mx-auto mb-4 text-gray-700" />
-              <p className="font-mono text-gray-500">Виджет пока пустой</p>
+              <Puzzle className="w-16 h-16 mx-auto mb-4" style={{ color: 'var(--color-text-secondary)' }} />
+              <p className="font-mono" style={{ color: 'var(--color-text-secondary)' }}>Виджет пока пустой</p>
             </div>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { AsyncLocalStorage } from 'async_hooks';
 import jwt from 'jsonwebtoken';
 import { run } from '../db/database';
 import { JWT_SECRET } from '../config';
@@ -8,6 +9,8 @@ import {
   validateSessionToken,
   touchSessionActivity,
 } from '../utils/sessionTracker';
+
+export const authContext = new AsyncLocalStorage<{ userId: string }>();
 
 // Throttle lastSeen updates — once per user per 60s
 const lastSeenCache = new Map<string, number>();
@@ -54,6 +57,13 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
       });
     }
 
+    if (sessionCheck.role) {
+      decoded.role = sessionCheck.role;
+      decoded.roles = (sessionCheck.roles && sessionCheck.roles.length > 0)
+        ? sessionCheck.roles
+        : [sessionCheck.role];
+    }
+
     req.user = decoded;
     req.sessionId = sessionCheck.sessionId || decoded.sid;
 
@@ -67,7 +77,7 @@ export function authenticateToken(req: AuthRequest, res: Response, next: NextFun
 
     touchSessionActivity(decoded, token, req);
 
-    next();
+    return authContext.run({ userId: decoded.id }, () => next());
   } catch (error) {
     return res.status(401).json({ success: false, error: 'Недействительный токен' });
   }

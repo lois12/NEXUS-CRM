@@ -19,18 +19,19 @@ authRouter.use(authenticateToken);
 
 authRouter.get('/', getWidgets);
 authRouter.get('/:id', getWidgetById);
-authRouter.post('/', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), createWidget);
-authRouter.put('/:id', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), updateWidget);
-authRouter.delete('/:id', requireRole('super_admin', 'руководитель', 'редактор'), deleteWidget);
-authRouter.post('/:id/image', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), upload.single('file'), uploadImage);
-authRouter.put('/:id/publish', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), togglePublish);
-authRouter.put('/:id/pin', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), togglePin);
-authRouter.post('/:id/duplicate', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), duplicateWidget);
-authRouter.put('/:id/publish-settings', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), updatePublishSettings);
+const widgetWriteRoles = ['super_admin', 'руководитель', 'редактор', 'smm', 'информационный'] as const;
+authRouter.post('/', requireRole(...widgetWriteRoles), createWidget);
+authRouter.put('/:id', requireRole(...widgetWriteRoles), updateWidget);
+authRouter.delete('/:id', requireRole(...widgetWriteRoles), deleteWidget);
+authRouter.post('/:id/image', requireRole(...widgetWriteRoles), upload.single('file'), uploadImage);
+authRouter.put('/:id/publish', requireRole(...widgetWriteRoles), togglePublish);
+authRouter.put('/:id/pin', requireRole(...widgetWriteRoles), togglePin);
+authRouter.post('/:id/duplicate', requireRole(...widgetWriteRoles), duplicateWidget);
+authRouter.put('/:id/publish-settings', requireRole(...widgetWriteRoles), updatePublishSettings);
 
 // Gallery
 authRouter.get('/:id/gallery', getGalleryImages);
-authRouter.post('/:id/gallery', requireRole('super_admin', 'руководитель', 'редактор'), upload.single('file'), uploadGalleryImage);
-authRouter.delete('/:id/gallery/:imageId', requireRole('super_admin', 'руководитель', 'редактор'), deleteGalleryImage);
+authRouter.post('/:id/gallery', requireRole(...widgetWriteRoles), upload.single('file'), uploadGalleryImage);
+authRouter.delete('/:id/gallery/:imageId', requireRole(...widgetWriteRoles), deleteGalleryImage);
 
 export { router as publicWidgetRouter, authRouter as widgetAuthRouter };

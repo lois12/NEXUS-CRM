@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { query, get, run } from '../db/database';
+import { query, get, run, transaction } from '../db/database';
 import { AuthRequest } from '../middleware/auth';
 import { JWT_SECRET } from '../config';
 
@@ -56,6 +56,11 @@ export const startNy2027Run = (req: Request, res: Response) => {
 
 export const submitNy2027Result = (req: Request, res: Response) => {
   try {
+    const settings = getSettingsRow();
+    if (!isActiveRow(settings)) {
+      return res.status(403).json({ success: false, code: 'INACTIVE', error: 'Игра сейчас не активна' });
+    }
+
     const name = String(req.body?.name || '').trim().slice(0, 60);
     const phone = String(req.body?.phone || '').replace(/\D/g, '');
     const score = Math.floor(Number(req.body?.score) || 0);
@@ -215,6 +220,13 @@ function getSettingsRow(): Ny2027SettingsRow {
 const DEFAULT_FLAG_MINUTES = 30;
 const DEFAULT_TOTAL = 2027;
 
+function parseTsMs(raw: string): number {
+  const s = String(raw || '').trim();
+  if (!s) return NaN;
+  if (/[Zz]|[+-]\d{2}:?\d{2}$/.test(s)) return Date.parse(s);
+  return Date.parse(s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+}
+
 /**
  * Подозрительный результат для ручной проверки перед вручением призов:
  * счёт больше лимита, либо полный сбор быстрее N минут.
@@ -234,7 +246,7 @@ export function flagReasonFor(
   const spans: number[] = [];
   if (row.durationMs != null) spans.push(row.durationMs);
   if (row.tokenIssuedAt && row.submittedAt) {
-    const real = Date.parse(row.submittedAt) - Date.parse(row.tokenIssuedAt);
+    const real = parseTsMs(row.submittedAt) - parseTsMs(row.tokenIssuedAt);
     if (Number.isFinite(real) && real >= 0) spans.push(real);
   }
   if (row.score > 0 && row.score >= total && spans.length && Math.min(...spans) < limit) {
@@ -305,23 +317,23 @@ export const checkNy2027Result = (req: Request, res: Response) => {
   }
 };
 
+function shapeSettings(row: Ny2027SettingsRow) {
+  return {
+    ...row,
+    enabled: !!row.enabled,
+    decor: parseDecor(row.decor),
+    active: isActiveRow(row),
+    total: row.mandarinsTotal,
+  };
+}
+
 /** Админ: текущие настройки */
 export const getNy2027Settings = (req: AuthRequest, res: Response) => {
   try {
     const row = getSettingsRow();
     res.json({
       success: true,
-      data: {
-        enabled: !!row.enabled,
-        startsAt: row.startsAt,
-        endsAt: row.endsAt,
-        round: row.round,
-        active: isActiveRow(row),
-        decor: parseDecor(row.decor),
-        total: row.mandarinsTotal,
-        flagMinutes: row.flagMinutes,
-        updatedAt: row.updatedAt,
-      },
+      data: shapeSettings(row),
     });
   } catch (error) {
     console.error('getNy2027Settings error:', error);
@@ -386,7 +398,7 @@ export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
       `UPDATE ny2027_settings SET enabled = ?, startsAt = ?, endsAt = ?, decor = ?, mandarinsTotal = ?, flagMinutes = ?, updatedAt = datetime('now') WHERE id = 'default'`,
       [nextEnabled, nextStart, nextEnd, nextDecor, nextTotal, nextFlagMinutes]
     );
-    res.json({ success: true, data: getSettingsRow() });
+    res.json({ success: true, data: shapeSettings(getSettingsRow()) });
   } catch (error) {
     console.error('updateNy2027Settings error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -397,8 +409,13 @@ export const updateNy2027Settings = (req: AuthRequest, res: Response) => {
 export const restartNy2027 = (req: AuthRequest, res: Response) => {
   try {
     getSettingsRow();
-    run(`UPDATE ny2027_settings SET round = round + 1, updatedAt = datetime('now') WHERE id = 'default'`);
-    res.json({ success: true, data: { round: getSettingsRow().round } });
+    let nextRound = 1;
+    transaction(() => {
+      run(`UPDATE ny2027_settings SET round = round + 1, updatedAt = datetime('now') WHERE id = 'default'`);
+      run(`DELETE FROM ny2027_results`);
+      nextRound = getSettingsRow().round;
+    });
+    res.json({ success: true, data: { round: nextRound } });
   } catch (error) {
     console.error('restartNy2027 error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });

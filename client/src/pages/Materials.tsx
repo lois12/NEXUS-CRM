@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { Material, MaterialType, ChatConversation } from '../types';
 import { materialsApi, chatApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isManager } from '../utils/permissions';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import EmptyState from '../components/ui/EmptyState';
 import { formatDateKR } from '../utils/timezone';
@@ -45,6 +47,12 @@ const GRID_PRESETS = [
 ];
 
 export default function Materials() {
+  const { user } = useAuth();
+  const isUserManager = isManager(user);
+  const canManageMaterial = useCallback(
+    (m: Material) => isUserManager || (!!user?.id && m.uploadedBy === user.id),
+    [isUserManager, user?.id]
+  );
   const [materials, setMaterials] = useCachedState<Material[]>('materials:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('materials:list'));
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -56,7 +64,8 @@ export default function Materials() {
   const [showUploadPanel, setShowUploadPanel] = useState(false);
   const [gridSize, setGridSize] = useState(() => {
     const saved = localStorage.getItem('nexus_materials_grid');
-    return saved ? parseInt(saved) : 2;
+    const parsed = saved !== null ? parseInt(saved, 10) : 2;
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < GRID_PRESETS.length ? parsed : 2;
   });
   const [sendModal, setSendModal] = useState<Material | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -71,7 +80,7 @@ export default function Materials() {
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
   const [listRef] = useAutoAnimate({ duration: 200 });
 
-  const preset = GRID_PRESETS[gridSize];
+  const preset = GRID_PRESETS[gridSize] || GRID_PRESETS[2];
 
   useEffect(() => { fetchMaterials(); }, []);
   useEffect(() => { localStorage.setItem('nexus_materials_grid', String(gridSize)); }, [gridSize]);
@@ -106,19 +115,29 @@ export default function Materials() {
     setUploadQueue(items);
     setShowUploadPanel(true);
 
+    let succeeded = 0;
+    let failed = 0;
+    let lastError = '';
     for (let i = 0; i < fileArray.length; i++) {
       try {
-        const formData = new FormData();
-        formData.append('file', fileArray[i]);
-        if (currentFolder) formData.append('folder', currentFolder);
         await materialsApi.upload(fileArray[i], currentFolder);
+        succeeded++;
         setUploadQueue(prev => prev.map(item => item.id === items[i].id ? { ...item, progress: 100, status: 'done' } : item));
       } catch (err: any) {
-        setUploadQueue(prev => prev.map(item => item.id === items[i].id ? { ...item, status: 'error', error: err?.message || 'Ошибка' } : item));
+        failed++;
+        const errMsg = err?.response?.data?.error || err?.message || 'Ошибка';
+        lastError = errMsg;
+        setUploadQueue(prev => prev.map(item => item.id === items[i].id ? { ...item, status: 'error', error: errMsg } : item));
       }
     }
-    fetchMaterials();
-    showToast(`Загружено: ${fileArray.length} файлов`, 'success');
+    if (succeeded > 0) fetchMaterials();
+    if (failed === 0) {
+      showToast(`Загружено: ${succeeded} файлов`, 'success');
+    } else if (succeeded > 0) {
+      showToast(`Загружено: ${succeeded} из ${fileArray.length}, ошибок: ${failed}`, 'warning');
+    } else {
+      showToast(lastError || 'Ошибка загрузки файлов', 'error');
+    }
   };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -204,19 +223,19 @@ export default function Materials() {
 
   // Drag-and-drop: move file to folder
   const handleFileDragStart = useCallback((e: React.DragEvent, materialId: string) => {
+    const material = materials.find(m => m.id === materialId);
     internalDragRef.current = true;
     dragMaterialId.current = materialId;
-    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.effectAllowed = canManageMaterial(material as Material) ? 'copyMove' : 'copy';
     e.dataTransfer.setData('text/plain', materialId);
     // Set material data for cross-component drag (e.g. into ChatWidget)
-    const material = materials.find(m => m.id === materialId);
     if (material) {
       e.dataTransfer.setData('application/x-nexus-material', JSON.stringify({
         url: material.url, name: material.name, type: material.type === 'image' ? 'image' : 'file',
       }));
     }
     (e.target as HTMLElement).style.opacity = '0.4';
-  }, [materials]);
+  }, [materials, canManageMaterial]);
 
   const handleFileDragEnd = useCallback((e: React.DragEvent) => {
     (e.target as HTMLElement).style.opacity = '1';
@@ -237,12 +256,14 @@ export default function Materials() {
     if (!dragMaterialId.current) return;
     const materialId = dragMaterialId.current;
     dragMaterialId.current = null;
+    const material = materials.find(m => m.id === materialId);
+    if (material && !canManageMaterial(material)) return;
     try {
       await materialsApi.update(materialId, { folder });
       showToast(`Перемещено в "${folder}"`, 'success');
       fetchMaterials();
     } catch { showToast('Ошибка перемещения', 'error'); }
-  }, [fetchMaterials]);
+  }, [fetchMaterials, materials, canManageMaterial]);
 
   // Custom empty folders (persisted)
   const [customFolders, setCustomFolders] = useState<string[]>(() => {
@@ -281,7 +302,7 @@ export default function Materials() {
   };
 
   const moveTo = async (folder: string) => {
-    if (!ctx) return;
+    if (!ctx || !canManageMaterial(ctx.material)) return;
     try {
       await materialsApi.update(ctx.material.id, { folder: folder || null as any });
       showToast(folder ? `Перемещено в "${folder}"` : 'Убрано из папок', 'success');
@@ -491,7 +512,7 @@ export default function Materials() {
                       style={{ background: 'rgba(0,255,136,0.1)', color: 'var(--color-primary)', border: '1px solid rgba(0,255,136,0.2)' }}>
                       <Send className="w-3.5 h-3.5" />
                     </button>
-                    <a href={material.url} download title="Скачать" aria-label="Скачать"
+                    <a href={material.url} download={material.name} title="Скачать" aria-label="Скачать"
                       className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 nx-press">
                       <Download className="w-3.5 h-3.5" />
                     </a>
@@ -499,10 +520,12 @@ export default function Materials() {
                       className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 nx-press">
                       <Link className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => handleDelete(material.id)} title="Удалить" aria-label="Удалить"
-                      className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 nx-press">
-                      <Trash className="w-3.5 h-3.5" />
-                    </button>
+                    {canManageMaterial(material) && (
+                      <button onClick={() => handleDelete(material.id)} title="Удалить" aria-label="Удалить"
+                        className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 nx-press">
+                        <Trash className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -543,9 +566,11 @@ export default function Materials() {
                         <button onClick={() => openSendModal(material)} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-green-400 nx-press" title="Отправить в чат" aria-label="Отправить в чат">
                           <Send className="w-4 h-4" />
                         </button>
-                        <a href={material.url} download className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 nx-press" title="Скачать" aria-label="Скачать"><Download className="w-4 h-4" /></a>
+                        <a href={material.url} download={material.name} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 nx-press" title="Скачать" aria-label="Скачать"><Download className="w-4 h-4" /></a>
                         <button onClick={() => handleCopyLink(material)} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 nx-press" title="Копировать ссылку" aria-label="Копировать ссылку"><Link className="w-4 h-4" /></button>
-                        <button onClick={() => handleDelete(material.id)} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-red-400 nx-press" title="Удалить" aria-label="Удалить"><Trash className="w-4 h-4" /></button>
+                        {canManageMaterial(material) && (
+                          <button onClick={() => handleDelete(material.id)} className="flex items-center justify-center p-2 min-h-[40px] min-w-[40px] rounded-lg bg-white/5 text-gray-400 hover:text-red-400 nx-press" title="Удалить" aria-label="Удалить"><Trash className="w-4 h-4" /></button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -699,23 +724,27 @@ export default function Materials() {
               boxShadow: '0 18px 50px rgba(0,0,0,0.55)',
             }}
           >
-            <button
-              onClick={() => setMoveOpen(v => !v)}
-              className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-xs font-mono text-gray-200 hover:bg-white/[0.06] nx-press"
-            >
-              <Folder className="w-3.5 h-3.5" /> Перенести в… {moveOpen ? '▴' : '▾'}
-            </button>
-            {moveOpen && (
-              <div className="py-1 border-t border-white/5">
-                <button onClick={() => moveTo('')} className="w-full text-left px-5 py-1.5 text-[11px] font-mono text-gray-400 hover:text-gray-200 hover:bg-white/[0.05] nx-press">
-                  — без папки —
+            {canManageMaterial(ctx.material) && (
+              <>
+                <button
+                  onClick={() => setMoveOpen(v => !v)}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-xs font-mono text-gray-200 hover:bg-white/[0.06] nx-press"
+                >
+                  <Folder className="w-3.5 h-3.5" /> Перенести в… {moveOpen ? '▴' : '▾'}
                 </button>
-                {allFolders.map(f => (
-                  <button key={f} onClick={() => moveTo(f)} className="w-full text-left px-5 py-1.5 text-[11px] font-mono text-gray-300 hover:bg-white/[0.05] truncate nx-press">
-                    {f}
-                  </button>
-                ))}
-              </div>
+                {moveOpen && (
+                  <div className="py-1 border-t border-white/5">
+                    <button onClick={() => moveTo('')} className="w-full text-left px-5 py-1.5 text-[11px] font-mono text-gray-400 hover:text-gray-200 hover:bg-white/[0.05] nx-press">
+                      — без папки —
+                    </button>
+                    {allFolders.map(f => (
+                      <button key={f} onClick={() => moveTo(f)} className="w-full text-left px-5 py-1.5 text-[11px] font-mono text-gray-300 hover:bg-white/[0.05] truncate nx-press">
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
             <button
               onClick={() => { handleCopyLink(ctx.material); closeCtx(); }}
@@ -747,13 +776,15 @@ export default function Materials() {
             >
               <Send className="w-3.5 h-3.5" /> В MAX
             </a>
-            <button
-              onClick={() => { handleDelete(ctx.material.id); closeCtx(); }}
-              className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-xs font-mono hover:bg-red-500/10 nx-press"
-              style={{ color: '#ff6b6b' }}
-            >
-              <Trash className="w-3.5 h-3.5" /> Удалить
-            </button>
+            {canManageMaterial(ctx.material) && (
+              <button
+                onClick={() => { handleDelete(ctx.material.id); closeCtx(); }}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-xs font-mono hover:bg-red-500/10 nx-press"
+                style={{ color: '#ff6b6b' }}
+              >
+                <Trash className="w-3.5 h-3.5" /> Удалить
+              </button>
+            )}
           </div>
         </>
       )}

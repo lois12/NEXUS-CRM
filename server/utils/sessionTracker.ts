@@ -292,12 +292,20 @@ export function validateSessionToken(decoded: DecodedJwtPayload, token: string):
   valid: boolean;
   sessionId?: string;
   reason?: string;
+  role?: string;
+  roles?: string[];
 } {
   try {
-    const userRow = get<{ id: string; sessionsRevokedBefore: string | null }>(
-      'SELECT id, sessionsRevokedBefore FROM users WHERE id = ?',
+    const userRow = get<{ id: string; role: string | null; roles: string | null; sessionsRevokedBefore: string | null }>(
+      'SELECT id, role, roles, sessionsRevokedBefore FROM users WHERE id = ?',
       [decoded.id],
     );
+    const freshRole = userRow?.role || undefined;
+    const freshRoles = userRow
+      ? (userRow.roles
+        ? userRow.roles.split(',').map((r: string) => r.trim()).filter(Boolean)
+        : (userRow.role ? [userRow.role] : []))
+      : undefined;
 
     if (decoded.sid) {
       // Tracked session tokens require a live user and an active session row
@@ -328,7 +336,7 @@ export function validateSessionToken(decoded: DecodedJwtPayload, token: string):
           return { valid: false, reason: 'Сессия завершена администратором' };
         }
       }
-      return { valid: true, sessionId: sess.id };
+      return { valid: true, sessionId: sess.id, role: freshRole, roles: freshRoles };
     }
 
     // Legacy JWT without sid (issued before deploy or via generateToken() in tests)
@@ -353,11 +361,11 @@ export function validateSessionToken(decoded: DecodedJwtPayload, token: string):
         if (legacyRow.revokedAt) {
           return { valid: false, reason: 'Сессия завершена администратором' };
         }
-        return { valid: true, sessionId: legacyRow.id };
+        return { valid: true, sessionId: legacyRow.id, role: freshRole, roles: freshRoles };
       }
     }
 
-    return { valid: true };
+    return freshRole ? { valid: true, role: freshRole, roles: freshRoles } : { valid: true };
   } catch (err) {
     // Never break auth on transient DB error in older schema
     console.error('validateSessionToken error:', err);

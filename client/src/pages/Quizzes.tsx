@@ -27,6 +27,20 @@ const emptyQ = (): QuizQuestion => ({
   ],
 });
 
+const newQKey = () => `qk_${Math.random().toString(36).slice(2, 10)}`;
+
+function toLocalDatetimeInput(iso?: string | null): string {
+  if (!iso) return '';
+  const s = String(iso).trim();
+  if (!s) return '';
+  const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+  const parsed = hasTz ? s : (s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+  const d = new Date(parsed);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const DRAFT_KEY = 'nexus_quiz_draft_v1';
 
 type UploadKey = string;
@@ -68,6 +82,9 @@ export default function Quizzes() {
     el.style.height = el.scrollHeight + 'px';
   };
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+  const [qKeys, setQKeys] = useState<string[]>([]);
+  const qKeysRef = useRef<string[]>([]);
+  qKeysRef.current = qKeys;
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const [step, setStep] = useState<1 | 2>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -150,7 +167,9 @@ export default function Quizzes() {
     if (draft && !draft.editingId) {
       setEditing(null);
       setForm(draft.form);
-      setQuestions(draft.questions.length ? draft.questions : [emptyQ()]);
+      const initQs = draft.questions.length ? draft.questions : [emptyQ()];
+      setQuestions(initQs);
+      setQKeys(initQs.map((q, i) => q.id || `draft_${i}_${newQKey()}`));
       setCollapsed({});
       setShowForm(true);
       showToast('Восстановлен черновик', 'info');
@@ -159,6 +178,7 @@ export default function Quizzes() {
     setEditing(null);
     setForm({ title: '', description: '', organizer: '', imageUrl: '', startsAt: '', endsAt: '', afterEndText: '', status: 'draft' });
     setQuestions([emptyQ()]);
+    setQKeys([newQKey()]);
     setCollapsed({});
     setShowForm(true);
   };
@@ -173,17 +193,19 @@ export default function Quizzes() {
         description: d.description || '',
         organizer: d.organizer || '',
         imageUrl: d.imageUrl || '',
-        startsAt: d.startsAt ? String(d.startsAt).slice(0, 16) : '',
-        endsAt: d.endsAt ? String(d.endsAt).slice(0, 16) : '',
+        startsAt: toLocalDatetimeInput(d.startsAt),
+        endsAt: toLocalDatetimeInput(d.endsAt),
         afterEndText: d.afterEndText || '',
         status: d.status || 'draft',
       });
-      setQuestions((d.questions || []).map((q) => ({
+      const mappedQs = (d.questions || []).map((q) => ({
         ...q,
         comment: (q as any).comment || '',
         correctText: (q as any).correctText || '',
         options: (q.options?.length ? q.options : [{ text: '', isCorrect: true }]).map((o) => ({ ...o, isCorrect: !!o.isCorrect })),
-      })));
+      }));
+      setQuestions(mappedQs);
+      setQKeys(mappedQs.map((item) => item.id || newQKey()));
       setCollapsed({});
       setStep(1);
       setErrors({});
@@ -296,26 +318,34 @@ export default function Quizzes() {
   const uploadQuizImage = (file: File) =>
     runUpload('quiz', file, (url) => setForm((f) => ({ ...f, imageUrl: url })));
 
-  const uploadQuestionImage = (qi: number, file: File) =>
-    runUpload(`q${qi}`, file, (url) => {
-      setQuestions((prev) => prev.map((q, i) => (i === qi ? { ...q, imageUrl: url } : q)));
+  const uploadQuestionImage = (qKey: string, file: File) =>
+    runUpload(`q_${qKey}`, file, (url) => {
+      const idx = qKeysRef.current.indexOf(qKey);
+      if (idx === -1) return;
+      setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, imageUrl: url } : q)));
     });
 
-  const uploadQuestionVideo = (qi: number, file: File) =>
-    runUpload(`qv${qi}`, file, (url) => {
-      setQuestions((prev) => prev.map((q, i) => (i === qi ? { ...q, videoUrl: url } : q)));
+  const uploadQuestionVideo = (qKey: string, file: File) =>
+    runUpload(`qv_${qKey}`, file, (url) => {
+      const idx = qKeysRef.current.indexOf(qKey);
+      if (idx === -1) return;
+      setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, videoUrl: url } : q)));
     });
 
-  const uploadQuestionAudio = (qi: number, file: File) =>
-    runUpload(`qa${qi}`, file, (url) => {
-      setQuestions((prev) => prev.map((q, i) => (i === qi ? { ...q, audioUrl: url } : q)));
+  const uploadQuestionAudio = (qKey: string, file: File) =>
+    runUpload(`qa_${qKey}`, file, (url) => {
+      const idx = qKeysRef.current.indexOf(qKey);
+      if (idx === -1) return;
+      setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, audioUrl: url } : q)));
     });
 
-  const uploadOptionImage = (qi: number, oi: number, file: File) =>
-    runUpload(`o${qi}_${oi}`, file, (url) => {
+  const uploadOptionImage = (qKey: string, oi: number, file: File) =>
+    runUpload(`o_${qKey}_${oi}`, file, (url) => {
+      const idx = qKeysRef.current.indexOf(qKey);
+      if (idx === -1) return;
       setQuestions((prev) =>
         prev.map((q, i) =>
-          i === qi
+          i === idx
             ? { ...q, options: (q.options || []).map((o, j) => (j === oi ? { ...o, imageUrl: url } : o)) }
             : q
         )
@@ -386,10 +416,19 @@ export default function Quizzes() {
   /** Экспорт итогов: PDF / PDF блюр / CSV / HTML */
   const exportResults = async (key: string) => {
     if (!resultsFor) return;
+    let printWin: Window | null = null;
+    if (key === 'pdf' || key === 'pdf-blur') {
+      printWin = window.open('', '_blank');
+      if (!printWin) {
+        showToast('Разрешите всплывающие окна для печати PDF', 'error');
+        return;
+      }
+    }
     try {
       if (key === 'csv') {
+        const finished = results.filter((r: any) => r.finishedAt != null);
         const headers = ['№', 'ФИО', 'Телефон', 'Email', 'Балл', 'Начал', 'Время (с)'];
-        const rows = results.map((r: any, i: number) => [
+        const rows = finished.map((r: any, i: number) => [
           i + 1,
           `${r.lastName || ''} ${r.firstName || ''} ${r.patronymic || ''}`.trim(),
           r.phone || '',
@@ -414,18 +453,26 @@ export default function Quizzes() {
         showToast('HTML сохранён', 'success');
         return;
       }
-      const w = window.open('', '_blank');
-      if (w) { w.document.write(html); w.document.close(); }
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(html);
+        printWin.document.close();
+      }
     } catch {
+      if (printWin) printWin.close();
       showToast('Ошибка экспорта', 'error');
     }
   };
 
   const del = (q: Quiz) => {
     showConfirm('УДАЛИТЬ КВИЗ?', q.title, async () => {
-      await quizzesApi.delete(q.id);
-      showToast('Удалён', 'success');
-      load();
+      try {
+        await quizzesApi.delete(q.id);
+        showToast('Удалён', 'success');
+        load();
+      } catch {
+        showToast('Ошибка удаления', 'error');
+      }
     }, 'danger');
   };
 
@@ -434,12 +481,19 @@ export default function Quizzes() {
   }
 
   if (view === 'results' && resultsFor) {
-    const avgScore = results.length
-      ? Math.round(results.reduce((s, r) => s + (r.score || 0), 0) / results.length * 10) / 10
+    const finishedResults = results.filter((r) => r.finishedAt != null);
+    const avgScore = finishedResults.length
+      ? Math.round(finishedResults.reduce((s, r) => s + (r.score || 0), 0) / finishedResults.length * 10) / 10
       : 0;
-    const avgTime = results.length
-      ? Math.round(results.reduce((s, r) => s + (r.durationMs || 0), 0) / results.length / 1000)
+    const avgTime = finishedResults.length
+      ? Math.round(finishedResults.reduce((s, r) => s + (r.durationMs || 0), 0) / finishedResults.length / 1000)
       : 0;
+    let finishedRankCounter = 0;
+    const rankedResults = results.map((r) => {
+      const isFinished = r.finishedAt != null;
+      if (isFinished) finishedRankCounter += 1;
+      return { r, rank: isFinished ? finishedRankCounter : null };
+    });
 
     return (
       <div className="space-y-3 md:space-y-5">
@@ -455,7 +509,7 @@ export default function Quizzes() {
               ИТОГИ · {resultsFor.title}
             </h1>
             <p className="text-gray-400 mt-0.5 md:mt-1 font-mono text-[10px] md:text-xs">
-              {resultsFor.organizer || '—'} · участников: {results.length}
+              {resultsFor.organizer || '—'} · участников: {results.length} · выполнили: {finishedResults.length}
             </p>
           </div>
           <ExportMenu
@@ -513,33 +567,36 @@ export default function Quizzes() {
                 </tr>
               </thead>
               <tbody>
-                {results.map((r, i) => (
-                  <tr key={r.id} className="border-t border-white/5 hover:bg-white/[0.03]">
-                    <td className="px-2 py-2 md:p-3" style={{ color: i < 3 ? 'var(--color-primary)' : '#8b9bbb' }}>{i + 1}</td>
-                    <td className="px-2 py-2 md:p-3 text-gray-200 break-words whitespace-normal">
-                      {r.lastName} {r.firstName} {r.patronymic || ''}
-                    </td>
-                    <td className="px-2 py-2 md:p-3 text-gray-400">{r.phone || '—'}</td>
-                    <td className="px-2 py-2 md:p-3 text-gray-400">{r.email || '—'}</td>
-                    <td className="px-2 py-2 md:p-3" style={{ color: '#7dffb2' }}>{r.score}/{r.totalPoints}</td>
-                    <td className="px-2 py-2 md:p-3 text-gray-400">
-                      {r.startedAt
-                        ? new Date(r.startedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-                        : '—'}
-                    </td>
-                    <td className="px-2 py-2 md:p-3 text-gray-400">{Math.round((r.durationMs || 0) / 1000)}с</td>
-                    <td className="px-2 py-2 md:p-3 text-right">
-                      <button
-                        onClick={() => deleteParticipant(r.id, `${r.lastName} ${r.firstName}`)}
-                        className="p-1.5 rounded-lg hover:bg-red-500/20 transition-colors nx-press"
-                        title="Удалить позицию"
-                        aria-label="Удалить позицию"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {rankedResults.map(({ r, rank }) => {
+                  const isFinished = rank != null;
+                  return (
+                    <tr key={r.id} className="border-t border-white/5 hover:bg-white/[0.03]">
+                      <td className="px-2 py-2 md:p-3" style={{ color: rank != null && rank <= 3 ? 'var(--color-primary)' : '#8b9bbb' }}>{rank ?? '—'}</td>
+                      <td className="px-2 py-2 md:p-3 text-gray-200 break-words whitespace-normal">
+                        {r.lastName} {r.firstName} {r.patronymic || ''}
+                      </td>
+                      <td className="px-2 py-2 md:p-3 text-gray-400">{r.phone || '—'}</td>
+                      <td className="px-2 py-2 md:p-3 text-gray-400">{r.email || '—'}</td>
+                      <td className="px-2 py-2 md:p-3" style={{ color: isFinished ? '#7dffb2' : '#8b9bbb' }}>{isFinished ? `${r.score}/${r.totalPoints}` : 'не завершён'}</td>
+                      <td className="px-2 py-2 md:p-3 text-gray-400">
+                        {r.startedAt
+                          ? new Date(r.startedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                          : '—'}
+                      </td>
+                      <td className="px-2 py-2 md:p-3 text-gray-400">{isFinished ? `${Math.round((r.durationMs || 0) / 1000)}с` : '—'}</td>
+                      <td className="px-2 py-2 md:p-3 text-right">
+                        <button
+                          onClick={() => deleteParticipant(r.id, `${r.lastName} ${r.firstName}`)}
+                          className="p-1.5 rounded-lg hover:bg-red-500/20 transition-colors nx-press"
+                          title="Удалить позицию"
+                          aria-label="Удалить позицию"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -557,14 +614,18 @@ export default function Quizzes() {
                 <span>
                   ср% ={' '}
                   <span className="text-gray-200">
-                    {Math.round((qStats.stats.reduce((a, x) => a + (x.pct || 0), 0) / qStats.stats.length) * 100)}%
+                    {(() => {
+                      const withPct = qStats.stats.filter((x) => x.pct != null);
+                      if (!withPct.length) return '—';
+                      return `${Math.round(withPct.reduce((a, x) => a + Number(x.pct || 0), 0) / withPct.length)}%`;
+                    })()}
                   </span>
                 </span>
               </div>
             </div>
             <div className="space-y-2.5">
               {qStats.stats.map((s: any, i: number) => {
-                const pct = s.pct == null ? 0 : Math.round(s.pct * 100);
+                const pct = s.pct == null ? 0 : Math.round(Number(s.pct));
                 return (
                   <div key={s.questionId || i}>
                     <div className="flex items-center gap-2 text-[11px] font-mono mb-1">
@@ -773,7 +834,7 @@ export default function Quizzes() {
                       title="Развернуть все" aria-label="Развернуть все"
                     ><ChevronsDown className="w-4 h-4" /></button>
                     <button
-                      onClick={() => setQuestions((p) => [...p, emptyQ()])}
+                      onClick={() => { setQuestions((p) => [...p, emptyQ()]); setQKeys((p) => [...p, newQKey()]); }}
                       className="btn-primary nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg"
                       title="Добавить вопрос" aria-label="Добавить вопрос"
                     >
@@ -789,9 +850,10 @@ export default function Quizzes() {
 
                 <div className="space-y-3">
                   {questions.map((q, qi) => {
+                    const qKey = qKeys[qi] || q.id || `q_${qi}`;
                     const isCollapsed = !!collapsed[qi];
                     return (
-                      <div key={qi} className="rounded-xl overflow-hidden [box-shadow:var(--depth-contact),var(--depth-rim-top),var(--depth-rim-bottom)]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                      <div key={qKey} className="rounded-xl overflow-hidden [box-shadow:var(--depth-contact),var(--depth-rim-top),var(--depth-rim-bottom)]" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
                         {/* header — свернуть / развернуть */}
                         <div
                           className="flex items-center gap-2 px-3 py-2 cursor-pointer select-none hover:bg-white/[0.03]"
@@ -822,7 +884,7 @@ export default function Quizzes() {
                                   : { background: 'transparent', color: '#8b9bbb' }}
                               >ОТКРЫТЫЙ</button>
                             </div>
-                            <button onClick={() => setQuestions((p) => p.filter((_, i) => i !== qi))} className="p-1 text-red-400 nx-press">
+                            <button onClick={() => { setQuestions((p) => p.filter((_, i) => i !== qi)); setQKeys((p) => p.filter((_, i) => i !== qi)); }} className="p-1 text-red-400 nx-press">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
@@ -849,36 +911,36 @@ export default function Quizzes() {
                             />
                             <div className="flex items-center gap-1.5 mb-2 min-h-[40px] flex-wrap">
                               <input
-                                ref={(el) => { qFileRefs.current[`q${qi}`] = el; }}
+                                ref={(el) => { qFileRefs.current[`q_${qKey}`] = el; }}
                                 type="file" accept="image/*" className="hidden"
-                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionImage(qi, f); e.target.value = ''; }}
+                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionImage(qKey, f); e.target.value = ''; }}
                               />
-                              <button onClick={() => qFileRefs.current[`q${qi}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Картинка вопроса">
+                              <button onClick={() => qFileRefs.current[`q_${qKey}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Картинка вопроса">
                                 <ImageIcon className="w-3.5 h-3.5" />
                               </button>
                               <input
-                                ref={(el) => { qFileRefs.current[`qv${qi}`] = el; }}
+                                ref={(el) => { qFileRefs.current[`qv_${qKey}`] = el; }}
                                 type="file" accept="video/mp4,video/webm" className="hidden"
-                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionVideo(qi, f); e.target.value = ''; }}
+                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionVideo(qKey, f); e.target.value = ''; }}
                               />
-                              <button onClick={() => qFileRefs.current[`qv${qi}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Видео к вопросу (MP4/WebM)">
+                              <button onClick={() => qFileRefs.current[`qv_${qKey}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Видео к вопросу (MP4/WebM)">
                                 <Film className="w-3.5 h-3.5" />
                               </button>
                               <input
-                                ref={(el) => { qFileRefs.current[`qa${qi}`] = el; }}
+                                ref={(el) => { qFileRefs.current[`qa_${qKey}`] = el; }}
                                 type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm" className="hidden"
-                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionAudio(qi, f); e.target.value = ''; }}
+                                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadQuestionAudio(qKey, f); e.target.value = ''; }}
                               />
-                              <button onClick={() => qFileRefs.current[`qa${qi}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Аудио к вопросу (MP3/WAV/OGG)">
+                              <button onClick={() => qFileRefs.current[`qa_${qKey}`]?.click()} className="btn-ghost nx-press p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg" title="Аудио к вопросу (MP3/WAV/OGG)">
                                 <Music className="w-3.5 h-3.5" />
                               </button>
-                              {uploads[`q${qi}`] !== undefined ? (
-                                <UploadSkeleton pct={uploads[`q${qi}`]} />
+                              {uploads[`q_${qKey}`] !== undefined ? (
+                                <UploadSkeleton pct={uploads[`q_${qKey}`]} />
                               ) : q.imageUrl ? (
                                 <SmartImage loading="lazy" src={q.imageUrl} alt="" className="w-10 h-10 rounded object-cover" />
                               ) : null}
-                              {uploads[`qv${qi}`] !== undefined && <UploadSkeleton pct={uploads[`qv${qi}`]} />}
-                              {uploads[`qa${qi}`] !== undefined && <UploadSkeleton pct={uploads[`qa${qi}`]} />}
+                              {uploads[`qv_${qKey}`] !== undefined && <UploadSkeleton pct={uploads[`qv_${qKey}`]} />}
+                              {uploads[`qa_${qKey}`] !== undefined && <UploadSkeleton pct={uploads[`qa_${qKey}`]} />}
                               {(q.videoUrl || q.audioUrl) && (
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded" style={{ background: 'rgba(0,255,136,0.12)', color: 'var(--color-primary)' }}>
                                   {q.videoUrl ? '🎬' : '🎵'} есть
@@ -948,15 +1010,15 @@ export default function Quizzes() {
                                       className="flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[11px] bg-white/5 border border-white/10 text-gray-200 resize-none overflow-hidden [box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]"
                                     />
                                     <input
-                                      ref={(el) => { qFileRefs.current[`o${qi}_${oi}`] = el; }}
+                                      ref={(el) => { qFileRefs.current[`o_${qKey}_${oi}`] = el; }}
                                       type="file" accept="image/*" className="hidden"
-                                      onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadOptionImage(qi, oi, f); e.target.value = ''; }}
+                                      onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadOptionImage(qKey, oi, f); e.target.value = ''; }}
                                     />
-                                    <button onClick={() => qFileRefs.current[`o${qi}_${oi}`]?.click()} className="p-1.5 text-gray-500 hover:text-gray-300 nx-press" title="Картинка варианта">
+                                    <button onClick={() => qFileRefs.current[`o_${qKey}_${oi}`]?.click()} className="p-1.5 text-gray-500 hover:text-gray-300 nx-press" title="Картинка варианта">
                                       <ImageIcon className="w-3.5 h-3.5" />
                                     </button>
-                                    {uploads[`o${qi}_${oi}`] !== undefined ? (
-                                      <UploadSkeleton pct={uploads[`o${qi}_${oi}`]} />
+                                    {uploads[`o_${qKey}_${oi}`] !== undefined ? (
+                                      <UploadSkeleton pct={uploads[`o_${qKey}_${oi}`]} />
                                     ) : o.imageUrl ? (
                                       <SmartImage loading="lazy" src={o.imageUrl} alt="" className="w-8 h-8 rounded object-cover" />
                                     ) : null}

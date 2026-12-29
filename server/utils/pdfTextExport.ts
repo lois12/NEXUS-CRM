@@ -36,29 +36,33 @@ export async function extractPdfPageLines(data: Uint8Array): Promise<string[][]>
   const doc = await pdfjs.getDocument({ data, useSystemFonts: true, standardFontDataUrl: standardFontDataUrl() }).promise;
   const pages: string[][] = [];
 
-  for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p);
-    const tc = await page.getTextContent();
-    const pts = (tc.items as any[])
-      .filter(it => typeof it.str === 'string' && it.str.length > 0)
-      .map(it => ({ x: Number(it.transform?.[4]) || 0, y: Number(it.transform?.[5]) || 0, s: String(it.str) }))
-      .sort((a, b) => b.y - a.y || a.x - b.x);
+  try {
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const pts = (tc.items as any[])
+        .filter(it => typeof it.str === 'string' && it.str.length > 0)
+        .map(it => ({ x: Number(it.transform?.[4]) || 0, y: Number(it.transform?.[5]) || 0, s: String(it.str) }))
+        .sort((a, b) => b.y - a.y || a.x - b.x);
 
-    // группы по y с допуском 2.5pt — одна строка
-    const rows: { y: number; parts: { x: number; s: string }[] }[] = [];
-    for (const pt of pts) {
-      const last = rows[rows.length - 1];
-      if (last && Math.abs(last.y - pt.y) <= 2.5) last.parts.push(pt);
-      else rows.push({ y: pt.y, parts: [pt] });
+      // группы по y с допуском 2.5pt — одна строка
+      const rows: { y: number; parts: { x: number; s: string }[] }[] = [];
+      for (const pt of pts) {
+        const last = rows[rows.length - 1];
+        if (last && Math.abs(last.y - pt.y) <= 2.5) last.parts.push(pt);
+        else rows.push({ y: pt.y, parts: [pt] });
+      }
+      const lines = rows
+        .map(r => r.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('').replace(/\s+/g, ' ').trim())
+        .map(sanitizeLine)
+        .filter(Boolean);
+      pages.push(lines);
+      try { page.cleanup(); } catch { /* noop */ }
     }
-    const lines = rows
-      .map(r => r.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('').replace(/\s+/g, ' ').trim())
-      .map(sanitizeLine)
-      .filter(Boolean);
-    pages.push(lines);
-    try { page.cleanup(); } catch { /* noop */ }
+    return pages;
+  } finally {
+    try { await doc.destroy(); } catch { /* noop */ }
   }
-  return pages;
 }
 
 function assertHasText(pages: string[][]) {

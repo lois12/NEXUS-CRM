@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { AnimatedNumber } from './useCountUp';
 
 export interface ChoiceStat {
@@ -29,6 +29,10 @@ function pair(i: number) {
 /** 3D pie — fixed full-circle & zero slices, gradient fills */
 function Pie3D({ data, total }: { data: ChoiceStat[]; total: number }) {
   const [hover, setHover] = useState<number | null>(null);
+  const uid = useId().replace(/:/g, '');
+  const shId = `pieSh-${uid}`;
+  const glossId = `pieGloss-${uid}`;
+  const gradId = (i: number) => `pg-${uid}-${i}`;
   const W = 360;
   const H = 250;
   const cx = W / 2;
@@ -74,16 +78,16 @@ function Pie3D({ data, total }: { data: ChoiceStat[]; total: number }) {
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 255 }}>
         <defs>
-          <filter id="pieSh" x="-25%" y="-25%" width="150%" height="170%">
+          <filter id={shId} x="-25%" y="-25%" width="150%" height="170%">
             <feDropShadow dx="0" dy="10" stdDeviation="8" floodColor="#000" floodOpacity="0.4" />
           </filter>
-          <radialGradient id="pieGloss" cx="32%" cy="28%" r="75%">
+          <radialGradient id={glossId} cx="32%" cy="28%" r="75%">
             <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
             <stop offset="55%" stopColor="rgba(255,255,255,0.04)" />
             <stop offset="100%" stopColor="rgba(0,0,0,0.12)" />
           </radialGradient>
           {slices.map((s, i) => (
-            <linearGradient key={i} id={`pg${i}`} x1="0" y1="0" x2="1" y2="1">
+            <linearGradient key={i} id={gradId(i)} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor={s.color.a} />
               <stop offset="100%" stopColor={s.color.b} />
             </linearGradient>
@@ -105,12 +109,12 @@ function Pie3D({ data, total }: { data: ChoiceStat[]; total: number }) {
         ))}
 
         {/* top faces */}
-        <g filter="url(#pieSh)">
+        <g filter={`url(#${shId})`}>
           {slices.map((s, i) => (
             <path
               key={i}
               d={arcPath(s.a0, s.a1, r, s.full)}
-              fill={`url(#pg${i})`}
+              fill={`url(#${gradId(i)})`}
               stroke="#0c0e14"
               strokeWidth="2"
               opacity={hover === null || hover === i ? 1 : 0.48}
@@ -120,7 +124,7 @@ function Pie3D({ data, total }: { data: ChoiceStat[]; total: number }) {
             />
           ))}
           {slices.map((s, i) => (
-            <path key={`g${i}`} d={arcPath(s.a0, s.a1, r, s.full)} fill="url(#pieGloss)" pointerEvents="none" />
+            <path key={`g${i}`} d={arcPath(s.a0, s.a1, r, s.full)} fill={`url(#${glossId})`} pointerEvents="none" />
           ))}
         </g>
 

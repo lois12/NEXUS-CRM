@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from 'axios';
+import { clearPageCache } from '../utils/pageCache';
 import {
   ApiResponse, LoginRequest, LoginResponse, User, ContentPost, Material, DashboardStats, ContentComment, Notification, ChatConversation, ChatMessage, ChatGroupMember, ChatReaction, ChatPinnedMessage, ChatReadReceipt,
   Partner, Vacation, InventoryItem, EventItem, ProjectItem, KnowledgeArticle, SystemUpdate, SystemUpdateCategory, SystemUpdateCounts,
@@ -41,10 +42,12 @@ api.interceptors.response.use(
           );
         } catch { /* ignore */ }
       }
+      clearPageCache();
       localStorage.removeItem('nexus_token');
       localStorage.removeItem('nexus_user');
       sessionStorage.removeItem('nexus_token');
       sessionStorage.removeItem('nexus_user');
+      try { window.dispatchEvent(new CustomEvent('nexus:unauthorized')); } catch { /* ignore */ }
       if (!isLogoutReq && !window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';
       }
@@ -145,7 +148,7 @@ export const usersApi = {
     }).then((res) => res.data);
   },
 
-  updateMyProfile: (data: { fullName?: string; position?: string; about?: string; status?: string; socialLinks?: Record<string, string>; password?: string }): Promise<ApiResponse<User>> =>
+  updateMyProfile: (data: { fullName?: string; position?: string; about?: string; status?: string; socialLinks?: Record<string, string>; password?: string; currentPassword?: string }): Promise<ApiResponse<User>> =>
     api.put('/users/me/profile', data).then((res) => res.data),
 };
 
@@ -683,7 +686,7 @@ export const projectsApi = {
     api.get(`/projects/${projectId}/documents`).then((res) => res.data),
   uploadDocument: (projectId: string, file: File): Promise<ApiResponse<any>> => {
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('files', file);
     return api.post(`/projects/${projectId}/documents`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((res) => res.data);
   },
   deleteDocument: (docId: string): Promise<ApiResponse<void>> =>
@@ -879,13 +882,13 @@ export const searchApi = {
     api.get('/search', { params: { q } }).then((res) => res.data),
 };
 
-// QR Auth API
+// QR Auth API (generate/status are public on /login — never use login-redirect axios)
 export const qrAuthApi = {
   generate: (): Promise<ApiResponse<{ token: string; url: string; expiresAt: number }>> =>
-    api.post('/qr-auth/generate').then((res) => res.data),
+    publicRegClient.post('/qr-auth/generate').then((res) => res.data),
 
   status: (token: string): Promise<ApiResponse<{ status: string; token?: string; user?: any }>> =>
-    api.get(`/qr-auth/status/${token}`).then((res) => res.data),
+    publicRegClient.get(`/qr-auth/status/${token}`).then((res) => res.data),
 
   confirm: (token: string): Promise<ApiResponse<void>> =>
     api.post(`/qr-auth/confirm/${token}`).then((res) => res.data),
@@ -1030,7 +1033,7 @@ export const widgetsApi = {
     api.put(`/widgets/${id}/pin`).then((res) => res.data),
   duplicate: (id: string): Promise<ApiResponse<any>> =>
     api.post(`/widgets/${id}/duplicate`).then((res) => res.data),
-  updatePublishSettings: (id: string, data: { customSlug?: string; password?: string }): Promise<ApiResponse<any>> =>
+  updatePublishSettings: (id: string, data: { customSlug?: string; password?: string; clearPassword?: boolean }): Promise<ApiResponse<any>> =>
     api.put(`/widgets/${id}/publish-settings`, data).then((res) => res.data),
   getGallery: (id: string): Promise<ApiResponse<any[]>> =>
     api.get(`/widgets/${id}/gallery`).then((res) => res.data),
@@ -1043,10 +1046,10 @@ export const widgetsApi = {
     api.delete(`/widgets/${id}/gallery/${imageId}`).then((res) => res.data),
 };
 
-// Public Widget API (no auth)
+// Public Widget API (no auth — never use login-redirect axios)
 export const publicWidgetApi = {
-  getBySlug: (slug: string): Promise<ApiResponse<any>> =>
-    api.get(`/w/${slug}`).then((res) => res.data),
+  getBySlug: (slug: string, pass?: string): Promise<ApiResponse<any>> =>
+    publicRegClient.get(`/w/${slug}`, pass ? { headers: { 'X-Widget-Password': pass } } : undefined).then((res) => res.data),
 };
 
 // Lists API
@@ -1077,9 +1080,9 @@ export const listsApi = {
   togglePublish: (id: string): Promise<ApiResponse<any>> => api.post(`/lists/${id}/toggle-publish`).then(res => res.data),
 };
 
-// Public Lists API (no auth)
+// Public Lists API (no auth — never use login-redirect axios)
 export const publicListsApi = {
-  getBySlug: (slug: string): Promise<ApiResponse<any>> => api.get(`/lists/public/${slug}`).then(res => res.data),
+  getBySlug: (slug: string): Promise<ApiResponse<any>> => publicRegClient.get(`/lists/public/${slug}`).then(res => res.data),
 };
 
 export default api;

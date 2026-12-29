@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Edit3, Trash2, Copy, ChevronLeft, List as ListIcon, Users, Download, FileText, ArrowUpDown, ArrowUp, ArrowDown, Check, X as XIcon, Eye, EyeOff, Star, Pin, Phone, LayoutGrid, LayoutList, CheckSquare, RotateCcw, Trash } from 'lucide-react';
 import { listsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { isManager } from '../utils/permissions';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { SkeletonGrid, SkeletonHeader } from '../components/ui/Skeleton';
 import FieldBuilder from '../components/registrations/FieldBuilder';
@@ -12,6 +14,13 @@ import { useCachedState } from '../hooks/useCachedState';
 import { CRUMB_RESET_EVENT, emitCrumbDetail } from '../utils/breadcrumbs';
 
 export default function Lists() {
+  const { user } = useAuth();
+  const isUserManager = isManager(user);
+  const canEditList = useCallback((list: List | null | undefined) => {
+    if (!list) return true;
+    if (isUserManager) return true;
+    return !!user?.id && list.createdBy === user.id;
+  }, [isUserManager, user?.id]);
   const [lists, setLists] = useCachedState<List[]>('lists:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('lists:list'));
   const [view, setView] = useState<'list' | 'edit' | 'entries'>('list');
@@ -34,6 +43,7 @@ export default function Lists() {
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
   const [contactModal, setContactModal] = useState<ListEntry | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+  const tempFieldSeq = useRef(0);
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
 
   // Check if toggle fields are present in the current list
@@ -81,6 +91,7 @@ export default function Lists() {
 
   // ── Open Edit ──
   const openEdit = async (list: List) => {
+    if (!canEditList(list)) return;
     try {
       const res = await listsApi.getOne(list.id);
       if (res.success && res.data) {
@@ -140,6 +151,7 @@ export default function Lists() {
           }
         }
         // Create/update fields
+        const orderedFieldIds: string[] = [];
         for (let i = 0; i < listFields.length; i++) {
           const field = listFields[i];
           const fieldData = {
@@ -148,10 +160,15 @@ export default function Lists() {
             options: typeof field.options === 'string' ? field.options : JSON.stringify(field.options || []),
           };
           if (field.id.startsWith('temp-')) {
-            await listsApi.createField(listId, fieldData);
+            const created = await listsApi.createField(listId, fieldData);
+            if (created?.data?.id) orderedFieldIds.push(created.data.id);
           } else {
             await listsApi.updateField(listId, field.id, fieldData);
+            orderedFieldIds.push(field.id);
           }
+        }
+        if (orderedFieldIds.length > 0) {
+          await listsApi.reorderFields(listId, orderedFieldIds);
         }
       }
 
@@ -212,7 +229,7 @@ export default function Lists() {
   });
 
   const addField = (type: FieldType) => {
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${Date.now()}-${++tempFieldSeq.current}`;
     const config = FIELD_TYPE_CONFIG[type];
     const newField: ListField = {
       id: tempId, listId: '', type, label: config.label,
@@ -245,7 +262,7 @@ export default function Lists() {
       if (!src) return prev;
       const dup: ListField = {
         ...src,
-        id: `temp-${Date.now()}`,
+        id: `temp-${Date.now()}-${++tempFieldSeq.current}`,
         label: src.label + ' (копия)',
         position: prev.length,
         createdAt: new Date().toISOString(),
@@ -487,14 +504,27 @@ export default function Lists() {
   const handleExportPDF = async (theme: 'light' | 'dark') => {
     if (!editing) return;
     setShowPdfTheme(false);
+    const win = window.open('', '_blank');
     try {
       const token = localStorage.getItem('nexus_token') || sessionStorage.getItem('nexus_token');
       const res = await fetch(`/api/lists/${editing.id}/export/pdf?theme=${theme}`, { headers: { 'Authorization': `Bearer ${token}` } });
-      if (!res.ok) { showToast('Ошибка', 'error'); return; }
+      if (!res.ok) {
+        if (win) win.close();
+        showToast('Ошибка', 'error');
+        return;
+      }
       const html = await res.text();
-      const win = window.open('', '_blank');
-      if (win) { win.document.write(html); win.document.close(); }
-    } catch { showToast('Ошибка', 'error'); }
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+      } else {
+        showToast('Разрешите всплывающие окна для печати PDF', 'error');
+      }
+    } catch {
+      if (win) win.close();
+      showToast('Ошибка', 'error');
+    }
   };
 
   // Contact Modal — shared between List and Entries views (both early-return)
@@ -646,9 +676,9 @@ export default function Lists() {
             <div className="glass rounded-2xl p-6 space-y-4">
               <h2 className="font-mono text-sm font-bold" style={{ color: 'var(--color-primary)' }}>ИНФОРМАЦИЯ</h2>
               <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="// НАЗВАНИЕ СПИСКА *"
-                className="w-full px-4 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)]" />
+                className="w-full px-4 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none" />
               <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="// ОПИСАНИЕ" rows={3}
-                className="w-full px-4 py-2.5 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)] resize-none" />
+                className="w-full px-4 py-2.5 rounded-lg font-mono text-sm cyber-input focus:outline-none resize-none" />
             </div>
           </div>
 
@@ -694,24 +724,28 @@ export default function Lists() {
             <button onClick={() => setShowPdfTheme(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10">
               <FileText className="w-3.5 h-3.5" /> PDF
             </button>
-            <button onClick={async () => {
-              setShowTrash(!showTrash);
-              if (!showTrash && editing) {
-                try { const res = await listsApi.getTrash(editing.id); if (res.success) setTrashEntries(res.data || []); } catch {}
-              }
-            }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10">
-              <Trash className="w-3.5 h-3.5" />
-            </button>
-            <button onClick={() => { setEditingEntry(null); setEntryForm({ lastName: '', firstName: '', patronymic: '', phone: '', email: '', comment: '', called: 0, visited: 0 }); setEntryAnswers({}); setShowAddEntry(true); }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
-              style={{ backgroundColor: 'var(--color-primary)', color: '#000' }}>
-              <Plus className="w-4 h-4" /> ДОБАВИТЬ
-            </button>
+            {canEditList(editing) && (
+              <>
+                <button onClick={async () => {
+                  setShowTrash(!showTrash);
+                  if (!showTrash && editing) {
+                    try { const res = await listsApi.getTrash(editing.id); if (res.success) setTrashEntries(res.data || []); } catch {}
+                  }
+                }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10">
+                  <Trash className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => { setEditingEntry(null); setEntryForm({ lastName: '', firstName: '', patronymic: '', phone: '', email: '', comment: '', called: 0, visited: 0 }); setEntryAnswers({}); setShowAddEntry(true); }}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
+                  style={{ backgroundColor: 'var(--color-primary)', color: '#000' }}>
+                  <Plus className="w-4 h-4" /> ДОБАВИТЬ
+                </button>
+              </>
+            )}
           </div>
         </div>
 
         {/* Mass action bar */}
-        {selectedIds.size > 0 && (
+        {canEditList(editing) && selectedIds.size > 0 && (
           <div className="flex items-center gap-3 px-4 py-2 rounded-xl" style={{ background: 'rgba(0,255,136,0.08)', border: '1px solid rgba(0,255,136,0.2)' }}>
             <CheckSquare className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
             <span className="font-mono text-xs text-gray-300">{selectedIds.size} выбрано</span>
@@ -972,16 +1006,16 @@ export default function Lists() {
                     </div>
                   )}
 
-                  {/* Custom field answers */}
-                  {listFields.length > 0 && (
+                  {/* Custom field answers (exclude toggle_called and toggle_visited) */}
+                  {listFields.filter(f => f.type !== 'toggle_called' && f.type !== 'toggle_visited').length > 0 && (
                     <div className="border-t border-white/5 pt-3 mt-1">
                       <p className="font-mono text-[10px] text-gray-500 mb-2">ДОПОЛНИТЕЛЬНЫЕ ПОЛЯ</p>
                       <div className="space-y-2">
-                        {listFields.map(f => (
+                        {listFields.filter(f => f.type !== 'toggle_called' && f.type !== 'toggle_visited').map(f => (
                           <div key={f.id}>
                             <label className="font-mono text-[10px] text-gray-500 block mb-1">{f.label}</label>
                             <input value={entryAnswers[f.id] || ''} onChange={e => setEntryAnswers(prev => ({ ...prev, [f.id]: e.target.value }))} placeholder={f.placeholder || ''}
-                              className="w-full px-3 py-2 rounded-lg font-mono text-sm bg-black/30 border border-gray-700 text-gray-200 focus:outline-none focus:border-[var(--color-primary)]" />
+                              className="w-full px-3 py-2 rounded-lg font-mono text-sm cyber-input focus:outline-none" />
                           </div>
                         ))}
                       </div>
@@ -1084,21 +1118,27 @@ export default function Lists() {
                 )}
               </div>
               <div className="flex gap-2 flex-wrap">
-                <button onClick={() => openEdit(list)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] glass hover:bg-white/10 transition-all">
-                  <Edit3 className="w-3 h-3" /> РЕД.
-                </button>
+                {canEditList(list) && (
+                  <button onClick={() => openEdit(list)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] glass hover:bg-white/10 transition-all">
+                    <Edit3 className="w-3 h-3" /> РЕД.
+                  </button>
+                )}
                 <button onClick={() => openEntries(list)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] glass hover:bg-white/10 transition-all">
                   <Eye className="w-3 h-3" /> ЗАПИСИ
                 </button>
-                <button onClick={() => handleDuplicate(list.id)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] glass hover:bg-white/10 transition-all">
-                  <Copy className="w-3 h-3" /> КОПИЯ
-                </button>
-                <button onClick={(e) => { e.stopPropagation(); handleTogglePublish(list); }} className="p-1.5 rounded hover:bg-white/10" title={list.isPublic ? 'Скрыть публичную ссылку' : 'Опубликовать'}>
-                  {list.isPublic ? <Eye className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} /> : <EyeOff className="w-3.5 h-3.5 text-gray-400" />}
-                </button>
-                <button onClick={() => handleDelete(list)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] hover:bg-red-500/10 transition-all text-gray-400 hover:text-red-400">
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                {canEditList(list) && (
+                  <>
+                    <button onClick={() => handleDuplicate(list.id)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] glass hover:bg-white/10 transition-all">
+                      <Copy className="w-3 h-3" /> КОПИЯ
+                    </button>
+                    <button onClick={(e) => { e.stopPropagation(); handleTogglePublish(list); }} className="p-1.5 rounded hover:bg-white/10" title={list.isPublic ? 'Скрыть публичную ссылку' : 'Опубликовать'}>
+                      {list.isPublic ? <Eye className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} /> : <EyeOff className="w-3.5 h-3.5 text-gray-400" />}
+                    </button>
+                    <button onClick={() => handleDelete(list)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-[10px] hover:bg-red-500/10 transition-all text-gray-400 hover:text-red-400">
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </>
+                )}
               </div>
               {list.isPublic && list.publicSlug && (
                 <div className="flex items-center gap-1 mt-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>

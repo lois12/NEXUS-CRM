@@ -126,7 +126,7 @@ export default function PostEditorModal({
         content: editingPost.content || '',
         platforms: getPostPlatforms(editingPost),
         status: (editingPost.status as ContentStatus) || 'черновик',
-        scheduledDate: editingPost.scheduledDate ? editingPost.scheduledDate.slice(0, 16) : '',
+        scheduledDate: editingPost.scheduledDate ? String(editingPost.scheduledDate).replace(' ', 'T').slice(0, 16) : '',
       });
       setCoverPreview(editingPost.imageUrl || '');
     } else if (duplicateFrom) {
@@ -136,7 +136,7 @@ export default function PostEditorModal({
         content: duplicateFrom.content || '',
         platforms: getPostPlatforms(duplicateFrom),
         status: 'черновик',
-        scheduledDate: initialDate !== undefined ? initialDate : (duplicateFrom.scheduledDate ? duplicateFrom.scheduledDate.slice(0, 16) : ''),
+        scheduledDate: initialDate !== undefined ? initialDate : (duplicateFrom.scheduledDate ? String(duplicateFrom.scheduledDate).replace(' ', 'T').slice(0, 16) : ''),
       });
       setCoverPreview('');
     } else {
@@ -163,7 +163,7 @@ export default function PostEditorModal({
       }
       setCoverPreview('');
     }
-  }, [isOpen, editingPost, initialDate]);
+  }, [isOpen, editingPost, duplicateFrom, initialDate]);
 
   // Draft autosave for new posts only
   useEffect(() => {

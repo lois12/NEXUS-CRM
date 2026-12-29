@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Save, Globe, EyeOff, Copy, ExternalLink, Eye, Clock, X, CalendarClock, AlertTriangle } from 'lucide-react';
 import SurveyMetaFields from './SurveyMetaFields';
 import SurveyQuestionCard from './SurveyQuestionCard';
@@ -38,6 +38,8 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
   const [opensAt, setOpensAt] = useState<string | null>(survey.opensAt || null);
   const [closesAt, setClosesAt] = useState<string | null>(survey.closesAt || null);
   const [publicSlug, setPublicSlug] = useState(survey.publicSlug || '');
+  const savedSlugRef = useRef(survey.publicSlug || '');
+  const serverQuestionIdsRef = useRef<string[]>((survey.questions || []).map((q) => q.id).filter(Boolean) as string[]);
   const [thanksText, setThanksText] = useState(
     survey.thanksText || 'Спасибо что уделили время и прошли опрос, Ваше мнение важно для нас',
   );
@@ -146,14 +148,17 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
 
   const togglePublish = async () => {
     try {
-      await saveData(true);
+      const saved = await saveData(true);
+      if (!saved) return;
       const next: SurveyStatus = status === 'published' ? 'draft' : isFutureStart ? 'scheduled' : 'published';
       const res = await surveyApi.setStatus(survey.id, next, opensAt || undefined);
       if (res?.success && res.data) {
         setStatus(res.data.status || next);
         setIsPublic(!!res.data.isPublic);
         setPublicSlug(res.data.publicSlug || publicSlug || '');
-        setOpensAt(res.data.opensAt || null);
+        savedSlugRef.current = res.data.publicSlug || publicSlug || '';
+        setOpensAt(res.data.opensAt ?? null);
+        setClosesAt(res.data.closesAt ?? null);
         showToast(
           res.data.status === 'scheduled'
             ? 'Опрос запланирован — откроется автоматически в указанное время'
@@ -170,14 +175,17 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
 
   const changeStatus = async (next: SurveyStatus, nextOpen?: string) => {
     try {
-      await saveData(true);
+      const saved = await saveData(true);
+      if (!saved) return;
       const effectiveNext: SurveyStatus = next === 'published' && isFutureStart ? 'scheduled' : next;
       const res = await surveyApi.setStatus(survey.id, effectiveNext, nextOpen !== undefined ? nextOpen : (opensAt || undefined));
       if (res?.success && res.data) {
         setStatus(res.data.status || effectiveNext);
         setIsPublic(!!res.data.isPublic);
         setPublicSlug(res.data.publicSlug || publicSlug || '');
+        savedSlugRef.current = res.data.publicSlug || publicSlug || '';
         setOpensAt(res.data.opensAt ?? null);
+        setClosesAt(res.data.closesAt ?? null);
         showToast(
           res.data.status === 'scheduled' && next === 'published'
             ? 'Указана будущая дата старта — статус «Запланирован»'
@@ -191,13 +199,31 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
   };
 
   const copyLink = async () => {
-    if (!publicUrl) return;
+    if (!publicSlug) return;
+    let effectiveSlug = publicSlug;
+    if (publicSlug.trim() !== (savedSlugRef.current || '').trim()) {
+      const ok = await saveData(true);
+      if (!ok) return;
+      effectiveSlug = savedSlugRef.current || publicSlug;
+    }
+    const url = `${window.location.origin}/opros/${effectiveSlug}`;
     try {
-      await navigator.clipboard.writeText(publicUrl);
+      await navigator.clipboard.writeText(url);
       showToast('Ссылка скопирована', 'success');
     } catch {
-      showToast(publicUrl, 'info');
+      showToast(url, 'info');
     }
+  };
+
+  const openPublicLink = async () => {
+    if (!publicSlug) return;
+    let effectiveSlug = publicSlug;
+    if (publicSlug.trim() !== (savedSlugRef.current || '').trim()) {
+      const ok = await saveData(true);
+      if (!ok) return;
+      effectiveSlug = savedSlugRef.current || publicSlug;
+    }
+    window.open(`${window.location.origin}/opros/${effectiveSlug}`, '_blank', 'noopener');
   };
 
   /** Persist survey meta, dates, status and questions. Returns updated survey payload. */
@@ -238,7 +264,10 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
 
       // Sync publicSlug/status from server response if auto-generated
       if (updRes?.success && updRes.data) {
-        if (updRes.data.publicSlug) setPublicSlug(updRes.data.publicSlug);
+        if (updRes.data.publicSlug) {
+          setPublicSlug(updRes.data.publicSlug);
+          savedSlugRef.current = updRes.data.publicSlug;
+        }
         if (updRes.data.status) {
           setStatus(updRes.data.status);
           setIsPublic(!!updRes.data.isPublic);
@@ -261,18 +290,27 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
         }
       }
 
-      const existingIds = (survey.questions || []).map((q) => q.id).filter(Boolean) as string[];
+      const existingIds = serverQuestionIdsRef.current;
       const keepIds: string[] = [];
+      const savedQuestions: SurveyQuestion[] = [];
       for (const q of cleanQuestions) {
         const cleanOpts = (q.options || []).map((o) => o.trim()).filter(Boolean);
         if (q.id) {
-          await surveyApi.updateQuestion(survey.id, q.id, {
+          const res = await surveyApi.updateQuestion(survey.id, q.id, {
             title: q.title.trim(),
             type: q.type,
             options: cleanOpts,
             required: q.required,
           });
+          const updated = res?.data;
           keepIds.push(q.id);
+          savedQuestions.push({
+            id: updated?.id || q.id,
+            type: (updated?.type || q.type) as SurveyQuestion['type'],
+            title: updated?.title ?? q.title.trim(),
+            options: Array.isArray(updated?.options) ? updated.options : cleanOpts,
+            required: updated ? !!updated.required : !!q.required,
+          });
         } else {
           const res = await surveyApi.createQuestion(survey.id, {
             type: q.type,
@@ -280,13 +318,24 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
             options: cleanOpts,
             required: q.required,
           });
-          if (res?.data?.id) keepIds.push(res.data.id);
+          const created = res?.data;
+          const newId = created?.id;
+          if (newId) keepIds.push(newId);
+          savedQuestions.push({
+            id: newId,
+            type: (created?.type || q.type) as SurveyQuestion['type'],
+            title: created?.title ?? q.title.trim(),
+            options: Array.isArray(created?.options) ? created.options : cleanOpts,
+            required: created ? !!created.required : !!q.required,
+          });
         }
       }
       for (const id of existingIds) {
         if (!keepIds.includes(id)) await surveyApi.deleteQuestion(survey.id, id);
       }
       if (keepIds.length) await surveyApi.reorderQuestions(survey.id, keepIds);
+      serverQuestionIdsRef.current = keepIds;
+      setQuestions(savedQuestions);
 
       if (!quiet) {
         showToast(
@@ -514,7 +563,7 @@ export default function SurveyBuilder({ survey, onSaved, onBack }: Props) {
                   {publicUrl && (
                     <button
                       type="button"
-                      onClick={() => window.open(publicUrl, '_blank', 'noopener')}
+                      onClick={openPublicLink}
                       className="btn-ghost nx-press flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg font-mono text-[11px]"
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> ОТКРЫТЬ

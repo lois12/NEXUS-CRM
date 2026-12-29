@@ -42,8 +42,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             } else {
               logout({ skipServer: true });
             }
-          } catch {
-            logout({ skipServer: true });
+          } catch (err: any) {
+            const status = err?.response?.status;
+            if (status === 401 || status === 403) {
+              logout({ skipServer: true });
+            }
           }
         }
       }
@@ -57,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (e.key === 'nexus_token') {
         if (!e.newValue) {
           // Logged out in another tab
+          disconnectSocket();
           clearPageCache();
           setToken(null);
           setUser(null);
@@ -72,7 +76,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, [token]);
 
-  // Immediate kick-out via Socket.IO if super_admin revokes this session
+  // Listen for global 401 unauthorized event from api interceptor
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      disconnectSocket();
+      clearPageCache();
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('nexus:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('nexus:unauthorized', handleUnauthorized);
+  }, []);
+
+  // Immediate kick-out via Socket.IO if super_admin revokes this session + live role refresh
   useEffect(() => {
     if (!user?.id || !token) return;
     const socket = connectSocket(user.id);
@@ -97,11 +113,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         handleRevoked({ reason: 'Ваша сессия завершена администратором' });
       }
     };
+    const handleRolesUpdated = async () => {
+      try {
+        const res = await authApi.getMe();
+        if (res.success && res.data) {
+          setUser(res.data);
+          try {
+            const serialized = JSON.stringify(res.data);
+            if (localStorage.getItem('nexus_token')) {
+              localStorage.setItem('nexus_user', serialized);
+            } else if (sessionStorage.getItem('nexus_token')) {
+              sessionStorage.setItem('nexus_user', serialized);
+            }
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    };
     socket.on('session:revoked', handleRevoked);
     socket.on('connect_error', handleConnectError);
+    socket.on('user:roles-updated', handleRolesUpdated);
     return () => {
       socket.off('session:revoked', handleRevoked);
       socket.off('connect_error', handleConnectError);
+      socket.off('user:roles-updated', handleRolesUpdated);
     };
   }, [user?.id, token]);
 
@@ -111,6 +145,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearPageCache();
       const { token: newToken, user: newUser } = response.data;
       const storage = rememberMe ? localStorage : sessionStorage;
+      const otherStorage = rememberMe ? sessionStorage : localStorage;
+      otherStorage.removeItem('nexus_token');
+      otherStorage.removeItem('nexus_user');
       storage.setItem('nexus_token', newToken);
       storage.setItem('nexus_user', JSON.stringify(newUser));
       skipGetMe.current = true;
@@ -125,6 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithToken = (newToken: string, newUser: User, rememberMe = true) => {
     clearPageCache();
     const storage = rememberMe ? localStorage : sessionStorage;
+    const otherStorage = rememberMe ? sessionStorage : localStorage;
+    otherStorage.removeItem('nexus_token');
+    otherStorage.removeItem('nexus_user');
     storage.setItem('nexus_token', newToken);
     storage.setItem('nexus_user', JSON.stringify(newUser));
     skipGetMe.current = true;

@@ -26,7 +26,13 @@ const LEGACY_MAP: Record<string, string[]> = {
 };
 
 export function userRoles(req: AuthRequest): string[] {
-  const raw = req.user?.roles?.length ? req.user.roles : [req.user?.role].filter(Boolean) as string[];
+  const raw: string[] = [];
+  if (req.user?.role) raw.push(req.user.role);
+  if (Array.isArray(req.user?.roles)) {
+    for (const r of req.user.roles) {
+      if (r && !raw.includes(r)) raw.push(r);
+    }
+  }
   const set = new Set<string>();
   for (const r of raw) {
     set.add(r);

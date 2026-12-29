@@ -27,7 +27,7 @@ interface RegFormCardProps {
   isEmbed: boolean;
 }
 
-function isFieldVisible(field: RegistrationField, answers: Record<string, string>): boolean {
+export function isFieldVisible(field: RegistrationField, answers: Record<string, string>): boolean {
   const s = safeParseObj(field.settings);
   if (!s.showIf || !s.showIf.fieldId) return true;
   const depValue = answers[s.showIf.fieldId] || '';

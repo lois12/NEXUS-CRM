@@ -19,6 +19,12 @@ const STATUS_CONFIG: Record<InventoryStatus, { label: string; color: string }> =
   repair: { label: 'Ремонт', color: '#eab308' },
 };
 
+const getTypeCfg = (type: InventoryType | string) =>
+  TYPE_CONFIG[type as InventoryType] || { label: String(type || '—'), color: '#00d4ff' };
+
+const getStatusCfg = (status: InventoryStatus | string) =>
+  STATUS_CONFIG[status as InventoryStatus] || { label: String(status || '—'), color: '#00ff88' };
+
 const LOCATION_COLORS = ['#00ff88', '#00d4ff', '#bf00ff', '#ff00ff', '#eab308', '#ff3b30', '#ff8c00', '#88ddff'];
 const LOC_STORAGE_KEY = 'nexus-inventory-locations';
 
@@ -73,7 +79,7 @@ export default function Inventory() {
   const filtered = useMemo(() => items.filter(i => {
     if (filterType && i.type !== filterType) return false;
     if (filterStatus && i.status !== filterStatus) return false;
-    if (search && !i.name.toLowerCase().includes(search.toLowerCase()) && !i.location.toLowerCase().includes(search.toLowerCase())) return false;
+    if (search && !(i.name || '').toLowerCase().includes(search.toLowerCase()) && !(i.location || '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   }), [items, filterType, filterStatus, search]);
 
@@ -281,8 +287,10 @@ export default function Inventory() {
                       {i.description && <div className="font-mono text-[10px] text-gray-500 truncate max-w-[200px]">{i.description}</div>}
                     </td>
                     <td className="px-3 py-2.5 group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded"
-                        style={{ backgroundColor: `${TYPE_CONFIG[i.type].color}20`, color: TYPE_CONFIG[i.type].color }}>{TYPE_CONFIG[i.type].label}</span>
+                      {(() => { const tc = getTypeCfg(i.type); return (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded"
+                          style={{ backgroundColor: `${tc.color}20`, color: tc.color }}>{tc.label}</span>
+                      ); })()}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-sm text-gray-200 text-center group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">{i.quantity} {i.unit}</td>
                     <td className="px-3 py-2.5 font-mono text-xs text-gray-300 group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
@@ -290,8 +298,10 @@ export default function Inventory() {
                     </td>
                     <td className="px-3 py-2.5 font-mono text-xs text-gray-400 group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">{i.responsiblePerson || '—'}</td>
                     <td className="px-3 py-2.5 group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded"
-                        style={{ backgroundColor: `${STATUS_CONFIG[i.status].color}20`, color: STATUS_CONFIG[i.status].color }}>{STATUS_CONFIG[i.status].label}</span>
+                      {(() => { const sc = getStatusCfg(i.status); return (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded"
+                          style={{ backgroundColor: `${sc.color}20`, color: sc.color }}>{sc.label}</span>
+                      ); })()}
                     </td>
                     <td className="px-3 py-2.5 group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-bottom)]">
                       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -324,7 +334,7 @@ export default function Inventory() {
               const isOver = dragOverLoc === loc;
               return (
                 <div key={loc}
-                  className="flex flex-col min-h-0 w-[200px] sm:w-[240px] md:w-[270px] flex-shrink-0 rounded-xl transition-all duration-300"
+                  className="group flex flex-col min-h-0 w-[200px] sm:w-[240px] md:w-[270px] flex-shrink-0 rounded-xl transition-all duration-300"
                   style={{
                     background: isOver
                       ? `linear-gradient(180deg, ${color}12 0%, ${color}06 100%)`
@@ -352,25 +362,28 @@ export default function Inventory() {
                   </div>
                   {/* Items */}
                   <div className="flex-1 overflow-y-auto p-2 space-y-2 min-h-[80px]">
-                    {locItems.map(item => (
+                    {locItems.map(item => {
+                      const tc = getTypeCfg(item.type);
+                      const sc = getStatusCfg(item.status);
+                      return (
                       <div key={item.id}
                         draggable
                         onDragStart={(e) => handleDragStart(e, item.id, loc)}
                         onDragEnd={handleDragEnd}
                         className="nx-tile p-3 cursor-grab active:cursor-grabbing group/item"
-                        style={{ borderLeft: `3px solid ${TYPE_CONFIG[item.type].color}` }}>
+                        style={{ borderLeft: `3px solid ${tc.color}` }}>
                         <div className="flex items-start gap-2">
                           <div className="flex-1 min-w-0">
                             <p className="font-mono text-sm text-gray-200 truncate">{item.name}</p>
                             <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded"
-                                style={{ backgroundColor: `${TYPE_CONFIG[item.type].color}15`, color: TYPE_CONFIG[item.type].color }}>
-                                {TYPE_CONFIG[item.type].label}
+                                style={{ backgroundColor: `${tc.color}15`, color: tc.color }}>
+                                {tc.label}
                               </span>
                               <span className="text-[10px] font-mono text-gray-500">{item.quantity} {item.unit}</span>
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded"
-                                style={{ backgroundColor: `${STATUS_CONFIG[item.status].color}15`, color: STATUS_CONFIG[item.status].color }}>
-                                {STATUS_CONFIG[item.status].label}
+                                style={{ backgroundColor: `${sc.color}15`, color: sc.color }}>
+                                {sc.label}
                               </span>
                             </div>
                             {item.responsiblePerson && <p className="text-[10px] font-mono text-gray-600 mt-1">{item.responsiblePerson}</p>}
@@ -381,7 +394,7 @@ export default function Inventory() {
                           </div>
                         </div>
                       </div>
-                    ))}
+                    );})}
                     {/* Drop zone indicator */}
                     {isOver && (
                       <div className="rounded-lg p-3 flex items-center justify-center min-h-[50px] animate-pulse"

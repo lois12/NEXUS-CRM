@@ -53,28 +53,32 @@ export async function pdfToXlsxBuffer(pdfPath: string): Promise<Buffer> {
   const data = new Uint8Array(fs.readFileSync(pdfPath));
   const doc = await pdfjs.getDocument({ data, useSystemFonts: true, standardFontDataUrl: standardFontDataUrl() }).promise;
 
-  const workbook = new ExcelJS.Workbook();
+  try {
+    const workbook = new ExcelJS.Workbook();
 
-  for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    const items = (content.items as TextItem[]).filter(it => (it.str || '').trim().length > 0);
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const items = (content.items as TextItem[]).filter(it => (it.str || '').trim().length > 0);
 
-    const rows = clusterRows(items);
-    const sheet = workbook.addWorksheet(`Страница ${p}`);
+      const rows = clusterRows(items);
+      const sheet = workbook.addWorksheet(`Страница ${p}`);
 
-    for (const row of rows) {
-      const cols = clusterColumns(row.items);
-      sheet.addRow(cols.map(c => c.text));
+      for (const row of rows) {
+        const cols = clusterColumns(row.items);
+        sheet.addRow(cols.map(c => c.text));
+      }
+      if (rows.length === 0) {
+        sheet.addRow(['(нет текстового слоя на странице)']);
+      }
+      sheet.columns.forEach(col => { col.width = 18; });
     }
-    if (rows.length === 0) {
-      sheet.addRow(['(нет текстового слоя на странице)']);
-    }
-    sheet.columns.forEach(col => { col.width = 18; });
+
+    const buf = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buf);
+  } finally {
+    try { await doc.destroy(); } catch { /* noop */ }
   }
-
-  const buf = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buf);
 }
 
 interface RowCluster {

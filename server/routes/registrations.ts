@@ -10,6 +10,7 @@ import {
 } from '../controllers/registrationController';
 import { authenticateToken } from '../middleware/auth';
 import { requireAnyRole, requireOwnership, ROLE_SUPER, ROLE_BOSS, ROLE_INFO, ROLE_TOURISM } from '../middleware/permissions';
+import { rateLimitCheckin, rateLimitControlAuth } from '../middleware/rateLimit';
 import { controlAuth } from '../middleware/controlAuth';
 import { getControlStatus, authControl, setControlPassword } from '../controllers/controlAuthController';
 import { upload } from '../middleware/upload';
@@ -21,13 +22,13 @@ const router = Router();
 router.get('/reg/:slug', getBySlug);
 router.post('/reg/:slug', submitRegistration);
 router.delete('/reg/cancel/:token', cancelByToken);
-router.get('/reg/checkin/:token', checkinGet);
-router.post('/reg/checkin/:token', checkinPost);
-router.get('/reg/checkin-code/:registrationId/:code', checkinByCode);
+router.get('/reg/checkin/:token', rateLimitCheckin, checkinGet);
+router.post('/reg/checkin/:token', rateLimitCheckin, checkinPost);
+router.get('/reg/checkin-code/:registrationId/:code', rateLimitCheckin, checkinByCode);
 
 // CONTROL page (public, password-gated when set)
 router.get('/control/status', getControlStatus);
-router.post('/control/auth', authControl);
+router.post('/control/auth', rateLimitControlAuth, authControl);
 router.get('/control/registrations', controlAuth, getPublicRegistrations);
 router.get('/control/registrations/:id/submissions', controlAuth, getPublicSubmissions);
 
@@ -41,7 +42,7 @@ authRouter.use(authenticateToken);
 authRouter.get('/contacts', getAllContacts);
 
 // CONTROL password management (admin)
-authRouter.put('/control-password', canWrite, setControlPassword);
+authRouter.put('/control-password', requireAnyRole(ROLE_SUPER, ROLE_BOSS), setControlPassword);
 
 // Registrations CRUD
 authRouter.get('/', getRegistrations);
@@ -70,7 +71,7 @@ authRouter.put('/:id/fields-reorder', canWrite, reorderFields);
 authRouter.get('/:id/submissions', getSubmissions);
 authRouter.post('/:id/admin-submission', canWrite, createAdminSubmission);
 authRouter.patch('/submissions/:subId/status', canWrite, updateSubmissionStatus);
-authRouter.delete('/submissions/:subId', cancelSubmission);
+authRouter.delete('/submissions/:subId', canWrite, cancelSubmission);
 authRouter.delete('/submissions/:subId/delete', canWrite, deleteSubmission);
 authRouter.get('/:id/submissions/export', exportCSV);
 authRouter.get('/:id/stats', getRegistrationStats);
@@ -78,6 +79,6 @@ authRouter.get('/:id/submissions/export-pdf', exportPDF);
 
 // Participants
 authRouter.get('/:id/participants', getParticipants);
-authRouter.post('/:id/participants/:subId/attended', toggleAttended);
+authRouter.post('/:id/participants/:subId/attended', canWrite, toggleAttended);
 
 export { router as publicRegRouter, authRouter as registrationAuthRouter };

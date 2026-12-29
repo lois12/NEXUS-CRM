@@ -10,12 +10,13 @@ const router = Router();
 router.use(authenticateToken);
 
 router.get('/', getEvents);
-router.post('/', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), createEvent);
-router.put('/:id', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), updateEvent);
+const eventWriteRoles = ['super_admin', 'руководитель', 'редактор', 'smm', 'информационный'] as const;
+router.post('/', requireRole(...eventWriteRoles), createEvent);
+router.put('/:id', requireRole(...eventWriteRoles), updateEvent);
 router.delete('/:id', requireRole('super_admin', 'руководитель'), deleteEvent);
 
 // Upload image for event
-router.post('/:id/image', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), upload.single('file'), (req: AuthRequest, res: Response) => {
+router.post('/:id/image', requireRole(...eventWriteRoles), upload.single('file'), (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
     const file = req.file;
@@ -41,10 +42,12 @@ router.get('/:id/blocks', (req: AuthRequest, res: Response) => {
   } catch (error) { res.status(500).json({ success: false, error: 'Ошибка сервера' }); }
 });
 
-router.post('/:id/blocks', (req: AuthRequest, res: Response) => {
+router.post('/:id/blocks', requireRole(...eventWriteRoles), (req: AuthRequest, res: Response) => {
   try {
     const { title, description, responsiblePerson, deadline } = req.body;
     if (!title) return res.status(400).json({ success: false, error: 'Название обязательно' });
+    const event = get('SELECT id FROM events WHERE id = ?', [req.params.id]);
+    if (!event) return res.status(404).json({ success: false, error: 'Мероприятие не найдено' });
     const id = uuidv4();
     run('INSERT INTO event_blocks (id, eventId, title, description, responsiblePerson, deadline) VALUES (?, ?, ?, ?, ?, ?)',
       [id, req.params.id, title, description || '', responsiblePerson || '', deadline || '']);
@@ -53,8 +56,11 @@ router.post('/:id/blocks', (req: AuthRequest, res: Response) => {
   } catch (error) { res.status(500).json({ success: false, error: 'Ошибка сервера' }); }
 });
 
-router.put('/:eventId/blocks/:blockId', (req: AuthRequest, res: Response) => {
+router.put('/:eventId/blocks/:blockId', requireRole(...eventWriteRoles), (req: AuthRequest, res: Response) => {
   try {
+    const { eventId, blockId } = req.params;
+    const existing = get('SELECT id FROM event_blocks WHERE id = ? AND eventId = ?', [blockId, eventId]);
+    if (!existing) return res.status(404).json({ success: false, error: 'Блок не найден' });
     const { title, description, responsiblePerson, deadline } = req.body;
     const updates: string[] = []; const params: any[] = [];
     if (title !== undefined) { updates.push('title = ?'); params.push(title); }
@@ -62,16 +68,19 @@ router.put('/:eventId/blocks/:blockId', (req: AuthRequest, res: Response) => {
     if (responsiblePerson !== undefined) { updates.push('responsiblePerson = ?'); params.push(responsiblePerson); }
     if (deadline !== undefined) { updates.push('deadline = ?'); params.push(deadline); }
     if (updates.length === 0) return res.json({ success: true });
-    params.push(req.params.blockId);
-    run(`UPDATE event_blocks SET ${updates.join(', ')} WHERE id = ?`, params);
-    const block = get('SELECT * FROM event_blocks WHERE id = ?', [req.params.blockId]);
+    params.push(blockId, eventId);
+    run(`UPDATE event_blocks SET ${updates.join(', ')} WHERE id = ? AND eventId = ?`, params);
+    const block = get('SELECT * FROM event_blocks WHERE id = ? AND eventId = ?', [blockId, eventId]);
     res.json({ success: true, data: block });
   } catch (error) { res.status(500).json({ success: false, error: 'Ошибка сервера' }); }
 });
 
-router.delete('/:eventId/blocks/:blockId', (req: AuthRequest, res: Response) => {
+router.delete('/:eventId/blocks/:blockId', requireRole(...eventWriteRoles), (req: AuthRequest, res: Response) => {
   try {
-    run('DELETE FROM event_blocks WHERE id = ?', [req.params.blockId]);
+    const { eventId, blockId } = req.params;
+    const existing = get('SELECT id FROM event_blocks WHERE id = ? AND eventId = ?', [blockId, eventId]);
+    if (!existing) return res.status(404).json({ success: false, error: 'Блок не найден' });
+    run('DELETE FROM event_blocks WHERE id = ? AND eventId = ?', [blockId, eventId]);
     res.json({ success: true });
   } catch (error) { res.status(500).json({ success: false, error: 'Ошибка сервера' }); }
 });

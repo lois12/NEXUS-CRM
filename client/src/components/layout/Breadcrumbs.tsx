@@ -174,6 +174,9 @@ export default function Breadcrumbs() {
   }
 
   const meta = matchRoute(location.pathname);
+  if ((location.pathname.startsWith('/admin') || meta?.groupId === 'admin') && !hasRole('super_admin')) {
+    return null;
+  }
   const activityGroup = navGroups.find((g) => g.id === 'activity');
   const activityAccessibleChildren = activityGroup
     ? activityGroup.children.filter((c) => hasRole(c.roles))
@@ -392,7 +395,10 @@ export default function Breadcrumbs() {
                 </Link>
                 {tailSegments.map((seg, idx) => {
                   const isLast = idx === tailSegments.length - 1;
-                  const segPath = `${meta.to}/${tailSegments.slice(0, idx + 1).join('/')}`;
+                  const isRegParticipants = meta.to === '/registrations' && location.pathname.startsWith('/registrations/') && location.pathname.endsWith('/participants');
+                  const segPath = isRegParticipants && isLast
+                    ? location.pathname
+                    : `${meta.to}/${tailSegments.slice(0, idx + 1).join('/')}`;
                   const segLabel = SUB_ROUTE_NAMES[seg] || seg.replace(/-/g, ' ');
                   return (
                     <span key={segPath} className="inline-flex items-center gap-1.5">

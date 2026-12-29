@@ -62,6 +62,10 @@ export default function SystemUpdatesWindow({ playIntro = false }: SystemUpdates
   const [initialSeenIso, setInitialSeenIso] = useState<string | null>(() => getLastSeenUpdateIso(user?.id));
   const markedRef = useRef(false);
   const feedRef = useRef<HTMLDivElement>(null);
+  const updatesRef = useRef<SystemUpdate[]>(updates);
+  const userIdRef = useRef<string | undefined>(user?.id);
+  useEffect(() => { updatesRef.current = updates; }, [updates]);
+  useEffect(() => { userIdRef.current = user?.id; }, [user?.id]);
 
   const loadUpdates = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
@@ -125,11 +129,11 @@ export default function SystemUpdatesWindow({ playIntro = false }: SystemUpdates
 
   useEffect(() => {
     return () => {
-      if (!markedRef.current && updates.length > 0) {
-        markUpdatesAsSeen(user?.id, updates);
+      if (!markedRef.current && updatesRef.current.length > 0) {
+        markUpdatesAsSeen(userIdRef.current, updatesRef.current);
       }
     };
-  }, [user?.id, updates]);
+  }, []);
 
   const handleMarkAllRead = () => {
     const iso = markUpdatesAsSeen(user?.id, updates);

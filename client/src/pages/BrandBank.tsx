@@ -3,11 +3,15 @@ import SmartImage from '../components/ui/SmartImage';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Search, Trash2, X, Download, Upload, Image, FileText, Film, Music, Edit3, Grid, List, Sliders } from 'lucide-react';
 import { brandApi } from '../services/api';
+import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { showToast, useNexusConfirm, ConfirmModal } from '../components/ui/NexusModal';
 import { NexusInput, NexusSelect } from '../components/common/NexusInput';
 import { formatDateKR } from '../utils/timezone';
 import { hasCached } from '../utils/pageCache';
 import { useCachedState } from '../hooks/useCachedState';
+
+const ACCEPTED_BRAND_FILES = 'image/png,image/jpeg,image/webp,application/pdf,video/mp4,audio/mpeg';
 
 const CATEGORIES = [
   { id: 'logo', label: 'Логотипы', icon: Image, color: '#00ff88' },
@@ -48,16 +52,20 @@ function isImage(mime: string) {
 }
 
 export default function BrandBank() {
+  const { hasRole } = useAuth();
+  const canWrite = hasRole(['super_admin', 'руководитель', 'информационный']);
+  const canDelete = hasRole(['super_admin', 'руководитель']);
   const [assets, setAssets] = useCachedState<Asset[]>('brandbank:list', []);
   const [isLoading, setIsLoading] = useState(() => !hasCached('brandbank:list'));
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => (localStorage.getItem('nexus_brandbank_view') as 'grid' | 'list') || 'grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => (localStorage.getItem('nexus_brandbank_view') === 'list' ? 'list' : 'grid'));
   const [gridSize, setGridSize] = useState(() => {
     const saved = localStorage.getItem('nexus_brandbank_grid');
-    return saved ? parseInt(saved) : 2;
+    const parsed = saved !== null ? parseInt(saved, 10) : 2;
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < GRID_PRESETS.length ? parsed : 2;
   });
   const { confirmState, showConfirm, closeConfirm } = useNexusConfirm();
   const [form, setForm] = useState({ name: '', category: 'logo', description: '' });
@@ -65,9 +73,10 @@ export default function BrandBank() {
   const [preview, setPreview] = useState<string | null>(null);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dragOverDropzone, setDragOverDropzone] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const preset = GRID_PRESETS[gridSize];
+  const preset = GRID_PRESETS[gridSize] || GRID_PRESETS[2];
 
   useEffect(() => { localStorage.setItem('nexus_brandbank_view', viewMode); }, [viewMode]);
   useEffect(() => { localStorage.setItem('nexus_brandbank_grid', String(gridSize)); }, [gridSize]);
@@ -122,16 +131,30 @@ export default function BrandBank() {
     if (!editingAsset || !form.name.trim()) return;
     setUploading(true);
     try {
-      await brandApi.update(editingAsset.id, { name: form.name, category: form.category, description: form.description });
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        formData.append('name', form.name.trim());
+        formData.append('category', form.category);
+        formData.append('description', form.description);
+        await api.put(`/brand/${editingAsset.id}/file`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+      } else {
+        await brandApi.update(editingAsset.id, { name: form.name, category: form.category, description: form.description });
+      }
       showToast('Обновлено', 'success');
       setShowModal(false);
       setEditingAsset(null);
+      setSelectedFile(null);
+      setPreview(null);
       fetchData();
-    } catch (e) { showToast('Ошибка', 'error'); }
+    } catch (e: any) { showToast(e?.response?.data?.error || 'Ошибка', 'error'); }
     finally { setUploading(false); }
   };
 
   const handleDelete = (a: Asset) => {
+    if (!canDelete) return;
     showConfirm('УДАЛИТЬ?', `"${a.name}" будет удалён.`, async () => {
       try { await brandApi.delete(a.id); showToast('Удалено', 'success'); fetchData(); }
       catch (e) { showToast('Ошибка', 'error'); }
@@ -139,18 +162,22 @@ export default function BrandBank() {
   };
 
   const openCreateModal = () => {
+    if (!canWrite) return;
     setEditingAsset(null);
     setForm({ name: '', category: 'logo', description: '' });
     setSelectedFile(null);
     setPreview(null);
+    setDragOverDropzone(false);
     setShowModal(true);
   };
 
   const openEditModal = (a: Asset) => {
+    if (!canWrite) return;
     setEditingAsset(a);
     setForm({ name: a.name, category: a.category, description: a.description });
     setSelectedFile(null);
     setPreview(isImage(a.mimeType) ? a.url : null);
+    setDragOverDropzone(false);
     setShowModal(true);
   };
 
@@ -201,10 +228,12 @@ export default function BrandBank() {
             </button>
           </div>
 
-          <button onClick={openCreateModal} className="btn-primary flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
-            >
-            <Plus className="w-4 h-4" /> ЗАГРУЗИТЬ
-          </button>
+          {canWrite && (
+            <button onClick={openCreateModal} className="btn-primary flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-sm font-bold"
+              >
+              <Plus className="w-4 h-4" /> ЗАГРУЗИТЬ
+            </button>
+          )}
         </div>
       </div>
 
@@ -243,15 +272,19 @@ export default function BrandBank() {
                     )}
                     {/* Overlay actions */}
                     <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 pointer-events-none">
-                      <button onClick={() => openEditModal(a)} className="p-2 rounded-lg bg-white/20 hover:bg-white/30 transition-colors pointer-events-auto" title="Редактировать">
-                        <Edit3 className="w-4 h-4 text-white" />
-                      </button>
-                      <a href={a.url} download className="p-2 rounded-lg bg-white/20 hover:bg-white/30 transition-colors pointer-events-auto" title="Скачать">
+                      {canWrite && (
+                        <button onClick={() => openEditModal(a)} className="p-2 rounded-lg bg-white/20 hover:bg-white/30 transition-colors pointer-events-auto" title="Редактировать">
+                          <Edit3 className="w-4 h-4 text-white" />
+                        </button>
+                      )}
+                      <a href={a.url} download={a.name} className="p-2 rounded-lg bg-white/20 hover:bg-white/30 transition-colors pointer-events-auto" title="Скачать">
                         <Download className="w-4 h-4 text-white" />
                       </a>
-                      <button onClick={() => handleDelete(a)} className="p-2 rounded-lg bg-red-500/20 hover:bg-red-500/40 transition-colors pointer-events-auto" title="Удалить">
-                        <Trash2 className="w-4 h-4 text-red-400" />
-                      </button>
+                      {canDelete && (
+                        <button onClick={() => handleDelete(a)} className="p-2 rounded-lg bg-red-500/20 hover:bg-red-500/40 transition-colors pointer-events-auto" title="Удалить">
+                          <Trash2 className="w-4 h-4 text-red-400" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   {/* Info */}
@@ -313,15 +346,19 @@ export default function BrandBank() {
                       <td className="p-4 text-sm text-gray-400">{formatDateKR(a.createdAt)}</td>
                       <td className="p-4">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => openEditModal(a)} className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-blue-400 transition-colors" title="Редактировать">
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <a href={a.url} download className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 transition-colors">
+                          {canWrite && (
+                            <button onClick={() => openEditModal(a)} className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-blue-400 transition-colors" title="Редактировать">
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          )}
+                          <a href={a.url} download={a.name} className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 transition-colors" title="Скачать">
                             <Download className="w-4 h-4" />
                           </a>
-                          <button onClick={() => handleDelete(a)} className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 transition-colors">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canDelete && (
+                            <button onClick={() => handleDelete(a)} className="p-2 rounded-lg bg-white/5 text-gray-400 hover:text-red-400 transition-colors" title="Удалить">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -356,34 +393,100 @@ export default function BrandBank() {
               {/* Drop zone / Preview */}
               <div className="mb-4">
                 {preview ? (
-                  <div className="relative rounded-xl overflow-hidden">
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragOverDropzone(true); }}
+                    onDragLeave={() => setDragOverDropzone(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverDropzone(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) handleFileSelect(f);
+                    }}
+                    className={`relative rounded-xl overflow-hidden ${dragOverDropzone ? 'ring-2 ring-[var(--color-primary)]' : ''}`}
+                  >
                     <SmartImage loading="lazy" decoding="async" src={preview} alt="" draggable="false" className="w-full h-40 object-contain bg-white/5 select-none" />
-                    {!editingAsset && (
-                      <button onClick={() => { setSelectedFile(null); setPreview(null); }}
-                        className="absolute top-2 right-2 p-1 rounded-full bg-black/60 hover:bg-black/80">
-                        <X className="w-4 h-4 text-white" />
-                      </button>
+                    <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                      {editingAsset && (
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 text-[11px] font-mono text-white flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" /> Заменить
+                        </button>
+                      )}
+                      {(!editingAsset || selectedFile) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFile(null);
+                            setPreview(editingAsset && isImage(editingAsset.mimeType) ? editingAsset.url : null);
+                          }}
+                          className="p-1 rounded-full bg-black/60 hover:bg-black/80"
+                          aria-label="Убрать выбранный файл"
+                        >
+                          <X className="w-4 h-4 text-white" />
+                        </button>
+                      )}
+                    </div>
+                    {selectedFile && editingAsset && (
+                      <div className="px-3 py-1.5 text-[11px] font-mono bg-black/50 text-white truncate">
+                        Новый файл: {selectedFile.name} ({formatSize(selectedFile.size)})
+                      </div>
                     )}
                   </div>
                 ) : selectedFile ? (
-                  <div className="rounded-xl border border-gray-700 p-4 flex items-center gap-3">
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragOverDropzone(true); }}
+                    onDragLeave={() => setDragOverDropzone(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverDropzone(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) handleFileSelect(f);
+                    }}
+                    className={`rounded-xl border p-4 flex items-center gap-3 ${dragOverDropzone ? 'border-[var(--color-primary)] bg-white/5' : 'border-gray-700'}`}
+                  >
                     <FileText className="w-8 h-8 text-gray-400" />
                     <div className="flex-1 min-w-0">
                       <p className="font-mono text-sm text-gray-200 truncate">{selectedFile.name}</p>
                       <p className="font-mono text-xs text-gray-500">{formatSize(selectedFile.size)}</p>
                     </div>
-                    <button onClick={() => setSelectedFile(null)} className="p-1 rounded hover:bg-white/10"><X className="w-4 h-4 text-gray-400" /></button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFile(null);
+                        setPreview(editingAsset && isImage(editingAsset.mimeType) ? editingAsset.url : null);
+                      }}
+                      className="p-1 rounded hover:bg-white/10"
+                      aria-label="Убрать выбранный файл"
+                    >
+                      <X className="w-4 h-4 text-gray-400" />
+                    </button>
                   </div>
                 ) : (
-                  <div onClick={() => fileRef.current?.click()}
-                    className="rounded-xl border-2 border-dashed border-gray-700 hover:border-gray-500 p-8 flex flex-col items-center gap-2 cursor-pointer transition-colors">
+                  <div
+                    onClick={() => fileRef.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragOverDropzone(true); }}
+                    onDragLeave={() => setDragOverDropzone(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverDropzone(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) handleFileSelect(f);
+                    }}
+                    className={`rounded-xl border-2 border-dashed p-8 flex flex-col items-center gap-2 cursor-pointer transition-colors ${dragOverDropzone ? 'border-[var(--color-primary)] bg-white/5' : 'border-gray-700 hover:border-gray-500'}`}
+                  >
                     <Upload className="w-8 h-8 text-gray-500" />
                     <p className="font-mono text-xs text-gray-500">НАЖМИТЕ ИЛИ ПЕРЕТАЩИТЕ</p>
-                    <p className="font-mono text-[10px] text-gray-600">PNG, JPG, SVG, PDF, MP4, MP3</p>
+                    <p className="font-mono text-[10px] text-gray-600">PNG, JPG, WEBP, PDF, MP4, MP3</p>
                   </div>
                 )}
-                <input ref={fileRef} type="file" className="hidden"
-                  onChange={e => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }} />
+                <input ref={fileRef} type="file" accept={ACCEPTED_BRAND_FILES} className="hidden"
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); e.target.value = ''; }} />
               </div>
 
               <div className="space-y-3">

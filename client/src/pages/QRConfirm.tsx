@@ -46,7 +46,7 @@ export default function QRConfirm() {
         setStatus('error');
       }
     } catch (err: any) {
-      setError(err?.message || 'Ошибка');
+      setError(err?.response?.data?.error || err?.message || 'Ошибка');
       setStatus('error');
     }
   };

@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { getAssets, createAsset, updateAsset, deleteAsset } from '../controllers/brandController';
+import { getAssets, createAsset, updateAsset, replaceAssetFile, deleteAsset } from '../controllers/brandController';
 import { authenticateToken, requireRole, AuthRequest } from '../middleware/auth';
 import { upload } from '../middleware/upload';
 import { run, get } from '../db/database';
@@ -9,8 +9,10 @@ import { run, get } from '../db/database';
 const router = Router();
 router.use(authenticateToken);
 
+const brandWriteRoles = ['super_admin', 'руководитель', 'редактор', 'smm', 'информационный'] as const;
+
 router.get('/', getAssets);
-router.post('/', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), upload.single('file'), (req: AuthRequest, res: Response) => {
+router.post('/', requireRole(...brandWriteRoles), upload.single('file'), (req: AuthRequest, res: Response) => {
   try {
     const { name, category, description } = req.body;
     const file = req.file;
@@ -30,7 +32,8 @@ router.post('/', requireRole('super_admin', 'руководитель', 'ред�
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
   }
 });
-router.put('/:id', requireRole('super_admin', 'руководитель', 'редактор', 'smm'), updateAsset);
+router.put('/:id', requireRole(...brandWriteRoles), updateAsset);
+router.put('/:id/file', requireRole(...brandWriteRoles), upload.single('file'), replaceAssetFile);
 router.delete('/:id', requireRole('super_admin', 'руководитель'), deleteAsset);
 
 export default router;

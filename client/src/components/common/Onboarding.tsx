@@ -110,10 +110,14 @@ export default function Onboarding() {
   const publicPath =
     path.startsWith('/login') ||
     path.startsWith('/reg') ||
+    path.startsWith('/embed/') ||
     path.startsWith('/control') ||
     path.startsWith('/w/') ||
     path.startsWith('/opros/') ||
     path.startsWith('/survey/') ||
+    path.startsWith('/quiz/') ||
+    path.startsWith('/kviz/') ||
+    path.startsWith('/pd-request') ||
     path.startsWith('/lists/public/') ||
     path.startsWith('/qr-confirm');
 

@@ -2,6 +2,7 @@ import webpush from 'web-push';
 import { v4 as uuidv4 } from 'uuid';
 import { run, query, get } from '../db/database';
 import { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } from '../config';
+import { authContext } from '../middleware/auth';
 
 let vapidReady = false;
 try {
@@ -34,8 +35,13 @@ export function saveSubscription(userId: string, subscription: { endpoint: strin
   }
 }
 
-export function removeSubscription(endpoint: string) {
-  run('DELETE FROM push_subscriptions WHERE endpoint = ?', [endpoint]);
+export function removeSubscription(endpoint: string, userId?: string) {
+  const effectiveUserId = userId ?? authContext.getStore()?.userId;
+  if (effectiveUserId) {
+    run('DELETE FROM push_subscriptions WHERE endpoint = ? AND userId = ?', [endpoint, effectiveUserId]);
+  } else {
+    run('DELETE FROM push_subscriptions WHERE endpoint = ?', [endpoint]);
+  }
 }
 
 export async function sendPushNotification(userId: string, payload: { title: string; body: string; tag?: string; link?: string }) {
@@ -56,7 +62,7 @@ export async function sendPushNotification(userId: string, payload: { title: str
       );
     } catch (err: any) {
       if (err.statusCode === 410 || err.statusCode === 404) {
-        removeSubscription(sub.endpoint);
+        removeSubscription(sub.endpoint, userId);
       }
     }
   }

@@ -15,6 +15,7 @@ async function fetchAuthed(url: string): Promise<string> {
       Authorization: `Bearer ${localStorage.getItem('nexus_token') || sessionStorage.getItem('nexus_token') || ''}`,
     },
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
 
@@ -95,15 +96,18 @@ export default function SurveyExportBar({ surveyId, publicSlug }: Props) {
   };
 
   const openPdf = async (blur = false) => {
+    const w = window.open('', '_blank');
+    if (!w) {
+      showToast('Разрешите всплывающие окна для печати PDF', 'error');
+      return;
+    }
     try {
       const html = await fetchAuthed(`${surveyApi.exportPdfUrl(surveyId)}${blur ? '?blur=1' : ''}`);
-      const w = window.open('', '_blank');
-      if (w) {
-        w.document.open();
-        w.document.write(html);
-        w.document.close();
-      }
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
     } catch {
+      w.close();
       showToast('Ошибка PDF', 'error');
     }
   };

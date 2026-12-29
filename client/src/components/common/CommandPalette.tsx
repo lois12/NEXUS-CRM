@@ -237,21 +237,26 @@ export default function CommandPalette() {
       setLoading(false);
       return;
     }
+    let cancelled = false;
     setLoading(true);
     const timeout = setTimeout(async () => {
       try {
         const res = await searchApi.search(q);
+        if (cancelled) return;
         if (res.success && Array.isArray(res.data)) {
           setResults(res.data.filter((item: any) => item && typeof item === 'object' && typeof item.link === 'string'));
           setSelectedIndex(0);
         }
       } catch {
-        setResults([]);
+        if (!cancelled) setResults([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 150);
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [query]);
 
   // Local quick section matches so typing "проекты" / "мандарины" / "регистрация" always navigates cleanly

@@ -8,6 +8,24 @@ import { AuthRequest } from '../middleware/auth';
 import { UPLOADS_DIR } from '../paths';
 import { logActivity } from '../utils/activityLogger';
 
+function sanitizeWidget(row: any) {
+  if (!row || typeof row !== 'object') return row;
+  const { password, ...rest } = row;
+  return {
+    ...rest,
+    hasPassword: Boolean(password && String(password).trim()),
+  };
+}
+
+function generateUniquePublicSlug(): string {
+  for (let i = 0; i < 20; i++) {
+    const candidate = uuidv4().slice(0, 8);
+    const existing = get('SELECT id FROM widgets WHERE publicSlug = ? OR customSlug = ?', [candidate, candidate]);
+    if (!existing) return candidate;
+  }
+  return `${uuidv4().slice(0, 8)}-${Date.now().toString(36)}`;
+}
+
 // ── Authenticated CRUD ──
 
 export const getWidgets = (req: AuthRequest, res: Response) => {
@@ -18,7 +36,7 @@ export const getWidgets = (req: AuthRequest, res: Response) => {
       LEFT JOIN users u ON w.createdBy = u.id
       ORDER BY w.isPinned DESC, w.createdAt DESC
     `);
-    res.json({ success: true, data: widgets });
+    res.json({ success: true, data: (widgets as any[]).map(sanitizeWidget) });
   } catch (error) {
     console.error('GetWidgets error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -35,7 +53,7 @@ export const getWidgetById = (req: AuthRequest, res: Response) => {
       WHERE w.id = ?
     `, [id]);
     if (!widget) return res.status(404).json({ success: false, error: 'Виджет не найден' });
-    res.json({ success: true, data: widget });
+    res.json({ success: true, data: sanitizeWidget(widget) });
   } catch (error) {
     console.error('GetWidgetById error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -58,7 +76,7 @@ export const createWidget = (req: AuthRequest, res: Response) => {
       module: 'widgets',
       description: `Создан виджет «${title}»`,
     });
-    res.status(201).json({ success: true, data: widget });
+    res.status(201).json({ success: true, data: sanitizeWidget(widget) });
   } catch (error) {
     console.error('CreateWidget error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -78,11 +96,20 @@ export const updateWidget = (req: AuthRequest, res: Response) => {
     if (title !== undefined) { updates.push('title = ?'); params.push(title); }
     if (description !== undefined) { updates.push('description = ?'); params.push(description); }
     if (htmlCode !== undefined) { updates.push('htmlCode = ?'); params.push(htmlCode); }
-    if (imageUrl !== undefined) { updates.push('imageUrl = ?'); params.push(imageUrl); }
+    if (imageUrl !== undefined) {
+      if (!imageUrl && widget.imageUrl) {
+        try {
+          const oldPath = path.join(UPLOADS_DIR, path.basename(widget.imageUrl));
+          if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+        } catch { /* ignore missing file */ }
+      }
+      updates.push('imageUrl = ?');
+      params.push(imageUrl);
+    }
     if (category !== undefined) { updates.push('category = ?'); params.push(category); }
     if (folder !== undefined) { updates.push('folder = ?'); params.push(folder); }
 
-    if (updates.length === 0) return res.json({ success: true, data: widget });
+    if (updates.length === 0) return res.json({ success: true, data: sanitizeWidget(widget) });
 
     updates.push("updatedAt = datetime('now')");
     params.push(id);
@@ -95,7 +122,7 @@ export const updateWidget = (req: AuthRequest, res: Response) => {
     });
 
     const updated = get('SELECT * FROM widgets WHERE id = ?', [id]);
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: sanitizeWidget(updated) });
   } catch (error) {
     console.error('UpdateWidget error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -159,13 +186,18 @@ export const togglePublish = (req: AuthRequest, res: Response) => {
     if (widget.isPublic) {
       run("UPDATE widgets SET isPublic = 0, publicSlug = NULL, updatedAt = datetime('now') WHERE id = ?", [id]);
     } else {
-      // Use customSlug if set, otherwise generate random
-      const slug = (widget.customSlug && widget.customSlug.trim()) ? widget.customSlug.trim() : uuidv4().slice(0, 8);
+      let slug = (widget.customSlug && widget.customSlug.trim()) ? widget.customSlug.trim() : '';
+      if (slug) {
+        const existing = get('SELECT id FROM widgets WHERE publicSlug = ? AND id != ?', [slug, id]);
+        if (existing) slug = generateUniquePublicSlug();
+      } else {
+        slug = generateUniquePublicSlug();
+      }
       run("UPDATE widgets SET isPublic = 1, publicSlug = ?, updatedAt = datetime('now') WHERE id = ?", [slug, id]);
     }
 
     const updated = get('SELECT * FROM widgets WHERE id = ?', [id]);
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: sanitizeWidget(updated) });
   } catch (error) {
     console.error('TogglePublish error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -181,7 +213,7 @@ export const togglePin = (req: AuthRequest, res: Response) => {
 
     run("UPDATE widgets SET isPinned = ?, updatedAt = datetime('now') WHERE id = ?", [widget.isPinned ? 0 : 1, id]);
     const updated = get('SELECT * FROM widgets WHERE id = ?', [id]);
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: sanitizeWidget(updated) });
   } catch (error) {
     console.error('TogglePin error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -201,7 +233,7 @@ export const duplicateWidget = (req: AuthRequest, res: Response) => {
       [newId, widget.title + ' (копия)', widget.description, '', widget.htmlCode, widget.category, widget.folder, req.user?.id]);
 
     const newWidget = get('SELECT * FROM widgets WHERE id = ?', [newId]);
-    res.status(201).json({ success: true, data: newWidget });
+    res.status(201).json({ success: true, data: sanitizeWidget(newWidget) });
   } catch (error) {
     console.error('DuplicateWidget error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });
@@ -215,39 +247,57 @@ export const updatePublishSettings = async (req: AuthRequest, res: Response) => 
     const widget = get('SELECT * FROM widgets WHERE id = ?', [id]);
     if (!widget) return res.status(404).json({ success: false, error: 'Виджет не найден' });
 
-    const { customSlug, password } = req.body;
+    const { customSlug, password, clearPassword } = req.body;
     const updates: string[] = [];
     const params: any[] = [];
 
     if (customSlug !== undefined) {
-      // Check uniqueness
-      const slug = customSlug.trim();
+      const slug = String(customSlug ?? '').trim();
       if (slug) {
-        const existing = get('SELECT id FROM widgets WHERE customSlug = ? AND id != ?', [slug, id]);
+        if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Slug может содержать только латинские буквы, цифры, дефис и подчёркивание',
+          });
+        }
+        const existing = get('SELECT id FROM widgets WHERE (customSlug = ? OR publicSlug = ?) AND id != ?', [slug, slug, id]);
         if (existing) return res.status(400).json({ success: false, error: 'Этот slug уже занят' });
       }
       updates.push('customSlug = ?');
       params.push(slug);
-      // If currently published, update publicSlug too
-      if (widget.isPublic && slug) {
+      if (widget.isPublic) {
+        const nextPublicSlug = slug || generateUniquePublicSlug();
         updates.push('publicSlug = ?');
-        params.push(slug);
+        params.push(nextPublicSlug);
       }
     }
-    if (password !== undefined) {
-      const hashed = password && password.trim() ? await bcrypt.hash(password, 10) : '';
+
+    if (clearPassword === true) {
       updates.push('password = ?');
-      params.push(hashed);
+      params.push('');
+    } else if (password !== undefined) {
+      const trimmed = typeof password === 'string' ? password.trim() : '';
+      if (trimmed) {
+        const alreadyHashed = /^\$2[aby]\$\d{2}\$/.test(trimmed);
+        const hashed = alreadyHashed ? trimmed : await bcrypt.hash(trimmed, 10);
+        updates.push('password = ?');
+        params.push(hashed);
+      } else if (!widget.password || !String(widget.password).trim()) {
+        updates.push('password = ?');
+        params.push('');
+      }
+      // If password === '' when a password is already set and clearPassword !== true,
+      // preserve the existing password so editing slug never wipes or double-hashes it.
     }
 
-    if (updates.length === 0) return res.json({ success: true, data: widget });
+    if (updates.length === 0) return res.json({ success: true, data: sanitizeWidget(widget) });
 
     updates.push("updatedAt = datetime('now')");
     params.push(id);
     run(`UPDATE widgets SET ${updates.join(', ')} WHERE id = ?`, params);
 
     const updated = get('SELECT * FROM widgets WHERE id = ?', [id]);
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: sanitizeWidget(updated) });
   } catch (error) {
     console.error('UpdatePublishSettings error:', error);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });

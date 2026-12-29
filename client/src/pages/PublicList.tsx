@@ -6,6 +6,14 @@ import { publicListsApi } from '../services/api';
 import { CyberBackground } from '../components/ui/CyberBackground';
 import PrivacyFooter from '../components/common/PrivacyFooter';
 
+const escHtml = (v: unknown) =>
+  String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export default function PublicList() {
   const { slug } = useParams<{ slug: string }>();
   const [list, setList] = useState<any>(null);
@@ -52,14 +60,14 @@ export default function PublicList() {
       <CyberBackground />
 
       {/* Header */}
-      <motion.header initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="relative z-10 px-4 py-4 flex items-center gap-3" style={{ borderBottom: '1px solid rgba(0,255,136,0.08)' }}>
+      <motion.header initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="relative z-10 px-4 py-4 flex items-center gap-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
         <ListIcon className="w-5 h-5" style={{ color: 'var(--color-primary)' }} />
         <div>
           <h1 className="font-mono font-bold text-sm" style={{ color: 'var(--color-text-primary)' }}>{list.name}</h1>
           {list.description && <p className="text-xs text-gray-500 truncate max-w-md">{list.description}</p>}
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-[10px] font-mono text-gray-600">NEXUS</span>
+          <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-secondary)' }}>NEXUS</span>
           {/* Social share buttons */}
           <a href={`https://vk.com/share.php?url=${encodeURIComponent(window.location.href)}`} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg hover:bg-white/5 transition-colors" title="VK">
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="#0077FF"><path d="M12.785 16.241s.288-.032.436-.194c.136-.148.132-.427.132-.427s-.02-1.304.587-1.496c.596-.189 1.362 1.26 2.174 1.817.613.42 1.079.328 1.079.328l2.172-.03s1.136-.07.598-.964c-.044-.073-.314-.66-1.618-1.866-1.364-1.264-1.182-1.06.462-3.246.999-1.33 1.398-2.143 1.273-2.49-.12-.334-.86-.246-.86-.246l-2.446.015s-.182-.025-.316.056c-.131.079-.216.263-.216.263s-.387 1.026-.902 1.906c-1.086 1.85-1.524 1.952-1.702 1.838-.415-.268-.312-1.076-.312-1.65 0-1.793.272-2.54-.529-2.734-.266-.064-.462-.107-1.143-.114-.874-.008-1.613.003-2.032.208-.28.137-.496.442-.363.46.163.022.532.099.728.366.254.346.245 1.124.245 1.124s.146 2.15-.34 2.416c-.333.184-.791-.19-1.776-1.9-.503-.877-.882-1.844-.882-1.844s-.073-.18-.204-.277c-.159-.118-.38-.156-.38-.156l-2.32.015s-.348.01-.476.162c-.114.135-.01.413-.01.413s1.82 4.262 3.882 6.408c1.89 1.968 4.04 1.836 4.04 1.836h.976z"/></svg>
@@ -84,13 +92,13 @@ export default function PublicList() {
           {hasCalled && (
             <div className="nx-tile px-4 py-2">
               <span className="text-[10px] font-mono text-gray-500">Обзвонено</span>
-              <p className="font-mono text-lg font-bold" style={{ color: '#00d4ff' }}>{entries.filter((e: any) => e.called).length}</p>
+              <p className="font-mono text-lg font-bold" style={{ color: 'var(--color-accent)' }}>{entries.filter((e: any) => e.called).length}</p>
             </div>
           )}
           {hasVisited && (
             <div className="nx-tile px-4 py-2">
               <span className="text-[10px] font-mono text-gray-500">Посещено</span>
-              <p className="font-mono text-lg font-bold" style={{ color: '#bf00ff' }}>{entries.filter((e: any) => e.visited).length}</p>
+              <p className="font-mono text-lg font-bold" style={{ color: 'var(--color-secondary)' }}>{entries.filter((e: any) => e.visited).length}</p>
             </div>
           )}
         </div>
@@ -101,8 +109,8 @@ export default function PublicList() {
             const fieldLabels = customFields.map((f: any) => f.label);
             const headers = ['№', 'Фамилия', 'Имя', 'Отчество', 'Телефон', 'Email', 'Комментарий', ...fieldLabels];
             const rows = entries.map((e: any, i: number) => {
-              const ans = (() => { try { return JSON.parse(e.answers || '{}'); } catch { return {}; } })();
-              return [i + 1, e.lastName, e.firstName, e.patronymic, e.phone, e.email, e.comment, ...customFields.map((f: any) => ans[f.id] || '')];
+              const ans = (() => { try { return JSON.parse(e.answers || '{}') || {}; } catch { return {}; } })();
+              return [i + 1, e.lastName, e.firstName, e.patronymic, e.phone, e.email, e.comment, ...customFields.map((f: any) => ans[f.id] ?? '')];
             });
             const bom = '\uFEFF';
             const csv = bom + [headers.join(';'), ...rows.map((r: any[]) => r.map((c: any) => `"${String(c).replace(/"/g, '""')}"`).join(';'))].join('\n');
@@ -115,13 +123,13 @@ export default function PublicList() {
           <button onClick={() => {
             const win = window.open('', '_blank');
             if (!win) return;
-            const fieldHeaders = customFields.map((f: any) => `<th>${f.label}</th>`).join('');
+            const fieldHeaders = customFields.map((f: any) => `<th>${escHtml(f.label)}</th>`).join('');
             const rows = entries.map((e: any, i: number) => {
-              const ans = (() => { try { return JSON.parse(e.answers || '{}'); } catch { return {}; } })();
-              const cells = customFields.map((f: any) => `<td>${ans[f.id] || '—'}</td>`).join('');
-              return `<tr><td>${i + 1}</td><td>${e.lastName || '—'}</td><td>${e.firstName || '—'}</td><td>${e.patronymic || '—'}</td><td>${e.phone || '—'}</td><td>${e.email || '—'}</td><td>${e.comment || '—'}</td>${cells}</tr>`;
+              const ans = (() => { try { const p = JSON.parse(e.answers || '{}'); return (p && typeof p === 'object') ? p : {}; } catch { return {}; } })();
+              const cells = customFields.map((f: any) => `<td>${escHtml(ans[f.id] !== undefined && ans[f.id] !== null && ans[f.id] !== '' ? ans[f.id] : '—')}</td>`).join('');
+              return `<tr><td>${i + 1}</td><td>${escHtml(e.lastName || '—')}</td><td>${escHtml(e.firstName || '—')}</td><td>${escHtml(e.patronymic || '—')}</td><td>${escHtml(e.phone || '—')}</td><td>${escHtml(e.email || '—')}</td><td>${escHtml(e.comment || '—')}</td>${cells}</tr>`;
             }).join('');
-            win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${list.name}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Segoe UI,Arial,sans-serif;padding:30px;color:#333;font-size:11px}h1{font-size:18px;margin-bottom:16px}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#f0f0f0;text-align:left;padding:6px 8px;border-bottom:2px solid #ddd;font-weight:600}td{padding:5px 8px;border-bottom:1px solid #eee}tr:hover td{background:#fafafa}@media print{@page{margin:12mm}}</style></head><body><h1>${list.name}</h1><p style="color:#888;margin-bottom:16px">${entries.length} записей • ${new Date().toLocaleDateString('ru-RU')}</p><table><thead><tr><th>№</th><th>ФАМИЛИЯ</th><th>ИМЯ</th><th>ОТЧЕСТВО</th><th>ТЕЛЕФОН</th><th>EMAIL</th><th>КОММЕНТАРИЙ</th>${fieldHeaders}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`);
+            win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escHtml(list.name)}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Segoe UI,Arial,sans-serif;padding:30px;color:#333;font-size:11px}h1{font-size:18px;margin-bottom:16px}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#f0f0f0;text-align:left;padding:6px 8px;border-bottom:2px solid #ddd;font-weight:600}td{padding:5px 8px;border-bottom:1px solid #eee}tr:hover td{background:#fafafa}@media print{@page{margin:12mm}}</style></head><body><h1>${escHtml(list.name)}</h1><p style="color:#888;margin-bottom:16px">${entries.length} записей • ${escHtml(new Date().toLocaleDateString('ru-RU'))}</p><table><thead><tr><th>№</th><th>ФАМИЛИЯ</th><th>ИМЯ</th><th>ОТЧЕСТВО</th><th>ТЕЛЕФОН</th><th>EMAIL</th><th>КОММЕНТАРИЙ</th>${fieldHeaders}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`);
             win.document.close();
           }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg font-mono text-xs glass hover:bg-white/10 transition-all nx-press">
             <FileText className="w-3.5 h-3.5" /> PDF
@@ -147,7 +155,12 @@ export default function PublicList() {
             </thead>
             <tbody>
               {entries.map((entry: any, i: number) => {
-                const answers = JSON.parse(entry.answers || '{}');
+                const answers = (() => {
+                  try {
+                    const parsed = JSON.parse(entry.answers || '{}');
+                    return (parsed && typeof parsed === 'object') ? parsed : {};
+                  } catch { return {}; }
+                })();
                 return (
                   <tr key={entry.id} className="border-b border-white/5 hover:bg-white/[0.02]">
                     <td className="px-3 py-2 font-mono text-xs text-gray-500">{i + 1}</td>
@@ -163,15 +176,15 @@ export default function PublicList() {
                     <td className="px-3 py-2 font-mono text-xs text-gray-400">{entry.comment || '—'}</td>
                     {hasCalled && (
                       <td className="px-3 py-2 text-center">
-                        {entry.called ? <Check className="w-4 h-4 mx-auto" style={{ color: 'var(--color-primary)' }} /> : <XIcon className="w-4 h-4 mx-auto text-gray-600" />}
+                        {entry.called ? <Check className="w-4 h-4 mx-auto" style={{ color: 'var(--color-primary)' }} /> : <XIcon className="w-4 h-4 mx-auto" style={{ color: 'var(--color-text-secondary)' }} />}
                       </td>
                     )}
                     {hasVisited && (
                       <td className="px-3 py-2 text-center">
-                        {entry.visited ? <Check className="w-4 h-4 mx-auto" style={{ color: 'var(--color-primary)' }} /> : <XIcon className="w-4 h-4 mx-auto text-gray-600" />}
+                        {entry.visited ? <Check className="w-4 h-4 mx-auto" style={{ color: 'var(--color-primary)' }} /> : <XIcon className="w-4 h-4 mx-auto" style={{ color: 'var(--color-text-secondary)' }} />}
                       </td>
                     )}
-                    {customFields.map((f: any) => <td key={f.id} className="px-3 py-2 font-mono text-xs text-gray-400">{answers[f.id] || '—'}</td>)}
+                    {customFields.map((f: any) => <td key={f.id} className="px-3 py-2 font-mono text-xs text-gray-400">{answers[f.id] !== undefined && answers[f.id] !== null && answers[f.id] !== '' ? answers[f.id] : '—'}</td>)}
                   </tr>
                 );
               })}
@@ -181,7 +194,7 @@ export default function PublicList() {
 
         {entries.length === 0 && (
           <div className="text-center py-16">
-            <ListIcon className="w-12 h-12 mx-auto mb-4 text-gray-700" />
+            <ListIcon className="w-12 h-12 mx-auto mb-4 opacity-40" style={{ color: 'var(--color-text-secondary)' }} />
             <p className="font-mono text-sm text-gray-500">Список пуст</p>
           </div>
         )}

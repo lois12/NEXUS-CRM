@@ -36,7 +36,7 @@ router.post('/unsubscribe', authenticateToken, (req: AuthRequest, res: Response)
   try {
     const { endpoint } = req.body;
     if (!endpoint) return res.status(400).json({ success: false, error: 'endpoint обязателен' });
-    removeSubscription(endpoint);
+    removeSubscription(endpoint, req.user!.id);
     res.json({ success: true });
   } catch (error) {
     console.error('Push unsubscribe error:', error);

@@ -35,6 +35,9 @@ const PRIORITY_CONFIG: Record<KanbanPriority, { label: string; color: string }> 
   urgent: { label: 'СРОЧНЫЙ', color: '#ff3b30' },
 };
 
+const getPriorityConfig = (priority?: KanbanPriority | string | null) =>
+  (priority && PRIORITY_CONFIG[priority as KanbanPriority]) || PRIORITY_CONFIG.medium;
+
 interface Attachment {
   id: string;
   taskId: string;
@@ -84,6 +87,8 @@ function SortableTask({
     opacity: isDragging ? 0.4 : 1,
   };
 
+  const priorityCfg = getPriorityConfig(task.priority);
+
   return (
     <div
       ref={setNodeRef}
@@ -95,7 +100,7 @@ function SortableTask({
     >
       <div
         className="nx-tile p-3"
-        style={{ borderLeft: `3px solid ${PRIORITY_CONFIG[task.priority].color}` }}
+        style={{ borderLeft: `3px solid ${priorityCfg.color}` }}
       >
         <div className="flex items-start gap-2">
           <div className="mt-0.5 flex-shrink-0 opacity-30 group-hover:opacity-60 transition-opacity">
@@ -105,8 +110,8 @@ function SortableTask({
             <p className="font-mono text-sm text-gray-200 truncate">{task.title}</p>
             {task.description && <p className="font-mono text-xs text-gray-500 mt-1 line-clamp-2">{task.description}</p>}
             <div className="flex items-center gap-2 mt-2 flex-wrap">
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: `${PRIORITY_CONFIG[task.priority].color}20`, color: PRIORITY_CONFIG[task.priority].color }}>
-                {PRIORITY_CONFIG[task.priority].label}
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: `${priorityCfg.color}20`, color: priorityCfg.color }}>
+                {priorityCfg.label}
               </span>
               {task.dueDate && (
                 <span className="text-[10px] font-mono text-gray-500 flex items-center gap-1">
@@ -179,19 +184,20 @@ function DroppableColumn({
 
 // ── Drag Overlay Card ──
 function DragOverlayCard({ task }: { task: KanbanTask }) {
+  const priorityCfg = getPriorityConfig(task.priority);
   return (
     <div
       className="nx-tile p-3"
       style={{
-        borderLeft: `3px solid ${PRIORITY_CONFIG[task.priority].color}`,
+        borderLeft: `3px solid ${priorityCfg.color}`,
         boxShadow: 'var(--depth-float), 0 0 20px var(--color-glow)',
         transform: 'rotate(2deg)',
         maxWidth: 300,
       }}
     >
       <p className="font-mono text-sm text-gray-200 truncate">{task.title}</p>
-      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded mt-1 inline-block" style={{ backgroundColor: `${PRIORITY_CONFIG[task.priority].color}20`, color: PRIORITY_CONFIG[task.priority].color }}>
-        {PRIORITY_CONFIG[task.priority].label}
+      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded mt-1 inline-block" style={{ backgroundColor: `${priorityCfg.color}20`, color: priorityCfg.color }}>
+        {priorityCfg.label}
       </span>
     </div>
   );
@@ -209,6 +215,9 @@ export default function Kanban() {
   const [uploading, setUploading] = useState(false);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const editReqIdRef = useRef(0);
+  const originalStatusRef = useRef<KanbanStatus | null>(null);
+  const preDragTasksRef = useRef<KanbanTask[]>([]);
   const [activeTask, setActiveTask] = useState<KanbanTask | null>(null);
 
   const sensors = useSensors(
@@ -232,8 +241,14 @@ export default function Kanban() {
 
   // ── dnd-kit handlers ──
   const handleDragStart = (event: DragStartEvent) => {
+    preDragTasksRef.current = tasks;
     const task = tasks.find(t => t.id === event.active.id);
-    if (task) setActiveTask(task);
+    if (task) {
+      setActiveTask(task);
+      originalStatusRef.current = task.status;
+    } else {
+      originalStatusRef.current = null;
+    }
   };
 
   /** Optimistic status while dragging over another column */
@@ -243,76 +258,94 @@ export default function Kanban() {
 
     const activeId = active.id as string;
     const overId = over.id as string;
-    const activeTask = tasks.find(t => t.id === activeId);
-    if (!activeTask) return;
+    const draggedTask = tasks.find(t => t.id === activeId);
+    if (!draggedTask) return;
 
     const overColumn = KANBAN_COLUMNS.find(c => c.id === overId);
     const overTask = tasks.find(t => t.id === overId);
 
     if (overColumn) {
-      if (activeTask.status !== overColumn.id) {
+      if (draggedTask.status !== overColumn.id) {
         setTasks(prev => prev.map(t => t.id === activeId ? { ...t, status: overColumn.id as KanbanStatus } : t));
       }
-    } else if (overTask && activeTask.status !== overTask.status) {
+    } else if (overTask && draggedTask.status !== overTask.status) {
       setTasks(prev => prev.map(t => t.id === activeId ? { ...t, status: overTask.status } : t));
     }
+  };
+
+  const handleDragCancel = () => {
+    setActiveTask(null);
+    originalStatusRef.current = null;
+    setTasks(preDragTasksRef.current);
   };
 
   /** Persist column + order on drop (server is source of truth) */
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveTask(null);
-    if (!over) return;
+    const oldStatus = originalStatusRef.current;
+    originalStatusRef.current = null;
+
+    if (!over) {
+      setTasks(preDragTasksRef.current);
+      return;
+    }
 
     const activeId = active.id as string;
     const overId = over.id as string;
-    if (activeId === overId) return;
+    const moved = tasks.find(t => t.id === activeId);
+    if (!moved) {
+      setTasks(preDragTasksRef.current);
+      return;
+    }
 
-    // Use functional update so we always see dragOver results
-    setTasks(prev => {
-      const moved = prev.find(t => t.id === activeId);
-      if (!moved) return prev;
+    const overColumn = KANBAN_COLUMNS.find(c => c.id === overId);
+    const overTask = tasks.find(t => t.id === overId);
+    const prevStatus: KanbanStatus = oldStatus ?? moved.status;
+    const targetStatus: KanbanStatus = (overColumn?.id as KanbanStatus) || overTask?.status || moved.status;
 
-      const overColumn = KANBAN_COLUMNS.find(c => c.id === overId);
-      const overTask = prev.find(t => t.id === overId);
-      const targetStatus: KanbanStatus = (overColumn?.id as KanbanStatus) || overTask?.status || moved.status;
+    if (activeId === overId && prevStatus === targetStatus) {
+      setTasks(preDragTasksRef.current);
+      return;
+    }
 
-      // column after the move (without the dragged task)
-      const colWithout = prev
-        .filter(t => t.status === targetStatus && t.id !== activeId)
-        .sort((a, b) => a.position - b.position);
+    // column after the move (without the dragged task)
+    const colWithout = tasks
+      .filter(t => t.status === targetStatus && t.id !== activeId)
+      .sort((a, b) => a.position - b.position);
 
-      let insertAt = colWithout.length;
-      if (overTask && overTask.id !== activeId && overTask.status === targetStatus) {
-        const idx = colWithout.findIndex(t => t.id === overTask.id);
-        if (idx >= 0) insertAt = idx;
-      }
+    let insertAt = colWithout.length;
+    if (overTask && overTask.id !== activeId && overTask.status === targetStatus) {
+      const idx = colWithout.findIndex(t => t.id === overTask.id);
+      if (idx >= 0) insertAt = idx;
+    }
 
-      const finalMoved = { ...moved, status: targetStatus };
-      const ordered = [
-        ...colWithout.slice(0, insertAt),
-        finalMoved,
-        ...colWithout.slice(insertAt),
-      ].map((t, i) => ({ ...t, position: i }));
+    const finalMoved = { ...moved, status: targetStatus };
+    const ordered = [
+      ...colWithout.slice(0, insertAt),
+      finalMoved,
+      ...colWithout.slice(insertAt),
+    ].map((t, i) => ({ ...t, position: i }));
 
-      const next = prev
-        .filter(t => t.status !== targetStatus && t.id !== activeId)
-        .concat(ordered);
+    const next = tasks
+      .filter(t => t.status !== targetStatus && t.id !== activeId)
+      .concat(ordered);
 
-      // persist both affected columns (moved-from + moved-to)
-      const oldStatus = moved.status;
-      const payload = next
-        .filter(t => t.status === targetStatus || t.status === oldStatus)
-        .map(t => ({ id: t.id, status: t.status, position: t.position }));
+    setTasks(next);
 
+    // persist both affected columns (moved-from + moved-to)
+    const payload = next
+      .filter(t => t.status === targetStatus || t.status === prevStatus)
+      .map(t => ({ id: t.id, status: t.status, position: t.position }));
+
+    if (payload.length > 0) {
       kanbanApi.reorder(payload).catch(() => fetchTasks());
-
-      return next;
-    });
+    }
   };
 
   // CRUD
   const openCreate = () => {
+    ++editReqIdRef.current;
     setEditingTask(null);
     setForm({ title: '', description: '', priority: 'medium', dueDate: '' });
     setAttachments([]);
@@ -320,13 +353,23 @@ export default function Kanban() {
   };
 
   const openEdit = async (task: KanbanTask) => {
+    const reqId = ++editReqIdRef.current;
     setEditingTask(task);
-    setForm({ title: task.title, description: task.description, priority: task.priority, dueDate: task.dueDate || '' });
+    setForm({
+      title: task.title,
+      description: task.description,
+      priority: (getPriorityConfig(task.priority) ? (PRIORITY_CONFIG[task.priority] ? task.priority : 'medium') : 'medium'),
+      dueDate: task.dueDate || '',
+    });
+    setAttachments([]);
     setShowModal(true);
     try {
       const res = await kanbanApi.getAttachments(task.id);
+      if (editReqIdRef.current !== reqId) return;
       if (res.success && res.data) setAttachments(res.data);
-    } catch { setAttachments([]); }
+    } catch {
+      if (editReqIdRef.current === reqId) setAttachments([]);
+    }
   };
 
   const handleSave = async () => {
@@ -435,6 +478,7 @@ export default function Kanban() {
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
         >
           <div className="flex-1 overflow-x-auto">
             <div className="flex gap-3 min-h-0 h-full pb-2" style={{ minWidth: 'max-content' }}>
@@ -493,14 +537,14 @@ export default function Kanban() {
       <AnimatePresence>
         {showModal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 flex items-center justify-center z-[100] p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => setShowModal(false)}>
+            className="fixed inset-0 flex items-center justify-center z-[100] p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => { ++editReqIdRef.current; setShowModal(false); }}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               className="glass-frost rounded-2xl p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto" style={{ border: '1px solid var(--color-border)' }} onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-mono text-lg font-bold neon-text" style={{ color: 'var(--color-primary)' }}>
                   {editingTask ? 'РЕДАКТИРОВАТЬ' : 'НОВАЯ ЗАДАЧА'}
                 </h2>
-                <button onClick={() => setShowModal(false)} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Закрыть"><X className="w-5 h-5 text-gray-400" /></button>
+                <button onClick={() => { ++editReqIdRef.current; setShowModal(false); }} className="p-1 rounded hover:bg-white/10 nx-press" aria-label="Закрыть"><X className="w-5 h-5 text-gray-400" /></button>
               </div>
               <div className="space-y-3">
                 <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="// ЗАГОЛОВОК"

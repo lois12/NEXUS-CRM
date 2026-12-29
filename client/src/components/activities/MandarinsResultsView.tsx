@@ -20,6 +20,8 @@ export interface Ny2027Result {
   flag?: string | null;
 }
 
+type RankedNy2027Result = Ny2027Result & { rank: number };
+
 export interface Ny2027Settings {
   enabled: boolean;
   startsAt: string | null;
@@ -76,6 +78,12 @@ function maskPhone(phone: string): string {
   return p.length > 4 ? p.slice(0, -4) + '****' : '****';
 }
 
+function formatPhone(phone?: string | null): string {
+  const p = String(phone || '').trim();
+  if (!p) return '—';
+  return p.startsWith('+') ? p : '+' + p;
+}
+
 /* ───── праздничный PDF-протокол (canvas → jpeg → pdf-lib) ───── */
 
 const PDF_W = 1240;
@@ -84,7 +92,7 @@ const ROWS_PER_PAGE = 17;
 
 function drawProtocolPage(
   masked: boolean,
-  rows: Ny2027Result[],
+  rows: RankedNy2027Result[],
   pageNum: number,
   pageTotal: number,
   startRank: number
@@ -193,7 +201,7 @@ function drawProtocolPage(
   const medals = ['#ffd54f', '#d7d7d7', '#d7a86e'];
   rows.forEach((r, i) => {
     const y = panelY + headH + i * rowH;
-    const rank = startRank + i + 1;
+    const rank = r.rank ?? (startRank + i + 1);
     if (i % 2 === 0) {
       ctx.fillStyle = 'rgba(255,255,255,.05)';
       roundRect(ctx, panelX + 10, y + 4, panelW - 20, rowH - 8, 14);
@@ -214,7 +222,7 @@ function drawProtocolPage(
     ctx.fillText(clip(ctx, (r.flag ? '⚠ ' : '') + r.name, nameW), colName, y + rowH / 2 + 8);
     ctx.fillStyle = '#ffd97a';
     ctx.font = '21px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(masked ? maskPhone(r.phone) : '+' + r.phone, colPhone, y + rowH / 2 + 8);
+    ctx.fillText(masked ? maskPhone(r.phone) : formatPhone(r.phone), colPhone, y + rowH / 2 + 8);
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 23px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'right';
@@ -332,13 +340,27 @@ export default function MandarinsResultsView({
     }
   };
 
+  const parseLocalIso = (val: string): string | null => {
+    if (!val) return null;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  };
+
   const handleSaveSettings = async () => {
+    if (startInput && Number.isNaN(new Date(startInput).getTime())) {
+      showToast('Некорректная дата начала', 'error');
+      return;
+    }
+    if (endInput && Number.isNaN(new Date(endInput).getTime())) {
+      showToast('Некорректная дата окончания', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const res = await ny2027Api.saveSettings({
         enabled: enabledFlag,
-        startsAt: startInput ? new Date(startInput).toISOString() : null,
-        endsAt: endInput ? new Date(endInput).toISOString() : null,
+        startsAt: parseLocalIso(startInput),
+        endsAt: parseLocalIso(endInput),
         decor: decorCfg,
         total: totalInput === '' ? null : Number(totalInput),
         flagMinutes: flagInput === '' ? null : Number(flagInput),
@@ -383,11 +405,16 @@ export default function MandarinsResultsView({
     }
   };
 
+  const rankedResults = useMemo<RankedNy2027Result[]>(
+    () => results.map((r, i) => ({ ...r, rank: i + 1 })),
+    [results],
+  );
+
   const filtered = useMemo(() => {
-    if (!search) return results;
+    if (!search) return rankedResults;
     const q = search.toLowerCase();
-    return results.filter((r) => r.name.toLowerCase().includes(q) || r.phone.includes(q));
-  }, [results, search]);
+    return rankedResults.filter((r) => r.name.toLowerCase().includes(q) || r.phone.includes(q));
+  }, [rankedResults, search]);
 
   const handleDelete = async (id: string, name: string) => {
     if (!window.confirm(`Удалить результат «${name}»?`)) return;
@@ -443,8 +470,8 @@ export default function MandarinsResultsView({
   const handleExport = () => {
     const rows = [
       ['Место', 'Имя', 'Телефон', 'Мандарины', 'Время сбора', 'Время отправки', 'Пометка'],
-      ...filtered.map((r, i) => [
-        String(i + 1), r.name, maskPhone(r.phone), String(r.score),
+      ...filtered.map((r) => [
+        String(r.rank), r.name, maskPhone(r.phone), String(r.score),
         formatDuration(r.durationMs), formatTime(r.submittedAt), r.flag || '',
       ]),
     ];
@@ -745,7 +772,9 @@ export default function MandarinsResultsView({
                   </td>
                 </tr>
               )}
-              {filtered.map((r, i) => (
+              {filtered.map((r, i) => {
+                const medalIdx = r.rank - 1;
+                return (
                 <motion.tr
                   key={r.id}
                   initial={{ opacity: 0, y: 6 }}
@@ -757,11 +786,11 @@ export default function MandarinsResultsView({
                     <span
                       className="inline-flex items-center justify-center w-7 h-7 rounded-full font-mono text-sm font-bold"
                       style={
-                        i < 3
+                        medalIdx >= 0 && medalIdx < 3
                           ? {
                               color: '#1a1a1a',
-                              background: MEDAL_COLORS[i],
-                              boxShadow: `0 0 12px ${MEDAL_COLORS[i]}66`,
+                              background: MEDAL_COLORS[medalIdx],
+                              boxShadow: `0 0 12px ${MEDAL_COLORS[medalIdx]}66`,
                             }
                           : {
                               color: 'var(--color-text-primary)',
@@ -770,7 +799,7 @@ export default function MandarinsResultsView({
                             }
                       }
                     >
-                      {i + 1}
+                      {r.rank}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm font-medium text-[var(--color-text-primary)]">
@@ -785,7 +814,7 @@ export default function MandarinsResultsView({
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 font-mono text-sm text-[var(--reg-text-soft)]">+{r.phone}</td>
+                  <td className="px-4 py-3 font-mono text-sm text-[var(--reg-text-soft)]">{formatPhone(r.phone)}</td>
                   <td
                     className="px-4 py-3 text-right font-mono text-sm font-bold tabular-nums"
                     style={{ color: '#fb923c' }}
@@ -808,7 +837,8 @@ export default function MandarinsResultsView({
                     </button>
                   </td>
                 </motion.tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

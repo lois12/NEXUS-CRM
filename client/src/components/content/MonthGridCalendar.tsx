@@ -56,8 +56,8 @@ export default function MonthGridCalendar({
     setSlideDir(dir);
     if (slideTimerRef.current) window.clearTimeout(slideTimerRef.current);
     slideTimerRef.current = window.setTimeout(() => setSlideDir(null), 180);
-    const next = new Date(currentDate);
-    next.setMonth(currentDate.getMonth() + (dir === 'prev' ? -1 : 1));
+    const offset = dir === 'prev' ? -1 : 1;
+    const next = new Date(currentDate.getFullYear(), currentDate.getMonth() + offset, 1);
     onMonthChange(next);
   };
 

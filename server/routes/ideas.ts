@@ -22,13 +22,14 @@ router.post('/link', requireRole('super_admin', 'руководитель', 'р�
 router.delete('/link/:id', requireRole('super_admin', 'руководитель', 'редактор', 'smm', 'документовед'), deleteLink);
 
 // Comments
+const ideaCommentAttachRoles = ['super_admin', 'руководитель', 'редактор', 'smm', 'информационный'] as const;
 router.get('/:ideaId/comments', getComments);
-router.post('/:ideaId/comments', addComment);
+router.post('/:ideaId/comments', requireRole(...ideaCommentAttachRoles), addComment);
 router.delete('/comments/:id', deleteComment);
 
 // Attachments
 router.get('/:ideaId/attachments', getAttachments);
-router.post('/:ideaId/attachments', upload.single('file'), uploadAttachment);
+router.post('/:ideaId/attachments', requireRole(...ideaCommentAttachRoles), upload.single('file'), uploadAttachment);
 router.delete('/attachments/:id', deleteAttachment);
 
 export default router;

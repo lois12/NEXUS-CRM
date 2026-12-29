@@ -11,7 +11,7 @@ export const getLists = (req: AuthRequest, res: Response) => {
   try {
     const lists = query(`
       SELECT l.*, u.fullName as creatorName,
-        (SELECT COUNT(*) FROM list_entries le WHERE le.listId = l.id) as entryCount
+        (SELECT COUNT(*) FROM list_entries le WHERE le.listId = l.id AND le.deleted = 0) as entryCount
       FROM lists l
       LEFT JOIN users u ON l.createdBy = u.id
       ORDER BY l.createdAt DESC
@@ -129,8 +129,8 @@ export const duplicateList = (req: AuthRequest, res: Response) => {
         [uuidv4(), newId, field.type, field.label, field.placeholder, field.required, field.options, field.position]);
     }
 
-    // Copy all entries
-    const entries = query('SELECT * FROM list_entries WHERE listId = ? ORDER BY createdAt ASC', [id]);
+    // Copy active entries only
+    const entries = query('SELECT * FROM list_entries WHERE listId = ? AND deleted = 0 ORDER BY createdAt ASC', [id]);
     for (const entry of entries) {
       run('INSERT INTO list_entries (id, listId, lastName, firstName, patronymic, phone, email, comment, called, visited, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [uuidv4(), newId, entry.lastName, entry.firstName, entry.patronymic, entry.phone, entry.email, entry.comment, entry.called, entry.visited, entry.answers]);
@@ -138,7 +138,7 @@ export const duplicateList = (req: AuthRequest, res: Response) => {
 
     const newList = get('SELECT * FROM lists WHERE id = ?', [newId]);
     const newFields = query('SELECT * FROM list_fields WHERE listId = ? ORDER BY position', [newId]);
-    const newEntries = query('SELECT * FROM list_entries WHERE listId = ? ORDER BY createdAt DESC', [newId]);
+    const newEntries = query('SELECT * FROM list_entries WHERE listId = ? AND deleted = 0 ORDER BY createdAt DESC', [newId]);
     res.status(201).json({ success: true, data: { ...newList, fields: newFields, entries: newEntries } });
   } catch (error) {
     console.error('DuplicateList error:', error);
@@ -179,7 +179,7 @@ export const getPublicList = (req: AuthRequest, res: Response) => {
     if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
 
     const fields = query('SELECT * FROM list_fields WHERE listId = ? ORDER BY position ASC', [list.id]);
-    const entries = query('SELECT * FROM list_entries WHERE listId = ? ORDER BY createdAt ASC', [list.id]);
+    const entries = query('SELECT * FROM list_entries WHERE listId = ? AND deleted = 0 ORDER BY createdAt ASC', [list.id]);
 
     res.json({ success: true, data: { ...list, fields, entries } });
   } catch (error) {
@@ -217,8 +217,8 @@ export const createField = (req: AuthRequest, res: Response) => {
 
 export const updateField = (req: AuthRequest, res: Response) => {
   try {
-    const { fieldId } = req.params;
-    const field = get('SELECT * FROM list_fields WHERE id = ?', [fieldId]);
+    const { id, fieldId } = req.params;
+    const field = get('SELECT * FROM list_fields WHERE id = ? AND listId = ?', [fieldId, id]);
     if (!field) return res.status(404).json({ success: false, error: 'Поле не найдено' });
 
     const { label, placeholder, required, options } = req.body;
@@ -230,10 +230,9 @@ export const updateField = (req: AuthRequest, res: Response) => {
     if (required !== undefined) { updates.push('required = ?'); params.push(required ? 1 : 0); }
     if (options !== undefined) { updates.push('options = ?'); params.push(typeof options === 'string' ? options : JSON.stringify(options)); }
 
-    params.push(fieldId);
-
     if (updates.length > 0) {
-      run(`UPDATE list_fields SET ${updates.join(', ')} WHERE id = ?`, params);
+      params.push(fieldId, id);
+      run(`UPDATE list_fields SET ${updates.join(', ')} WHERE id = ? AND listId = ?`, params);
     }
 
     res.json({ success: true, message: 'Поле обновлено' });
@@ -311,8 +310,8 @@ export const createEntry = (req: AuthRequest, res: Response) => {
 
 export const updateEntry = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT * FROM list_entries WHERE id = ?', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT * FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
     const { lastName, firstName, patronymic, phone, email, comment, called, visited, answers } = req.body;
@@ -330,13 +329,13 @@ export const updateEntry = (req: AuthRequest, res: Response) => {
     if (answers !== undefined) { updates.push('answers = ?'); params.push(typeof answers === 'string' ? answers : JSON.stringify(answers)); }
 
     updates.push("updatedAt = datetime('now')");
-    params.push(entryId);
 
     if (updates.length > 1) {
-      run(`UPDATE list_entries SET ${updates.join(', ')} WHERE id = ?`, params);
+      params.push(entryId, id);
+      run(`UPDATE list_entries SET ${updates.join(', ')} WHERE id = ? AND listId = ?`, params);
     }
 
-    const updated = get('SELECT * FROM list_entries WHERE id = ?', [entryId]);
+    const updated = get('SELECT * FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     res.json({ success: true, data: updated });
   } catch (error) {
     console.error('UpdateEntry error:', error);
@@ -346,11 +345,11 @@ export const updateEntry = (req: AuthRequest, res: Response) => {
 
 export const deleteEntry = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT id FROM list_entries WHERE id = ?', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT id FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
-    run("UPDATE list_entries SET deleted = 1, deletedAt = datetime('now'), updatedAt = datetime('now') WHERE id = ?", [entryId]);
+    run("UPDATE list_entries SET deleted = 1, deletedAt = datetime('now'), updatedAt = datetime('now') WHERE id = ? AND listId = ?", [entryId, id]);
     res.json({ success: true, message: 'Удалено' });
   } catch (error) {
     console.error('DeleteEntry error:', error);
@@ -360,11 +359,11 @@ export const deleteEntry = (req: AuthRequest, res: Response) => {
 
 export const restoreEntry = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT id FROM list_entries WHERE id = ? AND deleted = 1', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT id FROM list_entries WHERE id = ? AND listId = ? AND deleted = 1', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена в корзине' });
 
-    run("UPDATE list_entries SET deleted = 0, deletedAt = NULL, updatedAt = datetime('now') WHERE id = ?", [entryId]);
+    run("UPDATE list_entries SET deleted = 0, deletedAt = NULL, updatedAt = datetime('now') WHERE id = ? AND listId = ?", [entryId, id]);
     res.json({ success: true, message: 'Восстановлено' });
   } catch (error) {
     console.error('RestoreEntry error:', error);
@@ -374,11 +373,11 @@ export const restoreEntry = (req: AuthRequest, res: Response) => {
 
 export const permanentDelete = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT id FROM list_entries WHERE id = ?', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT id FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
-    run('DELETE FROM list_entries WHERE id = ?', [entryId]);
+    run('DELETE FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     res.json({ success: true, message: 'Удалено навсегда' });
   } catch (error) {
     console.error('PermanentDelete error:', error);
@@ -410,12 +409,12 @@ export const getTrash = (req: AuthRequest, res: Response) => {
 
 export const togglePin = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT * FROM list_entries WHERE id = ?', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT * FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
     const newValue = entry.pinned ? 0 : 1;
-    run("UPDATE list_entries SET pinned = ?, updatedAt = datetime('now') WHERE id = ?", [newValue, entryId]);
+    run("UPDATE list_entries SET pinned = ?, updatedAt = datetime('now') WHERE id = ? AND listId = ?", [newValue, entryId, id]);
     res.json({ success: true, data: { pinned: newValue } });
   } catch (error) {
     console.error('TogglePin error:', error);
@@ -425,12 +424,12 @@ export const togglePin = (req: AuthRequest, res: Response) => {
 
 export const toggleStar = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
-    const entry = get('SELECT * FROM list_entries WHERE id = ?', [entryId]);
+    const { id, entryId } = req.params;
+    const entry = get('SELECT * FROM list_entries WHERE id = ? AND listId = ?', [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
     const newValue = entry.starred ? 0 : 1;
-    run("UPDATE list_entries SET starred = ?, updatedAt = datetime('now') WHERE id = ?", [newValue, entryId]);
+    run("UPDATE list_entries SET starred = ?, updatedAt = datetime('now') WHERE id = ? AND listId = ?", [newValue, entryId, id]);
     res.json({ success: true, data: { starred: newValue } });
   } catch (error) {
     console.error('ToggleStar error:', error);
@@ -441,30 +440,34 @@ export const toggleStar = (req: AuthRequest, res: Response) => {
 export const massAction = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
+    const list = get('SELECT id FROM lists WHERE id = ?', [id]);
+    if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
+
     const { action, entryIds } = req.body;
     if (!Array.isArray(entryIds) || entryIds.length === 0) {
       return res.status(400).json({ success: false, error: 'Нет записей' });
     }
 
     const placeholders = entryIds.map(() => '?').join(',');
+    const params = [...entryIds, id];
     switch (action) {
       case 'delete':
-        run(`UPDATE list_entries SET deleted = 1, deletedAt = datetime('now'), updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET deleted = 1, deletedAt = datetime('now'), updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       case 'restore':
-        run(`UPDATE list_entries SET deleted = 0, deletedAt = NULL, updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET deleted = 0, deletedAt = NULL, updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       case 'pin':
-        run(`UPDATE list_entries SET pinned = 1, updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET pinned = 1, updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       case 'unpin':
-        run(`UPDATE list_entries SET pinned = 0, updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET pinned = 0, updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       case 'star':
-        run(`UPDATE list_entries SET starred = 1, updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET starred = 1, updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       case 'unstar':
-        run(`UPDATE list_entries SET starred = 0, updatedAt = datetime('now') WHERE id IN (${placeholders})`, entryIds);
+        run(`UPDATE list_entries SET starred = 0, updatedAt = datetime('now') WHERE id IN (${placeholders}) AND listId = ?`, params);
         break;
       default:
         return res.status(400).json({ success: false, error: 'Неизвестное действие' });
@@ -479,17 +482,17 @@ export const massAction = (req: AuthRequest, res: Response) => {
 
 export const toggleEntry = (req: AuthRequest, res: Response) => {
   try {
-    const { entryId } = req.params;
+    const { id, entryId } = req.params;
     const { field } = req.body;
     if (!['called', 'visited', 'pinned', 'starred'].includes(field)) {
       return res.status(400).json({ success: false, error: 'Поле должно быть called, visited, pinned или starred' });
     }
 
-    const entry = get(`SELECT * FROM list_entries WHERE id = ?`, [entryId]);
+    const entry = get(`SELECT * FROM list_entries WHERE id = ? AND listId = ?`, [entryId, id]);
     if (!entry) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
     const newValue = entry[field] ? 0 : 1;
-    run(`UPDATE list_entries SET ${field} = ?, updatedAt = datetime('now') WHERE id = ?`, [newValue, entryId]);
+    run(`UPDATE list_entries SET ${field} = ?, updatedAt = datetime('now') WHERE id = ? AND listId = ?`, [newValue, entryId, id]);
 
     res.json({ success: true, data: { [field]: newValue } });
   } catch (error) {
@@ -507,7 +510,7 @@ export const exportCSV = (req: AuthRequest, res: Response) => {
     if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
 
     const fields = query('SELECT * FROM list_fields WHERE listId = ? ORDER BY position ASC', [id]);
-    const entries = query('SELECT * FROM list_entries WHERE listId = ? ORDER BY createdAt ASC', [id]);
+    const entries = query('SELECT * FROM list_entries WHERE listId = ? AND deleted = 0 ORDER BY createdAt ASC', [id]);
 
     const hasCalled = fields.some((f: any) => f.type === 'toggle_called');
     const hasVisited = fields.some((f: any) => f.type === 'toggle_visited');
@@ -518,7 +521,8 @@ export const exportCSV = (req: AuthRequest, res: Response) => {
       ...customFields.map((f: any) => f.label)];
 
     const rows = entries.map((entry: any, i: number) => {
-      const answers = JSON.parse(entry.answers || '{}');
+      let answers: Record<string, any> = {};
+      try { answers = JSON.parse(entry.answers || '{}') || {}; } catch {}
       return [
         i + 1,
         entry.lastName || '',
@@ -529,7 +533,7 @@ export const exportCSV = (req: AuthRequest, res: Response) => {
         entry.comment || '',
         ...(hasCalled ? [entry.called ? 'Да' : 'Нет'] : []),
         ...(hasVisited ? [entry.visited ? 'Да' : 'Нет'] : []),
-        ...customFields.map((f: any) => answers[f.id] || ''),
+        ...customFields.map((f: any) => answers[f.id] ?? ''),
       ];
     });
 
@@ -554,10 +558,10 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
     if (!list) return res.status(404).json({ success: false, error: 'Список не найден' });
 
     const fields = query('SELECT * FROM list_fields WHERE listId = ? ORDER BY position ASC', [id]);
-    const entries = query('SELECT * FROM list_entries WHERE listId = ? ORDER BY createdAt ASC', [id]);
+    const entries = query('SELECT * FROM list_entries WHERE listId = ? AND deleted = 0 ORDER BY createdAt ASC', [id]);
     const theme = req.query.theme === 'dark' ? 'dark' : 'light';
 
-    const escapeHtml = (str: string) => (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const escapeHtml = (str: unknown) => String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     // Check if toggle fields are configured
     const hasCalled = fields.some((f: any) => f.type === 'toggle_called');
@@ -569,11 +573,12 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
     const visitedCount = entries.filter((e: any) => e.visited).length;
 
     const tableHeaders = ['№', 'Фамилия', 'Имя', 'Отчество', 'Телефон', 'Email', 'Комментарий',
-      ...(hasCalled ? ['Обзон'] : []), ...(hasVisited ? ['Посещение'] : []),
+      ...(hasCalled ? ['Обзвон'] : []), ...(hasVisited ? ['Посещение'] : []),
       ...customFields.map((f: any) => escapeHtml(f.label))];
 
     const tableRows = entries.map((entry: any, i: number) => {
-      const answers = JSON.parse(entry.answers || '{}');
+      let answers: Record<string, any> = {};
+      try { answers = JSON.parse(entry.answers || '{}') || {}; } catch {}
       return [
         i + 1,
         escapeHtml(entry.lastName || '—'),
@@ -584,7 +589,7 @@ export const exportPDF = (req: AuthRequest, res: Response) => {
         escapeHtml(entry.comment || '—'),
         ...(hasCalled ? [entry.called ? 'Да' : 'Нет'] : []),
         ...(hasVisited ? [entry.visited ? 'Да' : 'Нет'] : []),
-        ...customFields.map((f: any) => escapeHtml(answers[f.id] || '—')),
+        ...customFields.map((f: any) => escapeHtml(answers[f.id] !== undefined && answers[f.id] !== null && answers[f.id] !== '' ? answers[f.id] : '—')),
       ];
     });
 

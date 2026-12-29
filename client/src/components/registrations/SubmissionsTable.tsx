@@ -28,6 +28,16 @@ const HOVER_RIM = 'group-hover:[box-shadow:var(--depth-rim-top),var(--depth-rim-
 
 type SortDir = 'asc' | 'desc' | null;
 
+function parseUtcDate(raw?: string | null): Date | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+  const iso = hasTz ? s : (s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 interface GroupConfig {
   key: string;
   label: string;
@@ -95,14 +105,27 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
 
     // Sort
     if (sortCol && sortDir) {
-      const cfg = groupConfigs.find(g => g.key === sortCol);
-      if (cfg) {
+      if (sortCol === 'date') {
         data.sort((a, b) => {
-          const aVal = cfg.getValue(a, JSON.parse(a.answers || '{}'));
-          const bVal = cfg.getValue(b, JSON.parse(b.answers || '{}'));
-          const cmp = aVal.localeCompare(bVal, 'ru');
+          const aDate = parseUtcDate(a.createdAt);
+          const bDate = parseUtcDate(b.createdAt);
+          const aTs = aDate ? aDate.getTime() : null;
+          const bTs = bDate ? bDate.getTime() : null;
+          const cmp = aTs !== null && bTs !== null
+            ? aTs - bTs
+            : (a.createdAt || '').localeCompare(b.createdAt || '');
           return sortDir === 'asc' ? cmp : -cmp;
         });
+      } else {
+        const cfg = groupConfigs.find(g => g.key === sortCol);
+        if (cfg) {
+          data.sort((a, b) => {
+            const aVal = cfg.getValue(a, JSON.parse(a.answers || '{}'));
+            const bVal = cfg.getValue(b, JSON.parse(b.answers || '{}'));
+            const cmp = aVal.localeCompare(bVal, 'ru');
+            return sortDir === 'asc' ? cmp : -cmp;
+          });
+        }
       }
     }
 
@@ -189,13 +212,14 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
 
     const rows = filtered.map((sub, i) => {
       const answers = JSON.parse(sub.answers || '{}');
+      const createdDt = parseUtcDate(sub.createdAt);
       return [
         i + 1,
         sub.contactName || '',
         sub.contactEmail || '',
         sub.contactPhone || '',
         sub.status,
-        sub.createdAt ? new Date(sub.createdAt + 'Z').toLocaleString('ru-RU') : '',
+        createdDt ? createdDt.toLocaleString('ru-RU') : '',
         ...fields.map(f => answers[f.id] || ''),
       ];
     });
@@ -214,20 +238,38 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
   };
 
   const handleExport = async (key: string) => {
+    let printWin: Window | null = null;
+    if (key === 'pdf' || key === 'pdf-blur') {
+      printWin = window.open('', '_blank');
+      if (!printWin) {
+        showToast('Разрешите всплывающие окна для печати PDF', 'error');
+        return;
+      }
+    }
     try {
       if (key === 'csv') { handleExportCSV(); return; }
       const token = localStorage.getItem('nexus_token') || sessionStorage.getItem('nexus_token');
       const res = await fetch(`/api/registrations/${registrationId}/submissions/export-pdf${key === 'pdf-blur' ? '?blur=1' : ''}`, { headers: { 'Authorization': `Bearer ${token}` } });
-      if (!res.ok) { showToast('Ошибка загрузки PDF', 'error'); return; }
+      if (!res.ok) {
+        if (printWin) printWin.close();
+        showToast('Ошибка загрузки PDF', 'error');
+        return;
+      }
       const html = await res.text();
       if (key === 'html') {
         downloadHtml(html, `registration-${registrationId}.html`);
         showToast('HTML сохранён', 'success');
         return;
       }
-      const win = window.open('', '_blank');
-      if (win) { win.document.write(html); win.document.close(); }
-    } catch { showToast('Ошибка экспорта', 'error'); }
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(html);
+        printWin.document.close();
+      }
+    } catch {
+      if (printWin) printWin.close();
+      showToast('Ошибка экспорта', 'error');
+    }
   };
 
   const handleAddSubmit = async () => {
@@ -356,8 +398,9 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
           <tbody>
             {sorted.map((sub, i) => {
               const answers = JSON.parse(sub.answers || '{}');
-              const statusCfg = STATUS_CONFIG[sub.status];
+              const statusCfg = STATUS_CONFIG[sub.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.registered;
               const StatusIcon = statusCfg.icon;
+              const createdDt = parseUtcDate(sub.createdAt);
               const groupBg = getGroupColor(i);
               const groupBorder = getGroupBorder(i);
 
@@ -378,8 +421,8 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
                       <StatusIcon className="w-3 h-3" /> {statusCfg.label}
                     </span>
                   </td>
-                  <td className={`px-3 py-2.5 font-mono text-[10px] text-gray-500 ${HOVER_RIM}`}>{new Date(sub.createdAt).toLocaleDateString('ru-RU')}</td>
-                  <td className={`px-3 py-2.5 font-mono text-[10px] text-gray-400 ${HOVER_RIM}`}>{sub.createdAt ? new Date(sub.createdAt + 'Z').toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                  <td className={`px-3 py-2.5 font-mono text-[10px] text-gray-500 ${HOVER_RIM}`}>{createdDt ? createdDt.toLocaleDateString('ru-RU') : '—'}</td>
+                  <td className={`px-3 py-2.5 font-mono text-[10px] text-gray-400 ${HOVER_RIM}`}>{createdDt ? createdDt.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                   <td className={`px-3 py-2.5 ${HOVER_RIM}`}>
                     {sub.status !== 'cancelled' ? (
                       <button onClick={() => handleCancel(sub.id)} className="p-1.5 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400 nx-press" title="Отменить" aria-label="Отменить">
@@ -584,15 +627,20 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
                 </div>
                 
                 {/* Status */}
-                <div>
-                  <label className="text-[10px] font-mono text-gray-500">СТАТУС</label>
-                  <div className="mt-1">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded" 
-                      style={{ backgroundColor: `${STATUS_CONFIG[detailSub.status]?.color}20`, color: STATUS_CONFIG[detailSub.status]?.color }}>
-                      {STATUS_CONFIG[detailSub.status]?.label}
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const detailStatusCfg = STATUS_CONFIG[detailSub.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.registered;
+                  return (
+                    <div>
+                      <label className="text-[10px] font-mono text-gray-500">СТАТУС</label>
+                      <div className="mt-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded" 
+                          style={{ backgroundColor: `${detailStatusCfg.color}20`, color: detailStatusCfg.color }}>
+                          {detailStatusCfg.label}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 
                 {/* Custom fields */}
                 {fields.map(f => {
@@ -628,7 +676,7 @@ export default function SubmissionsTable({ registrationId, fields, submissions, 
                 {/* Timestamps */}
                 <div className="pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                   <label className="text-[10px] font-mono text-gray-500">ДАТА РЕГИСТРАЦИИ</label>
-                  <p className="text-xs font-mono text-gray-400">{detailSub.createdAt ? new Date(detailSub.createdAt + 'Z').toLocaleString('ru-RU') : '—'}</p>
+                  <p className="text-xs font-mono text-gray-400">{(() => { const dt = parseUtcDate(detailSub.createdAt); return dt ? dt.toLocaleString('ru-RU') : '—'; })()}</p>
                 </div>
               </div>
               

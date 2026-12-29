@@ -90,11 +90,30 @@ export const updateQuiz = (req: AuthRequest, res: Response) => {
     const row = get('SELECT * FROM quizzes WHERE id = ?', [id]);
     if (!row) return res.status(404).json({ success: false, error: 'Квиз не найден' });
 
+    let normalizedSlug: string | undefined;
+    if (b.publicSlug !== undefined) {
+      const rawSlug = String(b.publicSlug ?? '').trim().replace(/^\/+/, '');
+      if (!rawSlug) {
+        return res.status(400).json({ success: false, error: 'Адрес (slug) не может быть пустым' });
+      }
+      if (!/^[a-zA-Z0-9а-яА-ЯёЁ_-]+$/.test(rawSlug)) {
+        return res.status(400).json({ success: false, error: 'Недопустимые символы в адресе (разрешены буквы, цифры, дефис и подчёркивание)' });
+      }
+      const taken = get('SELECT id FROM quizzes WHERE publicSlug = ? AND id != ?', [rawSlug, id]);
+      if (taken) {
+        return res.status(400).json({ success: false, error: 'Этот адрес (slug) уже занят другим квизом' });
+      }
+      normalizedSlug = rawSlug;
+    }
+
     const fields = ['title', 'description', 'organizer', 'imageUrl', 'status', 'startsAt', 'endsAt', 'afterEndText', 'publicSlug'] as const;
     const updates: string[] = [];
     const params: any[] = [];
     for (const f of fields) {
-      if (b[f] !== undefined) { updates.push(`${f} = ?`); params.push(b[f]); }
+      if (b[f] !== undefined) {
+        updates.push(`${f} = ?`);
+        params.push(f === 'publicSlug' ? normalizedSlug : b[f]);
+      }
     }
     if (!updates.length) return res.json({ success: true, data: shapeQuiz(row) });
     updates.push("updatedAt = datetime('now')");
@@ -178,22 +197,78 @@ export const saveQuestions = (req: AuthRequest, res: Response) => {
     if (!quiz) return res.status(404).json({ success: false, error: 'Квиз не найден' });
 
     transaction(() => {
-      // wipe + replace (builder saves whole set)
-      const old = query('SELECT id FROM quiz_questions WHERE quizId = ?', [id]) as any[];
-      for (const q of old) {
-        run('DELETE FROM quiz_options WHERE questionId = ?', [q.id]);
-        run('DELETE FROM quiz_answers WHERE questionId = ?', [q.id]);
-      }
-      run('DELETE FROM quiz_questions WHERE quizId = ?', [id]);
-      questions.forEach((q: any, qi: number) => {
-        const qid = uuidv4();
-        run('INSERT INTO quiz_questions (id, quizId, type, text, comment, imageUrl, videoUrl, audioUrl, points, position, correctText) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [qid, id, q.type === 'open' ? 'open' : 'choice', String(q.text || ''), String(q.comment || ''), q.imageUrl || null, q.videoUrl || null, q.audioUrl || null, Number(q.points) || 1, qi, String(q.correctText || '')]);
+      const existingQs = query('SELECT id FROM quiz_questions WHERE quizId = ?', [id]) as any[];
+      const existingQIds = new Set<string>(existingQs.map((r) => r.id));
+      const keptQIds = new Set<string>();
+
+      (questions || []).forEach((q: any, qi: number) => {
+        const qType = q.type === 'open' ? 'open' : 'choice';
+        const qText = String(q.text || '');
+        const qComment = String(q.comment || '');
+        const qImage = q.imageUrl || null;
+        const qVideo = q.videoUrl || null;
+        const qAudio = q.audioUrl || null;
+        const qPoints = Number(q.points) || 1;
+        const qCorrectText = String(q.correctText || '');
+
+        let qid: string;
+        if (q.id && existingQIds.has(q.id)) {
+          qid = q.id;
+          keptQIds.add(qid);
+          run(
+            `UPDATE quiz_questions
+             SET type = ?, text = ?, comment = ?, imageUrl = ?, videoUrl = ?, audioUrl = ?, points = ?, position = ?, correctText = ?
+             WHERE id = ? AND quizId = ?`,
+            [qType, qText, qComment, qImage, qVideo, qAudio, qPoints, qi, qCorrectText, qid, id]
+          );
+        } else {
+          qid = (q.id && typeof q.id === 'string' && !get('SELECT 1 FROM quiz_questions WHERE id = ?', [q.id])) ? q.id : uuidv4();
+          keptQIds.add(qid);
+          run(
+            `INSERT INTO quiz_questions (id, quizId, type, text, comment, imageUrl, videoUrl, audioUrl, points, position, correctText)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [qid, id, qType, qText, qComment, qImage, qVideo, qAudio, qPoints, qi, qCorrectText]
+          );
+        }
+
+        const existingOpts = query('SELECT id FROM quiz_options WHERE questionId = ?', [qid]) as any[];
+        const existingOptIds = new Set<string>(existingOpts.map((r) => r.id));
+        const keptOptIds = new Set<string>();
+
         (q.options || []).forEach((o: any, oi: number) => {
-          run('INSERT INTO quiz_options (id, questionId, text, imageUrl, isCorrect, position) VALUES (?, ?, ?, ?, ?, ?)',
-            [uuidv4(), qid, String(o.text || ''), o.imageUrl || null, o.isCorrect ? 1 : 0, oi]);
+          const oText = String(o.text || '');
+          const oImg = o.imageUrl || null;
+          const oCorrect = o.isCorrect ? 1 : 0;
+          if (o.id && existingOptIds.has(o.id)) {
+            keptOptIds.add(o.id);
+            run(
+              `UPDATE quiz_options SET text = ?, imageUrl = ?, isCorrect = ?, position = ? WHERE id = ? AND questionId = ?`,
+              [oText, oImg, oCorrect, oi, o.id, qid]
+            );
+          } else {
+            const oid = (o.id && typeof o.id === 'string' && !get('SELECT 1 FROM quiz_options WHERE id = ?', [o.id])) ? o.id : uuidv4();
+            keptOptIds.add(oid);
+            run(
+              `INSERT INTO quiz_options (id, questionId, text, imageUrl, isCorrect, position) VALUES (?, ?, ?, ?, ?, ?)`,
+              [oid, qid, oText, oImg, oCorrect, oi]
+            );
+          }
         });
+
+        for (const oldOpt of existingOpts) {
+          if (!keptOptIds.has(oldOpt.id)) {
+            run('DELETE FROM quiz_options WHERE id = ?', [oldOpt.id]);
+          }
+        }
       });
+
+      for (const oldQ of existingQs) {
+        if (!keptQIds.has(oldQ.id)) {
+          run('DELETE FROM quiz_options WHERE questionId = ?', [oldQ.id]);
+          run('DELETE FROM quiz_answers WHERE questionId = ?', [oldQ.id]);
+          run('DELETE FROM quiz_questions WHERE id = ?', [oldQ.id]);
+        }
+      }
     });
 
     res.json({ success: true, data: shapeQuiz(get('SELECT * FROM quizzes WHERE id = ?', [id])) });
@@ -241,22 +316,41 @@ export const exportResultsPdf = (req: AuthRequest, res: Response) => {
     const quiz = get('SELECT * FROM quizzes WHERE id = ?', [req.params.id]);
     if (!quiz) return res.status(404).json({ success: false, error: 'Квиз не найден' });
     const rows = query(`
-      SELECT * FROM quiz_participants WHERE quizId = ?
+      SELECT * FROM quiz_participants WHERE quizId = ? AND finishedAt IS NOT NULL
       ORDER BY score DESC, durationMs ASC, finishedAt ASC
     `, [quiz.id]) as any[];
 
     const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const blur = String(req.query.blur || '') === '1';
-    const trs = rows.map((r, i) => `
+    const reportTz = process.env.REPORT_TZ || 'Asia/Krasnoyarsk';
+    const maskInitial = (v?: string | null) => {
+      const s = String(v || '').trim();
+      return s ? `${s[0]}.` : '';
+    };
+    const fmtDate = (raw?: string | null) => {
+      if (!raw) return '—';
+      const s = String(raw).trim();
+      if (!s) return '—';
+      const hasTz = /[Zz]|[+-]\d{2}:?\d{2}$/.test(s);
+      const iso = hasTz ? s : (s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`);
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? s : d.toLocaleString('ru-RU', { timeZone: reportTz });
+    };
+    const trs = rows.map((r, i) => {
+      const lastNameVal = blur ? maskSurname(r.lastName) : r.lastName;
+      const firstNameVal = blur ? maskInitial(r.firstName) : r.firstName;
+      const patronymicVal = blur ? maskInitial(r.patronymic) : (r.patronymic || '');
+      return `
       <tr>
         <td>${i + 1}</td>
-        <td>${esc(blur ? maskSurname(r.lastName) : r.lastName)} ${esc(r.firstName)} ${esc(r.patronymic || '')}</td>
+        <td>${esc([lastNameVal, firstNameVal, patronymicVal].filter(Boolean).join(' '))}</td>
         <td>${esc(blur ? maskPhone(r.phone) : r.phone || '')}</td>
         <td>${esc(blur ? maskEmail(r.email) : r.email || '')}</td>
         <td><b>${r.score}/${r.totalPoints}</b></td>
-        <td>${r.startedAt ? esc(new Date(r.startedAt).toLocaleString('ru-RU')) : '—'}</td>
+        <td>${r.startedAt ? esc(fmtDate(r.startedAt)) : '—'}</td>
         <td>${Math.round((r.durationMs || 0) / 1000)} с</td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
 
     const html = `<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><title>${esc(quiz.title)} — итоги</title>
@@ -275,7 +369,7 @@ export const exportResultsPdf = (req: AuthRequest, res: Response) => {
     <thead><tr><th>#</th><th>Участник</th><th>Телефон</th><th>Email</th><th>Балл</th><th>Начал</th><th>Время</th></tr></thead>
     <tbody>${trs || '<tr><td colspan="7">нет данных</td></tr>'}</tbody>
   </table>
-  <div class="footer">NEXUS CRM · ${new Date().toLocaleString('ru-RU')}</div>
+  <div class="footer">NEXUS CRM · ${new Date().toLocaleString('ru-RU', { timeZone: reportTz })}</div>
   <script>window.onload = () => window.print();</script>
 </body></html>`;
 
@@ -312,13 +406,26 @@ export const getPublicQuiz = (req: AuthRequest, res: Response) => {
     const phase = publicPhase(row);
 
     const deviceId = String(req.query.deviceId || req.body?.deviceId || '').trim().slice(0, 64);
+    const resumeRaw = req.query.resume ?? req.body?.resume;
+    const wantResume = resumeRaw === true || resumeRaw === '1' || resumeRaw === 'true';
     let alreadyParticipated = false;
     let existingParticipantId = '';
+    let pendingParticipantId = '';
     if (deviceId) {
-      const prev = get('SELECT id FROM quiz_participants WHERE quizId = ? AND deviceId = ?', [row.id, deviceId]);
+      const prev = get('SELECT id, finishedAt FROM quiz_participants WHERE quizId = ? AND deviceId = ?', [row.id, deviceId]);
       if (prev) {
-        alreadyParticipated = true;
-        existingParticipantId = prev.id;
+        if (prev.finishedAt) {
+          alreadyParticipated = true;
+          existingParticipantId = prev.id;
+        } else if (wantResume) {
+          alreadyParticipated = false;
+          pendingParticipantId = prev.id;
+          existingParticipantId = prev.id;
+        } else {
+          alreadyParticipated = true;
+          existingParticipantId = prev.id;
+          pendingParticipantId = prev.id;
+        }
       }
     }
 
@@ -327,6 +434,8 @@ export const getPublicQuiz = (req: AuthRequest, res: Response) => {
       ...q,
       options: query('SELECT id, text, imageUrl, position FROM quiz_options WHERE questionId = ? ORDER BY position', [q.id]),
     }));
+
+    const hideQuestions = phase !== 'open' || alreadyParticipated;
 
     res.json({
       success: true,
@@ -344,7 +453,8 @@ export const getPublicQuiz = (req: AuthRequest, res: Response) => {
         phase,
         alreadyParticipated,
         existingParticipantId,
-        questions: phase === 'finished' || alreadyParticipated ? [] : shaped,
+        pendingParticipantId,
+        questions: hideQuestions ? [] : shaped,
         questionCount: questions.length,
       },
     });
@@ -362,7 +472,12 @@ function gradeQuestion(q: any, answer: any): { isCorrect: boolean; points: numbe
     // open: full points if not empty (manual grade later); auto-match list in q.correctText optional
     const correct = String((q as any).correctText || '').trim().toLowerCase();
     if (correct) {
-      const ok = correct.split('|').some((c: string) => text === c.trim() || text.includes(c.trim()));
+      const parts = correct.split('|').map((c: string) => c.trim().toLowerCase()).filter(Boolean);
+      const ok = parts.some((part: string) => {
+        if (text === part) return true;
+        const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(^|[\\s.,!?;:()])${escaped}([\\s.,!?;:()]|$)`, 'i').test(text);
+      });
       return { isCorrect: ok, points: ok ? pts : 0 };
     }
     return { isCorrect: true, points: pts };
@@ -388,13 +503,29 @@ export const submitQuiz = (req: AuthRequest, res: Response) => {
 
     const {
       participantId, lastName, firstName, patronymic = '', phone = '', email = '',
-      consent = true, answers = [], deviceId = '',
+      consent = false, answers = [], deviceId = '',
     } = req.body || {};
-    if (!consent) return res.status(400).json({ success: false, error: 'Нужно согласие на обработку ПД' });
     if (!lastName || !firstName) return res.status(400).json({ success: false, error: 'Фамилия и имя обязательны' });
 
     const dev = String(deviceId || '').trim().slice(0, 64);
     if (!dev) return res.status(400).json({ success: false, error: 'Не передан идентификатор устройства' });
+
+    let participant = participantId ? get('SELECT * FROM quiz_participants WHERE id = ? AND quizId = ?', [participantId, quiz.id]) : null;
+    if (!participantId && consent !== true) {
+      return res.status(400).json({ success: false, error: 'Нужно согласие на обработку ПД' });
+    }
+    if (participant && consent !== true && !participant.consent) {
+      return res.status(400).json({ success: false, error: 'Нужно согласие на обработку ПД' });
+    }
+
+    if (participant) {
+      if (participant.finishedAt) {
+        return res.status(403).json({ success: false, error: 'Вы уже проходили этот квиз' });
+      }
+      if (participant.deviceId && participant.deviceId !== dev) {
+        return res.status(403).json({ success: false, error: 'Эта попытка привязана к другому устройству' });
+      }
+    }
 
     // одна попытка с устройства: повторный submit / новая сессия — отказ
     const existing = get('SELECT id, finishedAt FROM quiz_participants WHERE quizId = ? AND deviceId = ?', [quiz.id, dev]);
@@ -422,34 +553,40 @@ export const submitQuiz = (req: AuthRequest, res: Response) => {
 
     const consentIp = (req.ip || req.socket?.remoteAddress || '').toString().slice(0, 64);
     let pid = participantId;
-    let participant = pid ? get('SELECT * FROM quiz_participants WHERE id = ? AND quizId = ?', [pid, quiz.id]) : null;
+    const nowIso = new Date().toISOString();
+    let finalDurationMs = 0;
 
-    // чужой / чужой deviceId — не даём перезаписать запись
-    if (participant && dev && participant.deviceId && participant.deviceId !== dev) {
-      return res.status(403).json({ success: false, error: 'Вы уже приняли участие в этом мероприятии' });
-    }
+    transaction(() => {
+      if (!participant) {
+        pid = uuidv4();
+        finalDurationMs = 0;
+        run(`INSERT INTO quiz_participants
+          (id, quizId, lastName, firstName, patronymic, phone, email, consent, consentAt, consentIp, startedAt, finishedAt, score, totalPoints, durationMs, deviceId)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [pid, quiz.id, lastName, firstName, patronymic, phone, email, nowIso, consentIp,
+            nowIso, nowIso, score, totalPoints, finalDurationMs, dev || null]);
+      } else {
+        const startedAt = participant.startedAt ? new Date(participant.startedAt).getTime() : Date.now();
+        finalDurationMs = Math.max(0, Date.now() - startedAt);
+        run(`UPDATE quiz_participants SET finishedAt = ?, score = ?, totalPoints = ?, durationMs = ? WHERE id = ?`,
+          [nowIso, score, totalPoints, finalDurationMs, pid]);
+      }
 
-    if (!participant) {
-      pid = uuidv4();
-      run(`INSERT INTO quiz_participants
-        (id, quizId, lastName, firstName, patronymic, phone, email, consent, consentAt, consentIp, startedAt, finishedAt, score, totalPoints, durationMs, deviceId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [pid, quiz.id, lastName, firstName, patronymic, phone, email, new Date().toISOString(), consentIp,
-          new Date().toISOString(), new Date().toISOString(), score, totalPoints, 0, dev || null]);
-    } else {
-      const startedAt = participant.startedAt ? new Date(participant.startedAt).getTime() : Date.now();
-      const durationMs = Math.max(0, Date.now() - startedAt);
-      run(`UPDATE quiz_participants SET finishedAt = ?, score = ?, totalPoints = ?, durationMs = ? WHERE id = ?`,
-        [new Date().toISOString(), score, totalPoints, durationMs, pid]);
-    }
+      run('DELETE FROM quiz_answers WHERE participantId = ?', [pid]);
+      for (const g of graded) {
+        run(`INSERT INTO quiz_answers (id, participantId, questionId, answerText, selectedOptionIds, isCorrect, points, answeredAt)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+          [uuidv4(), pid, g.questionId, g.answerText, JSON.stringify(g.selectedOptionIds), g.isCorrect ? 1 : 0, g.points]);
+      }
+    });
 
-    for (const g of graded) {
-      run(`INSERT INTO quiz_answers (id, participantId, questionId, answerText, selectedOptionIds, isCorrect, points, answeredAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-        [uuidv4(), pid, g.questionId, g.answerText, JSON.stringify(g.selectedOptionIds), g.isCorrect ? 1 : 0, g.points]);
-    }
-
-    const rank = query(`SELECT id FROM quiz_participants WHERE quizId = ? AND score > ? ORDER BY score DESC, durationMs ASC`, [quiz.id, score]).length + 1;
+    const betterCount = get(
+      `SELECT COUNT(*) as c FROM quiz_participants
+       WHERE quizId = ? AND finishedAt IS NOT NULL
+         AND (score > ? OR (score = ? AND durationMs < ?))`,
+      [quiz.id, score, score, finalDurationMs]
+    )?.c || 0;
+    const rank = betterCount + 1;
 
     res.status(201).json({
       success: true,
@@ -457,7 +594,7 @@ export const submitQuiz = (req: AuthRequest, res: Response) => {
         participantId: pid,
         score, totalPoints,
         rank,
-        durationMs: participant ? Math.max(0, Date.now() - new Date(participant.startedAt || Date.now()).getTime()) : 0,
+        durationMs: finalDurationMs,
         afterEndText: quiz.afterEndText,
       },
     });
@@ -478,14 +615,28 @@ export const startQuiz = (req: AuthRequest, res: Response) => {
     if (phase === 'finished') return res.status(400).json({ success: false, error: 'Мероприятие завершено' });
     if (phase === 'upcoming') return res.status(400).json({ success: false, error: 'Мероприятие ещё не началось' });
 
-    const { lastName, firstName, patronymic = '', phone = '', email = '', consent = true, deviceId = '' } = req.body || {};
-    if (!consent) return res.status(400).json({ success: false, error: 'Нужно согласие' });
+    const questionCount = get('SELECT COUNT(*) as c FROM quiz_questions WHERE quizId = ?', [quiz.id])?.c || 0;
+    if (questionCount === 0) {
+      return res.status(400).json({ success: false, error: 'В квизе пока нет вопросов' });
+    }
+
+    const { lastName, firstName, patronymic = '', phone = '', email = '', consent = false, deviceId = '', resume = false, participantId = '' } = req.body || {};
+    if (consent !== true) return res.status(400).json({ success: false, error: 'Нужно согласие на обработку ПД' });
     if (!lastName || !firstName) return res.status(400).json({ success: false, error: 'Фамилия и имя обязательны' });
 
     const dev = String(deviceId || '').trim().slice(0, 64);
     if (!dev) return res.status(400).json({ success: false, error: 'Не передан идентификатор устройства' });
-    const dup = get('SELECT id, startedAt FROM quiz_participants WHERE quizId = ? AND deviceId = ?', [quiz.id, dev]);
+    const dup = get('SELECT id, startedAt, finishedAt FROM quiz_participants WHERE quizId = ? AND deviceId = ?', [quiz.id, dev]);
     if (dup) {
+      if (dup.finishedAt) {
+        return res.status(403).json({ success: false, error: 'Вы уже приняли участие в этом мероприятии', participantId: dup.id });
+      }
+      if (resume === true || (participantId && participantId === dup.id)) {
+        return res.status(200).json({
+          success: true,
+          data: { participantId: dup.id, startedAt: dup.startedAt, resumed: true },
+        });
+      }
       return res.status(403).json({ success: false, error: 'Вы уже приняли участие в этом мероприятии', participantId: dup.id });
     }
 
@@ -507,12 +658,25 @@ export const getPublicResults = (req: AuthRequest, res: Response) => {
     const slug = req.params.slug;
     const quiz = get('SELECT * FROM quizzes WHERE publicSlug = ?', [slug]) || get('SELECT * FROM quizzes WHERE id = ?', [slug]);
     if (!quiz) return res.status(404).json({ success: false, error: 'Квиз не найден' });
+    if (quiz.status === 'draft' || publicPhase(quiz) === 'upcoming') {
+      return res.status(404).json({ success: false, error: 'Результаты недоступны' });
+    }
     const rows = query(`
       SELECT id, lastName, firstName, patronymic, score, totalPoints, durationMs, finishedAt
-      FROM quiz_participants WHERE quizId = ?
+      FROM quiz_participants WHERE quizId = ? AND finishedAt IS NOT NULL
       ORDER BY score DESC, durationMs ASC
-    `, [quiz.id]);
-    res.json({ success: true, data: rows });
+    `, [quiz.id]) as any[];
+    const maskInitial = (v?: string | null) => {
+      const s = String(v || '').trim();
+      return s ? `${s[0]}.` : '';
+    };
+    const masked = rows.map((r) => ({
+      ...r,
+      lastName: maskSurname(r.lastName),
+      firstName: maskInitial(r.firstName),
+      patronymic: maskInitial(r.patronymic),
+    }));
+    res.json({ success: true, data: masked });
   } catch (e) {
     console.error('GetPublicResults', e);
     res.status(500).json({ success: false, error: 'Ошибка сервера' });

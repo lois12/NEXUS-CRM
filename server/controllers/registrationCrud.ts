@@ -187,7 +187,7 @@ export const updateAndNotify = async (req: AuthRequest, res: Response) => {
     let notified = 0;
     if (changes.length > 0) {
     const participants = query(
-      "SELECT contactName, contactEmail, cancelToken FROM registration_submissions WHERE registrationId = ? AND status IN ('registered', 'waitlist') AND contactEmail != ''",
+      "SELECT contactName, contactEmail, cancelToken FROM registration_submissions WHERE registrationId = ? AND status IN ('registered', 'confirmed', 'waitlist') AND contactEmail != ''",
       [id]
     );
 
@@ -215,7 +215,7 @@ export const updateAndNotify = async (req: AuthRequest, res: Response) => {
     }
 
     // Also notify admins
-    const admins = query("SELECT id FROM users WHERE role IN ('администратор', 'admin') OR roles LIKE '%admin%'");
+    const admins = query("SELECT id FROM users WHERE role IN ('super_admin', 'руководитель', 'администратор', 'admin') OR roles LIKE '%super_admin%' OR roles LIKE '%руководитель%' OR roles LIKE '%admin%'");
     for (const admin of admins) {
       createNotification({
         userId: admin.id,
@@ -237,12 +237,25 @@ export const updateAndNotify = async (req: AuthRequest, res: Response) => {
 export const deleteRegistration = (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const reg = get('SELECT id, title, imageUrl FROM registrations WHERE id = ?', [id]);
+    const reg = get('SELECT id, title, imageUrl, videoUrl FROM registrations WHERE id = ?', [id]);
     if (!reg) return res.status(404).json({ success: false, error: 'Регистрация не найдена' });
-    if (reg.imageUrl) {
-      const filePath = path.join(UPLOADS_DIR, path.basename(reg.imageUrl));
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    }
+
+    const mediaRows = query('SELECT url FROM registration_media WHERE registrationId = ?', [id]) as Array<{ url: string }>;
+    const unlinkIfLocal = (rawUrl?: string | null) => {
+      if (!rawUrl || typeof rawUrl !== 'string') return;
+      const trimmed = rawUrl.trim();
+      if (!trimmed || /^https?:\/\//i.test(trimmed)) return;
+      const base = path.basename(trimmed.split('?')[0]);
+      if (!base || base === '.' || base === '..') return;
+      const filePath = path.join(UPLOADS_DIR, base);
+      if (fs.existsSync(filePath)) {
+        try { fs.unlinkSync(filePath); } catch { /* ignore */ }
+      }
+    };
+    unlinkIfLocal(reg.imageUrl);
+    unlinkIfLocal(reg.videoUrl);
+    for (const m of mediaRows) unlinkIfLocal(m.url);
+
     // Explicit cascade — old VPS schemas may lack ON DELETE CASCADE
     run('DELETE FROM registration_fields WHERE registrationId = ?', [id]);
     run('DELETE FROM registration_media WHERE registrationId = ?', [id]);

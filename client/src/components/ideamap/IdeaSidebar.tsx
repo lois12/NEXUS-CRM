@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Trash2, Plus, Link2, Unlink, Send, Paperclip, FileText, Image as ImageIcon, File, Download, ZoomIn } from 'lucide-react';
 import { Idea, IdeaLink, IdeaType, IDEA_TYPE_CONFIG } from '../../types';
 import { ideasApi } from '../../services/api';
+import { showToast } from '../ui/NexusModal';
 
 interface Comment { id: string; ideaId: string; content: string; authorId: string; authorName?: string; createdAt: string; }
 interface Attachment { id: string; ideaId: string; filename: string; url: string; mimeType?: string; size: number; createdAt: string; }
@@ -86,11 +87,29 @@ function IdeaSidebarContent({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    try { const r = await ideasApi.uploadAttachment(idea.id, file); if (r.success && r.data) setAttachments(p => [r.data, ...p]); } catch (e) {}
-    finally { setUploading(false); e.target.value = ''; }
+    try {
+      const r = await ideasApi.uploadAttachment(idea.id, file);
+      if (r.success && r.data) {
+        setAttachments(p => [r.data, ...p]);
+        showToast('Файл загружен', 'success');
+      } else {
+        showToast(r.error || 'Ошибка загрузки файла', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || 'Ошибка загрузки файла', 'error');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
   };
   const handleDeleteAttachment = async (id: string) => {
-    try { await ideasApi.deleteAttachment(id); setAttachments(p => p.filter(a => a.id !== id)); } catch (e) {}
+    try {
+      await ideasApi.deleteAttachment(id);
+      setAttachments(p => p.filter(a => a.id !== id));
+      showToast('Вложение удалено', 'success');
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || 'Ошибка удаления файла', 'error');
+    }
   };
   const handleTypeChange = (newType: IdeaType) => {
     setType(newType); setColor(IDEA_TYPE_CONFIG[newType].color);
@@ -260,7 +279,7 @@ function IdeaSidebarContent({
             className="mt-2 w-full flex items-center justify-center gap-2 py-2 rounded-lg glass font-mono text-xs text-gray-400 hover:text-gray-200 transition-colors">
             <Plus className="w-3.5 h-3.5" />{uploading ? 'ЗАГРУЗКА...' : 'ДОБАВИТЬ ФАЙЛ'}
           </button>
-          <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.txt,.csv"
+          <input ref={fileInputRef} type="file" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
             onChange={handleFileUpload} className="hidden" />
         </div>
 
