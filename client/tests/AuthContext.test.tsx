@@ -7,9 +7,17 @@ import { ReactNode, useEffect } from 'react';
 vi.mock('../src/services/api', () => ({
   authApi: {
     login: vi.fn(),
+    logout: vi.fn().mockResolvedValue({ success: true }),
     getMe: vi.fn(),
     register: vi.fn(),
   },
+}));
+vi.mock('../src/services/push', () => ({
+  initPushNotifications: vi.fn(),
+}));
+vi.mock('../src/services/socket', () => ({
+  connectSocket: vi.fn(() => ({ on: vi.fn(), off: vi.fn() })),
+  disconnectSocket: vi.fn(),
 }));
 
 import { authApi } from '../src/services/api';
@@ -43,6 +51,7 @@ describe('AuthContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
     capturedLogin = null;
     capturedLogout = null;
   });
@@ -139,5 +148,50 @@ describe('AuthContext', () => {
     });
 
     expect(screen.getByTestId('role-check')).toHaveTextContent('is-editor');
+  });
+
+  it('clears stale localStorage token when logging in with rememberMe=false', async () => {
+    const mockUser = {
+      id: '2',
+      username: 'sessionuser',
+      email: 'session@test.com',
+      fullName: 'Session User',
+      role: 'руководитель',
+      roles: ['руководитель'],
+    };
+
+    localStorage.setItem('nexus_token', 'stale-old-token');
+    vi.mocked(authApi.login).mockResolvedValue({
+      success: true,
+      data: { token: 'fresh-session-token', user: mockUser },
+    });
+    vi.mocked(authApi.getMe).mockResolvedValue({ success: true, data: mockUser });
+
+    render(<TestComponent />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('ready'));
+
+    await act(async () => {
+      await capturedLogin!({ username: 'sessionuser', password: 'pass' }, false);
+    });
+
+    expect(sessionStorage.getItem('nexus_token')).toBe('fresh-session-token');
+    expect(localStorage.getItem('nexus_token')).toBeNull();
+  });
+
+  it('keeps stored token on transient 5xx error during initAuth, clears on 401', async () => {
+    localStorage.setItem('nexus_token', 'valid-token');
+
+    // Transient 502 error must NOT log out
+    vi.mocked(authApi.getMe).mockRejectedValueOnce({ response: { status: 502 } });
+    const { unmount } = render(<TestComponent />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('ready'));
+    expect(localStorage.getItem('nexus_token')).toBe('valid-token');
+    unmount();
+
+    // 401 unauthorized MUST log out and clear storage
+    vi.mocked(authApi.getMe).mockRejectedValueOnce({ response: { status: 401 } });
+    render(<TestComponent />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('ready'));
+    expect(localStorage.getItem('nexus_token')).toBeNull();
   });
 });
