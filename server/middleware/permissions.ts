@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import type { AuthRequest } from './auth';
+import { get } from '../db/database';
 
 /**
  * NEXUS roles (v2):
@@ -97,8 +98,6 @@ export function requireOwnership(table: string, ...ownerColumns: string[]) {
     const id = req.params.id;
     if (!id) return res.status(400).json({ success: false, error: 'Нет id' });
 
-    // lazy import to avoid cycle
-    const { get } = require('../db/database') as typeof import('../db/database');
     const row = get(`SELECT * FROM "${table}" WHERE id = ?`, [id]) as Record<string, unknown> | null;
     if (!row) return res.status(404).json({ success: false, error: 'Запись не найдена' });
 
