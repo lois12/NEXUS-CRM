@@ -40,7 +40,6 @@ const SUB_ROUTE_NAMES: Record<string, string> = {
 
 /** Маршруты, которых нет в левом меню */
 const FALLBACK_NAMES: Record<string, string> = {
-  vacations: 'Отпуска',
   'checkin-scanner': 'Сканер QR',
   sessions: 'Активность и сессии',
 };
@@ -440,7 +439,7 @@ export default function Breadcrumbs() {
             )}
           </>
         ) : (
-          /* Fallback route not in sidebar (e.g. /vacations) */
+          /* Fallback route not in sidebar */
           (() => {
             const last = pathParts[pathParts.length - 1];
             const currentLabel = FALLBACK_NAMES[last] || last.replace(/-/g, ' ');

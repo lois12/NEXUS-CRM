@@ -37,7 +37,6 @@ const Users = lazyPage(() => import('./pages/Users'));
 const IdeaMap = lazyPage(() => import('./pages/IdeaMap'));
 const Kanban = lazyPage(() => import('./pages/Kanban'));
 const Partners = lazyPage(() => import('./pages/Partners'));
-const Vacations = lazyPage(() => import('./pages/Vacations'));
 const Inventory = lazyPage(() => import('./pages/Inventory'));
 const Events = lazyPage(() => import('./pages/Events'));
 const Projects = lazyPage(() => import('./pages/Projects'));
@@ -79,7 +78,6 @@ const ROUTE_PRELOADS: Record<string, () => Promise<void>> = {
   '/ideas': IdeaMap.preload,
   '/kanban': Kanban.preload,
   '/partners': Partners.preload,
-  '/vacations': Vacations.preload,
   '/inventory': Inventory.preload,
   '/events': Events.preload,
   '/projects': Projects.preload,
@@ -203,7 +201,6 @@ function AppRoutes() {
         <Route path="ideas" element={<PageWrapper inLayout><IdeaMap /></PageWrapper>} />
         <Route path="kanban" element={<PageWrapper inLayout><Kanban /></PageWrapper>} />
         <Route path="partners" element={<PageWrapper inLayout><Partners /></PageWrapper>} />
-        <Route path="vacations" element={<PageWrapper inLayout><Vacations /></PageWrapper>} />
         <Route path="inventory" element={
           <ProtectedRoute allowedRoles={['super_admin', 'руководитель', 'туризм', 'мол']}>
             <PageWrapper inLayout><Inventory /></PageWrapper>

@@ -139,7 +139,6 @@ const MODULE_RU: Record<string, string> = {
   partners: 'Партнёры',
   brand: 'Банк промо',
   inventory: 'Оборудование',
-  vacations: 'Отпуска',
   tools: 'Инструменты',
   chat: 'Чат',
   links: 'Ссылки',

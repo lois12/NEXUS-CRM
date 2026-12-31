@@ -2,7 +2,7 @@ import axios, { AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from 
 import { clearPageCache } from '../utils/pageCache';
 import {
   ApiResponse, LoginRequest, LoginResponse, User, ContentPost, Material, DashboardStats, ContentComment, Notification, ChatConversation, ChatMessage, ChatGroupMember, ChatReaction, ChatPinnedMessage, ChatReadReceipt,
-  Partner, Vacation, InventoryItem, EventItem, ProjectItem, KnowledgeArticle, SystemUpdate, SystemUpdateCategory, SystemUpdateCounts,
+  Partner, InventoryItem, EventItem, ProjectItem, KnowledgeArticle, SystemUpdate, SystemUpdateCategory, SystemUpdateCounts,
 } from '../types';
 
 const API_BASE_URL = '/api';
@@ -638,9 +638,6 @@ export const kanbanApi = {
 
 // Partners API
 export const partnersApi = crudApi<Partner, Partial<Partner>>('/partners');
-
-// Vacations API
-export const vacationsApi = crudApi<Vacation, Partial<Vacation>>('/vacations');
 
 // Inventory API
 export const inventoryApi = crudApi<InventoryItem, Partial<InventoryItem>>('/inventory');

@@ -274,7 +274,7 @@ router.post('/maintenance', requireRole('super_admin'), (req: AuthRequest, res: 
 router.post('/maintenance/toggle', requireRole('super_admin'), (req: AuthRequest, res: Response) => {
   const ALL = [
     '/', '/content', '/materials', '/analytics', '/qr', '/images', '/ideas', '/kanban',
-    '/partners', '/vacations', '/inventory', '/events', '/projects', '/knowledge',
+    '/partners', '/inventory', '/events', '/projects', '/knowledge',
     '/ping', '/random', '/weather', '/image-converter', '/doc-converter', '/photo-collage',
     '/short-links', '/ai-chat', '/bg-remover', '/aurora', '/brandbank', '/registrations',
     '/widgets', '/lists', '/profile',
@@ -509,7 +509,7 @@ router.get('/health', requireRole('super_admin'), (req: AuthRequest, res: Respon
     // Table counts
     const tables = [
       'users', 'content_posts', 'materials', 'ideas', 'kanban_tasks',
-      'partners', 'vacations', 'inventory', 'events', 'projects',
+      'partners', 'inventory', 'events', 'projects',
       'knowledge_base', 'brand_assets', 'chat_messages', 'chat_conversations',
       'registrations', 'surveys', 'quizzes', 'activities', 'user_sessions',
       'system_updates',

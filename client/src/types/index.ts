@@ -301,26 +301,6 @@ export interface Partner {
   updatedAt: string;
 }
 
-// Vacation types
-export type VacationType = 'annual' | 'sick' | 'unpaid' | 'maternity';
-export type VacationStatus = 'pending' | 'approved' | 'rejected';
-
-export interface Vacation {
-  id: string;
-  userId: string;
-  userName?: string;
-  userRole?: string;
-  startDate: string;
-  endDate: string;
-  type: VacationType;
-  status: VacationStatus;
-  approvedBy?: string;
-  approverName?: string;
-  notes: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 // Inventory types
 export type InventoryType = 'ТМЦ' | 'ОС';
 export type InventoryStatus = 'active' | 'written_off' | 'repair';

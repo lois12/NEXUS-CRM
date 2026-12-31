@@ -230,24 +230,6 @@ export function initializeDatabase() {
     )
   `);
 
-  // Create vacations table (HR)
-  run(`
-    CREATE TABLE IF NOT EXISTS vacations (
-      id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
-      startDate TEXT NOT NULL,
-      endDate TEXT NOT NULL,
-      type TEXT NOT NULL DEFAULT 'annual',
-      status TEXT NOT NULL DEFAULT 'pending',
-      approvedBy TEXT,
-      notes TEXT DEFAULT '',
-      createdAt TEXT DEFAULT (datetime('now')),
-      updatedAt TEXT DEFAULT (datetime('now')),
-      FOREIGN KEY (userId) REFERENCES users(id),
-      FOREIGN KEY (approvedBy) REFERENCES users(id)
-    )
-  `);
-
   // Create inventory table (ТМЦ/ОС)
   run(`
     CREATE TABLE IF NOT EXISTS inventory (

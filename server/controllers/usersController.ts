@@ -359,8 +359,6 @@ export const deleteUser = (req: AuthRequest, res: Response) => {
     sweep('DELETE FROM chat_hidden WHERE userId = ?', [id]);
     sweep('DELETE FROM chat_poll_votes WHERE userId = ?', [id]);
     sweep('UPDATE chat_polls SET createdBy = ? WHERE createdBy = ?', [actorId, id]);
-    sweep('DELETE FROM vacations WHERE userId = ?', [id]);
-    sweep('UPDATE vacations SET approvedBy = NULL WHERE approvedBy = ?', [id]);
     sweep('DELETE FROM notifications WHERE userId = ? OR senderId = ?', [id, id]);
     sweep('DELETE FROM materials WHERE uploadedBy = ?', [id]);
     sweep('DELETE FROM brand_assets WHERE uploadedBy = ?', [id]);

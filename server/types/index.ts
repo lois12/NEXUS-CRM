@@ -88,7 +88,7 @@ export interface TaskAttachmentRow {
   createdAt: string;
 }
 
-// ── Partners / vacations / inventory ──
+// ── Partners / inventory ──
 export interface PartnerRow {
   id: string;
   name: string;
@@ -101,19 +101,6 @@ export interface PartnerRow {
   inn: string | null;
   notes: string | null;
   status: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface VacationRow {
-  id: string;
-  userId: string;
-  startDate: string;
-  endDate: string;
-  type: string;
-  status: string;
-  approvedBy: string | null;
-  notes: string | null;
   createdAt: string;
   updatedAt: string;
 }
