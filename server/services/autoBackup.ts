@@ -12,9 +12,10 @@ import { DB_BACKUP_DIR } from '../paths';
 const RETENTION_DAYS = 30;
 const LAST_DAY_KEY = 'autoBackupLastDay';
 
-function ensureDir(): string {
-  if (!fs.existsSync(DB_BACKUP_DIR)) fs.mkdirSync(DB_BACKUP_DIR, { recursive: true });
-  return DB_BACKUP_DIR;
+function ensureDir(overrideDir?: string): string {
+  const dir = overrideDir || process.env.DB_BACKUP_DIR || DB_BACKUP_DIR;
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 function localDayKey(d = new Date()): string {
@@ -23,8 +24,8 @@ function localDayKey(d = new Date()): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-function cleanupOld(): void {
-  const dir = ensureDir();
+function cleanupOld(overrideDir?: string): void {
+  const dir = ensureDir(overrideDir);
   const cutoff = Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
   for (const f of fs.readdirSync(dir)) {
     if (!/^nexus_auto_\d{4}-\d{2}-\d{2}(_\d{2}-\d{2})?\.db$/.test(f)) continue;
@@ -35,12 +36,12 @@ function cleanupOld(): void {
   }
 }
 
-export async function runDailyBackup(): Promise<{ name: string; size: number } | null> {
+export async function runDailyBackup(overrideDir?: string): Promise<{ name: string; size: number } | null> {
   const day = localDayKey();
   const row = get('SELECT value FROM app_settings WHERE key = ?', [LAST_DAY_KEY]);
   if (row?.value === day) return null; // already done today
 
-  const dir = ensureDir();
+  const dir = ensureDir(overrideDir);
   const name = `nexus_auto_${day}.db`;
   const dest = path.join(dir, name);
   await backupDatabase(dest);
@@ -60,7 +61,7 @@ export async function runDailyBackup(): Promise<{ name: string; size: number } |
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = datetime('now')`,
     [LAST_DAY_KEY, day],
   );
-  cleanupOld();
+  cleanupOld(overrideDir);
   return { name, size: fs.statSync(dest).size };
 }
 

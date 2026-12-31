@@ -5,12 +5,14 @@ import { httpsRequest, getGigaChatToken as getToken } from '../utils/gigachat';
 
 const router = Router();
 
-function getNexusContext(): string {
+export function getNexusContext(userId?: string): string {
   const parts: string[] = [];
 
   try {
-    // Tasks from Kanban
-    const tasks = query("SELECT title, status, priority FROM kanban_tasks ORDER BY createdAt DESC LIMIT 10");
+    // Tasks from Kanban — strictly scoped to current user
+    const tasks = userId
+      ? query("SELECT title, status, priority FROM kanban_tasks WHERE userId = ? AND archived = 0 ORDER BY createdAt DESC LIMIT 10", [userId])
+      : [];
     if (tasks.length > 0) {
       const taskList = tasks.map((t: any) => `- ${t.title} [${t.status}] ${t.priority ? '(' + t.priority + ')' : ''}`).join('\n');
       parts.push(`ЗАДАЧИ (Kanban):\n${taskList}`);
@@ -19,7 +21,7 @@ function getNexusContext(): string {
 
   try {
     // Content plan - upcoming posts
-    const posts = query("SELECT title, platform, status, scheduledDate FROM content_posts WHERE status != 'опубликовано' ORDER BY scheduledDate ASC LIMIT 5");
+    const posts = query("SELECT title, platform, status, scheduledDate FROM content_posts WHERE status != 'опубликован' ORDER BY scheduledDate ASC LIMIT 5");
     if (posts.length > 0) {
       const postList = posts.map((p: any) => `- ${p.title} [${p.platform}] ${p.status} ${p.scheduledDate || ''}`).join('\n');
       parts.push(`КОНТЕНТ-ПЛАН (ближайшие):\n${postList}`);
@@ -73,7 +75,7 @@ router.post('/ai-chat', authenticateToken, async (req: AuthRequest, res: Respons
     }
 
     // Build context-aware system message
-    const nexusContext = getNexusContext();
+    const nexusContext = getNexusContext(req.user?.id);
     const contextBlock = nexusContext
       ? `\n\nАКТУАЛЬНЫЕ ДАННЫЕ NEXUS CRM:\n${nexusContext}\n\nИспользуй эти данные для ответов о задачах, контенте, партнёрах и проектах.`
       : '';
