@@ -13,6 +13,7 @@ import { LoadingScreen } from './components/ui/LoadingScreen';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import MaintenanceOverlay from './components/ui/MaintenanceOverlay';
 import SiteEffectsLayer from './components/effects/SiteEffectsLayer';
+import { isLoginTransitioning } from './utils/loginTransition';
 const ChatWidget = lazyPage(() => import('./components/chat/ChatWidget'));
 const CommandPalette = lazyPage(() => import('./components/common/CommandPalette'));
 const Onboarding = lazyPage(() => import('./components/common/Onboarding'));
@@ -166,7 +167,7 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/login" element={isAuthenticated ? <Navigate to={getSafeReturnTo(window.location.search)} replace /> : <PageWrapper><Login /></PageWrapper>} />
+      <Route path="/login" element={(isAuthenticated && !isLoginTransitioning()) ? <Navigate to={getSafeReturnTo(window.location.search)} replace /> : <PageWrapper><Login /></PageWrapper>} />
       <Route path="/qr-confirm" element={<PageWrapper><QRConfirm /></PageWrapper>} />
       <Route path="/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
       <Route path="/embed/reg/:slug" element={<PageWrapper><PublicRegistration /></PageWrapper>} />
