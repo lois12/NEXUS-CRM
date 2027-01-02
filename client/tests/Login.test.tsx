@@ -6,7 +6,6 @@ import { isLoginTransitioning, setLoginTransitioning } from '../src/utils/loginT
 
 const mockLogin = vi.fn();
 const mockLoginWithToken = vi.fn();
-let lastGlitchOnComplete: (() => void) | null = null;
 
 const mockQRUser = {
   id: 'u-qr',
@@ -22,15 +21,6 @@ vi.mock('../src/context/AuthContext', () => ({
     login: mockLogin,
     loginWithToken: mockLoginWithToken,
   }),
-}));
-
-vi.mock('../src/components/ui/GlitchTransition', () => ({
-  GlitchTransition: ({ active, onComplete }: { active: boolean; onComplete: () => void }) => {
-    if (active) {
-      lastGlitchOnComplete = onComplete;
-    }
-    return active ? <div data-testid="glitch-overlay">GLITCH_ACTIVE</div> : null;
-  },
 }));
 
 vi.mock('../src/components/auth/QRLogin', () => ({
@@ -98,19 +88,11 @@ async function flushMicrotasks() {
   });
 }
 
-function openLoginWindow(reducedMotion = true) {
-  if (reducedMotion) {
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть окно авторизации' }));
-  } else {
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть окно авторизации' }));
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-  }
+function openLoginWindow() {
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть окно авторизации' }));
 }
 
 function typeManually(input: HTMLInputElement, value: string) {
-  // Simulate user clicking/focusing and typing a key before input change
   fireEvent.focus(input);
   fireEvent.keyDown(input, { key: value.slice(-1) || 'a' });
   fireEvent.change(input, { target: { value } });
@@ -138,7 +120,6 @@ describe('loginTransition utility', () => {
 describe('Login (capsule design)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    lastGlitchOnComplete = null;
     sessionStorage.clear();
     localStorage.clear();
     setLoginTransitioning(false);
@@ -163,7 +144,6 @@ describe('Login (capsule design)', () => {
     expect(screen.getByText('ВОЙТИ В СИСТЕМУ')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Открыть окно входа/i })).toBeInTheDocument();
 
-    // No hidden form inputs, no duplicate verbose subtitle, no premature auth live region
     expect(screen.queryByLabelText('ЛОГИН')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('ПАРОЛЬ')).not.toBeInTheDocument();
     expect(screen.queryByText('Нажмите на капсулу (или Enter), чтобы открыть окно входа')).not.toBeInTheDocument();
@@ -171,12 +151,12 @@ describe('Login (capsule design)', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('expands capsule and collapses via visible Свернуть button, footer link, backdrop, or Escape', () => {
+  it('expands capsule instantly and collapses via Свернуть button, footer link, backdrop, or Escape', () => {
     useDeterministicTimers();
     renderLogin();
 
-    // Open via capsule click
-    openLoginWindow(false);
+    // Open via capsule click — immediate crisp render
+    openLoginWindow();
     expect(screen.getByRole('heading', { level: 2, name: 'Авторизация' })).toBeInTheDocument();
     expect(screen.getByLabelText('ЛОГИН')).toBeInTheDocument();
     expect(screen.getByLabelText('ПАРОЛЬ')).toBeInTheDocument();
@@ -184,7 +164,6 @@ describe('Login (capsule design)', () => {
     expect(screen.getByRole('button', { name: 'ВОЙТИ' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Войти через QR-код/i })).toBeInTheDocument();
 
-    // No duplicate eyebrow or redundant hints inside open form
     expect(screen.queryByText('SECURE CONNECTION')).not.toBeInTheDocument();
     expect(screen.queryByText(/Можно не нажимать/i)).not.toBeInTheDocument();
     expect(screen.queryByText('готов')).not.toBeInTheDocument();
@@ -198,14 +177,12 @@ describe('Login (capsule design)', () => {
 
     // Open via footer hint button, collapse via footer «Свернуть в капсулу»
     fireEvent.click(screen.getByRole('button', { name: /Открыть окно входа/i }));
-    act(() => vi.advanceTimersByTime(300));
     expect(screen.getByLabelText('ЛОГИН')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Свернуть в капсулу/i }));
     expect(screen.getByText('ВОЙТИ В СИСТЕМУ')).toBeInTheDocument();
 
     // Open via global Enter on document.body, collapse via backdrop click
     fireEvent.keyDown(window, { key: 'Enter' });
-    act(() => vi.advanceTimersByTime(300));
     expect(screen.getByLabelText('ЛОГИН')).toBeInTheDocument();
     const backdrop = document.querySelector('.cap-backdrop');
     expect(backdrop).toBeTruthy();
@@ -214,7 +191,6 @@ describe('Login (capsule design)', () => {
 
     // Open via Enter on capsule, collapse via Escape
     fireEvent.keyDown(screen.getByRole('button', { name: 'Открыть окно авторизации' }), { key: 'Enter' });
-    act(() => vi.advanceTimersByTime(300));
     expect(screen.getByLabelText('ЛОГИН')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getByText('ВОЙТИ В СИСТЕМУ')).toBeInTheDocument();
@@ -226,12 +202,11 @@ describe('Login (capsule design)', () => {
     mockLogin.mockResolvedValueOnce(undefined);
 
     renderLogin();
-    openLoginWindow(true);
+    openLoginWindow();
 
     const loginInput = screen.getByLabelText('ЛОГИН') as HTMLInputElement;
     const passInput = screen.getByLabelText('ПАРОЛЬ') as HTMLInputElement;
 
-    // Fields open empty, with autoComplete=off and readOnly until user interacts
     expect(loginInput.value).toBe('');
     expect(passInput.value).toBe('');
     expect(loginInput).toHaveAttribute('autocomplete', 'off');
@@ -241,17 +216,15 @@ describe('Login (capsule design)', () => {
     expect(loginInput).not.toHaveFocus();
 
     // Simulate browser / password manager programmatically filling both inputs without manual keystrokes
-    act(() => vi.advanceTimersByTime(400));
+    act(() => vi.advanceTimersByTime(300));
     fireEvent.change(loginInput, { target: { value: 'saved_user' } });
     fireEvent.change(passInput, { target: { value: 'saved_pass' } });
 
-    // Must NOT trigger auto-login automatically from programmatic autofill
     expect(screen.queryByText('Автовход…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ВОЙТИ' })).toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(2000));
+    act(() => vi.advanceTimersByTime(1500));
     expect(mockLogin).not.toHaveBeenCalled();
 
-    // Clicking ВОЙТИ still submits the real DOM values cleanly
     clickSubmitButton();
     await flushMicrotasks();
     expect(mockLogin).toHaveBeenCalledWith({ username: 'saved_user', password: 'saved_pass' }, true);
@@ -260,7 +233,7 @@ describe('Login (capsule design)', () => {
   it('unlocks readonly inputs on focus/click, toggles password visibility, Caps Lock, and rememberMe', () => {
     setMatchMedia({ reducedMotion: true });
     renderLogin();
-    openLoginWindow(true);
+    openLoginWindow();
 
     const loginInput = screen.getByLabelText('ЛОГИН') as HTMLInputElement;
     const passInput = screen.getByLabelText('ПАРОЛЬ') as HTMLInputElement;
@@ -280,7 +253,6 @@ describe('Login (capsule design)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Скрыть пароль' }));
     expect(passInput).toHaveAttribute('type', 'password');
 
-    // Caps Lock warning appears when modifier active and hides on blur
     const capsEvent = new KeyboardEvent('keydown', { key: 'A', bubbles: true, cancelable: true });
     Object.defineProperty(capsEvent, 'getModifierState', {
       value: (key: string) => key === 'CapsLock',
@@ -290,7 +262,6 @@ describe('Login (capsule design)', () => {
     fireEvent.blur(passInput);
     expect(screen.getByText('CAPS LOCK')).not.toHaveClass('show');
 
-    // Remember me toggle
     const rememberCheckbox = screen.getByLabelText('ЗАПОМНИТЬ МЕНЯ');
     expect(rememberCheckbox).toBeChecked();
     fireEvent.click(rememberCheckbox);
@@ -300,7 +271,7 @@ describe('Login (capsule design)', () => {
   it('moves focus from login to password on smart Enter without submitting', () => {
     setMatchMedia({ reducedMotion: true });
     renderLogin();
-    openLoginWindow(true);
+    openLoginWindow();
 
     const loginInput = screen.getByLabelText('ЛОГИН');
     const passInput = screen.getByLabelText('ПАРОЛЬ');
@@ -315,15 +286,13 @@ describe('Login (capsule design)', () => {
   it('validates empty login and password with a single alert element', () => {
     setMatchMedia({ reducedMotion: true });
     renderLogin();
-    openLoginWindow(true);
+    openLoginWindow();
 
-    // Empty submit
     clickSubmitButton();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Введите логин');
     expect(mockLogin).not.toHaveBeenCalled();
 
-    // Missing password
     typeManually(screen.getByLabelText('ЛОГИН'), 'Liberty');
     clickSubmitButton();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -331,18 +300,18 @@ describe('Login (capsule design)', () => {
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
-  it('stays in open state, shows single error alert and shakes password on failed login', async () => {
+  it('stays in open state, shows Russian error alert and shakes password on failed login', async () => {
     useDeterministicTimers();
     setMatchMedia({ reducedMotion: true });
     mockLogin.mockRejectedValueOnce(new Error('Доступ запрещён'));
 
     renderLogin();
-    openLoginWindow(true);
-    act(() => vi.advanceTimersByTime(350));
+    openLoginWindow();
+    act(() => vi.advanceTimersByTime(250));
 
     typeManually(screen.getByLabelText('ЛОГИН'), 'Liberty');
     typeManually(screen.getByLabelText('ПАРОЛЬ'), 'wrong');
-    fireEvent.click(screen.getByLabelText('ЗАПОМНИТЬ МЕНЯ')); // rememberMe -> false
+    fireEvent.click(screen.getByLabelText('ЗАПОМНИТЬ МЕНЯ'));
     clickSubmitButton();
 
     await flushMicrotasks();
@@ -353,32 +322,30 @@ describe('Login (capsule design)', () => {
     expect(document.querySelector('.cap-shell')).toHaveClass('cap-shake');
     expect(document.querySelector('.cap-shell')).toHaveAttribute('data-state', 'open');
     expect(isLoginTransitioning()).toBe(false);
-    expect(screen.queryByTestId('glitch-overlay')).not.toBeInTheDocument();
 
-    // Shake clears after 360ms
     act(() => {
-      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(350);
     });
     expect(document.querySelector('.cap-shell')).not.toHaveClass('cap-shake');
 
-    // Non-Error rejection uses fallback Russian error text and clears when user edits input
-    mockLogin.mockRejectedValueOnce('boom');
+    // Axios-style 500 error is translated cleanly to Russian instead of raw English
+    mockLogin.mockRejectedValueOnce(new Error('Request failed with status code 500'));
     clickSubmitButton();
     await flushMicrotasks();
-    expect(screen.getByRole('alert')).toHaveTextContent('Неверный логин или пароль');
+    expect(screen.getByRole('alert')).toHaveTextContent('Ошибка сервера — попробуйте ещё раз');
 
     typeManually(screen.getByLabelText('ПАРОЛЬ'), 'wrong2');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('plays 1.5s auth capsule spinner, triggers glitch transition, and navigates to safe returnTo', async () => {
+  it('plays fast auth capsule (spinner → green check → quick fade) and navigates to safe returnTo', async () => {
     useDeterministicTimers();
     setMatchMedia({ reducedMotion: false });
     mockLogin.mockResolvedValueOnce(undefined);
 
     renderLogin('/login?returnTo=/projects');
-    openLoginWindow(false);
-    act(() => vi.advanceTimersByTime(300));
+    openLoginWindow();
+    act(() => vi.advanceTimersByTime(250));
 
     typeManually(screen.getByLabelText('ЛОГИН'), 'Liberty');
     typeManually(screen.getByLabelText('ПАРОЛЬ'), 'secret123');
@@ -389,33 +356,19 @@ describe('Login (capsule design)', () => {
     expect(mockLogin).toHaveBeenCalledWith({ username: 'Liberty', password: 'secret123' }, true);
     expect(isLoginTransitioning()).toBe(true);
     expect(screen.getByText('Вход в систему…')).toBeInTheDocument();
-
-    // Finish 280ms morph into auth state
-    act(() => {
-      vi.advanceTimersByTime(320);
-    });
     expect(document.querySelector('.cap-shell')).toHaveAttribute('data-state', 'auth');
-    expect(screen.queryByTestId('glitch-overlay')).not.toBeInTheDocument();
 
-    // At 1280ms of spinner switches to success check label
+    // After 400ms switches to green check «Вход выполнен»
     act(() => {
-      vi.advanceTimersByTime(1280);
+      vi.advanceTimersByTime(420);
     });
     expect(screen.getByText('Вход выполнен')).toBeInTheDocument();
-    expect(screen.queryByTestId('glitch-overlay')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('page-projects')).not.toBeInTheDocument();
 
-    // At 1500ms of spinner activates GlitchTransition
+    // After another 620ms (440 + 170) navigates cleanly to /projects
     act(() => {
-      vi.advanceTimersByTime(250);
+      vi.advanceTimersByTime(630);
     });
-    expect(screen.getByTestId('glitch-overlay')).toBeInTheDocument();
-    expect(isLoginTransitioning()).toBe(true);
-
-    expect(lastGlitchOnComplete).toBeTypeOf('function');
-    act(() => {
-      lastGlitchOnComplete?.();
-    });
-
     expect(isLoginTransitioning()).toBe(false);
     expect(screen.getByTestId('page-projects')).toHaveTextContent('PROJECTS_PAGE');
   });
@@ -428,17 +381,14 @@ describe('Login (capsule design)', () => {
     for (const badReturnTo of ['//evil.com', '/\\evil.com', 'https://evil.com']) {
       mockLogin.mockClear();
       const view = renderLogin(`/login?returnTo=${encodeURIComponent(badReturnTo)}`);
-      openLoginWindow(true);
-      act(() => vi.advanceTimersByTime(350));
+      openLoginWindow();
+      act(() => vi.advanceTimersByTime(250));
 
       typeManually(screen.getByLabelText('ЛОГИН'), 'Liberty');
       typeManually(screen.getByLabelText('ПАРОЛЬ'), 'secret123');
       clickSubmitButton();
 
       await flushMicrotasks();
-      act(() => {
-        vi.advanceTimersByTime(2400);
-      });
 
       expect(isLoginTransitioning()).toBe(false);
       expect(screen.getByTestId('page-root')).toHaveTextContent('DASHBOARD_ROOT');
@@ -452,39 +402,33 @@ describe('Login (capsule design)', () => {
     mockLogin.mockResolvedValueOnce(undefined);
 
     renderLogin('/login?returnTo=/projects');
-    openLoginWindow(false);
-    // Move past 250ms anti-autofill grace window
-    act(() => vi.advanceTimersByTime(350));
+    openLoginWindow();
+    act(() => vi.advanceTimersByTime(250));
 
     const loginInput = screen.getByLabelText('ЛОГИН') as HTMLInputElement;
     const passInput = screen.getByLabelText('ПАРОЛЬ') as HTMLInputElement;
 
-    // Too short password (<4) must NOT schedule auto-login
     typeManually(loginInput, 'Liberty');
     typeManually(passInput, '12');
     expect(screen.queryByText('АВТОВХОД…')).not.toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(1500);
-    });
+    act(() => vi.advanceTimersByTime(1000));
     expect(mockLogin).not.toHaveBeenCalled();
 
-    // Manual typing valid credentials (>=2 and >=4) schedules auto-login in 600ms
+    // Manual typing valid credentials schedules fast 360ms auto-login
     typeManually(passInput, '1234');
     expect(screen.getByText('АВТОВХОД…')).toBeInTheDocument();
     expect(screen.getByText('Автовход…')).toBeInTheDocument();
 
-    // Typing another char before 600ms resets timer
-    act(() => vi.advanceTimersByTime(300));
+    // Typing another char before 360ms resets timer
+    act(() => vi.advanceTimersByTime(200));
     expect(mockLogin).not.toHaveBeenCalled();
 
     typeManually(passInput, '12345');
-    act(() => vi.advanceTimersByTime(400));
+    act(() => vi.advanceTimersByTime(250));
     expect(mockLogin).not.toHaveBeenCalled();
 
-    // Completing the 600ms window auto-submits without clicking «ВОЙТИ»
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
+    // Completing 360ms auto-submits cleanly without clicking «ВОЙТИ»
+    act(() => vi.advanceTimersByTime(150));
     await flushMicrotasks();
 
     expect(mockLogin).toHaveBeenCalledTimes(1);
@@ -497,7 +441,7 @@ describe('Login (capsule design)', () => {
     setMatchMedia({ reducedMotion: true });
 
     renderLogin('/login?returnTo=/projects');
-    openLoginWindow(true);
+    openLoginWindow();
 
     fireEvent.click(screen.getByRole('button', { name: /Войти через QR-код/i }));
     expect(screen.getByTestId('qr-login-mock')).toBeInTheDocument();
@@ -512,17 +456,6 @@ describe('Login (capsule design)', () => {
     await flushMicrotasks();
 
     expect(mockLoginWithToken).toHaveBeenCalledWith('qr-token-123', mockQRUser);
-    expect(isLoginTransitioning()).toBe(true);
-    expect(screen.getByText('Вход в систему…')).toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(1550);
-    });
-    expect(screen.getByTestId('glitch-overlay')).toBeInTheDocument();
-
-    act(() => {
-      lastGlitchOnComplete?.();
-    });
     expect(isLoginTransitioning()).toBe(false);
     expect(screen.getByTestId('page-projects')).toBeInTheDocument();
   });
@@ -535,11 +468,11 @@ describe('Login (capsule design)', () => {
     expect(sessionStorage.getItem('nexus_logout_reason')).toBeNull();
   });
 
-  it('works cleanly without animation delay when prefers-reduced-motion is enabled', () => {
+  it('works cleanly when prefers-reduced-motion is enabled', () => {
     setMatchMedia({ reducedMotion: true });
     renderLogin();
 
-    openLoginWindow(true);
+    openLoginWindow();
     expect(document.querySelector('.cap-shell')).toHaveAttribute('data-state', 'open');
     expect(screen.getByLabelText('ЛОГИН')).toBeInTheDocument();
 
@@ -550,12 +483,12 @@ describe('Login (capsule design)', () => {
 
   it('clears loginTransition flag on unmount during auth capsule', async () => {
     useDeterministicTimers();
-    setMatchMedia({ reducedMotion: true });
+    setMatchMedia({ reducedMotion: false });
     mockLogin.mockResolvedValueOnce(undefined);
 
     const { unmount } = renderLogin();
-    openLoginWindow(true);
-    act(() => vi.advanceTimersByTime(350));
+    openLoginWindow();
+    act(() => vi.advanceTimersByTime(250));
 
     typeManually(screen.getByLabelText('ЛОГИН'), 'Liberty');
     typeManually(screen.getByLabelText('ПАРОЛЬ'), 'secret');

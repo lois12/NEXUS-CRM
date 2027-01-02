@@ -2,18 +2,17 @@ import { useState, FormEvent, useCallback, useEffect, useId, useRef } from 'reac
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Lock, User, Eye, EyeOff, ArrowRight, Smartphone, X } from 'lucide-react';
-import { GlitchTransition } from '../components/ui/GlitchTransition';
 import QRLogin from '../components/auth/QRLogin';
 import { setLoginTransitioning } from '../utils/loginTransition';
 import '../components/auth/capsuleLogin.css';
 
-type CapsulePhase = 'idle' | 'open' | 'sucking' | 'auth';
+type CapsulePhase = 'idle' | 'open' | 'auth';
 
-const AUTO_LOGIN_DELAY_MS = 600;
-const AUTO_LOGIN_ERROR_DELAY_MS = 950;
-const AUTH_SPINNER_MS = 1500;
-const AUTH_CHECK_AT_MS = 1280;
-const MORPH_DURATION_MS = 280;
+const AUTO_LOGIN_DELAY_MS = 360;
+const AUTO_LOGIN_ERROR_DELAY_MS = 800;
+const AUTH_SPINNER_MS = 400;
+const AUTH_DONE_MS = 440;
+const EXIT_FADE_MS = 170;
 
 function sanitizeReturnTo(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\')) {
@@ -25,6 +24,34 @@ function sanitizeReturnTo(raw: string | null): string {
 function isReducedMotionPreferred(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function formatLoginError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const axiosLike = err as { response?: { status?: number; data?: { error?: string; message?: string } }; message?: string };
+    const serverMsg = axiosLike.response?.data?.error || axiosLike.response?.data?.message;
+    if (serverMsg) return serverMsg;
+    const status = axiosLike.response?.status;
+    if (status && status >= 500) return 'Ошибка сервера — попробуйте ещё раз';
+    if (status === 429) return 'Слишком много попыток — подождите немного';
+    if (status && status >= 400) return 'Неверный логин или пароль';
+    if (axiosLike.message) {
+      const codeMatch = axiosLike.message.match(/status code (\d+)/i);
+      if (codeMatch) {
+        const code = Number(codeMatch[1]);
+        if (code >= 500) return 'Ошибка сервера — попробуйте ещё раз';
+        if (code === 429) return 'Слишком много попыток — подождите немного';
+        if (code >= 400) return 'Неверный логин или пароль';
+      }
+    }
+    if (axiosLike.message && /network|timeout|ECONNREFUSED/i.test(axiosLike.message)) {
+      return 'Нет связи с сервером';
+    }
+    if (axiosLike.message && !/^Request failed with status code \d+$/i.test(axiosLike.message)) {
+      return axiosLike.message;
+    }
+  }
+  return 'Неверный логин или пароль';
 }
 
 function NexusBrandMark({ size = 84 }: { size?: number }) {
@@ -87,15 +114,13 @@ export default function Login() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [glitchActive, setGlitchActive] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [phase, setPhase] = useState<CapsulePhase>('idle');
-  const [bloomIn, setBloomIn] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const [authVerified, setAuthVerified] = useState(false);
   const [authRunning, setAuthRunning] = useState(false);
   const [shakePass, setShakePass] = useState(false);
-  const [snapPop, setSnapPop] = useState(false);
   const [autoPending, setAutoPending] = useState(false);
   const [autoDuration, setAutoDuration] = useState(AUTO_LOGIN_DELAY_MS);
 
@@ -168,13 +193,6 @@ export default function Login() {
     }
   }, []);
 
-  const handleGlitchComplete = useCallback(() => {
-    if (navigatedRef.current) return;
-    navigatedRef.current = true;
-    setLoginTransitioning(false);
-    navigate(safeReturnTo, { replace: true });
-  }, [navigate, safeReturnTo]);
-
   const openCapsule = useCallback(() => {
     if (phase !== 'idle') return;
     navigatedRef.current = false;
@@ -189,15 +207,6 @@ export default function Login() {
     openedAtRef.current = Date.now();
     auraWrapRef.current?.classList.add('is-wide');
     setPhase('open');
-
-    if (isReducedMotionPreferred()) {
-      setBloomIn(true);
-    } else {
-      setBloomIn(false);
-      rafRef.current = requestAnimationFrame(() => {
-        if (!abortRef.current) setBloomIn(true);
-      });
-    }
   }, [phase, clearAutoTimer, clearAllTimers]);
 
   const closeCapsule = useCallback(() => {
@@ -208,16 +217,11 @@ export default function Login() {
     setShakePass(false);
     setCapsLockOn(false);
     setShowQR(false);
-    setBloomIn(false);
-    setPhase('idle');
     auraWrapRef.current?.classList.remove('is-wide');
-    setSnapPop(true);
-    scheduleTimer(() => {
-      if (!abortRef.current) setSnapPop(false);
-    }, 300);
-  }, [phase, clearAutoTimer, clearAllTimers, scheduleTimer]);
+    setPhase('idle');
+  }, [phase, clearAutoTimer, clearAllTimers]);
 
-  /** Collapses window into 1.5s auth capsule spinner → green check → glitch transition → navigate */
+  /** Snaps immediately into sleek auth capsule: 0.4s spinner → 0.44s green check → quick clean fade → navigate */
   const playAuthCapsuleAndEnter = useCallback(() => {
     inFlightRef.current = true;
     setLoginTransitioning(true);
@@ -226,60 +230,59 @@ export default function Login() {
     setError('');
     setIsSubmitting(false);
     setShowQR(false);
-    setBloomIn(false);
     setAuthVerified(false);
     setAuthRunning(false);
-    setPhase('sucking');
+    setExiting(false);
+    setPhase('auth');
 
-    const finishEnter = () => {
-      setGlitchActive(true);
-      scheduleTimer(() => {
-        if (!abortRef.current) {
-          handleGlitchComplete();
-        }
-      }, 800);
-    };
-
-    const startSpinner = () => {
-      if (abortRef.current) return;
-      setPhase('auth');
-      setSnapPop(true);
-      scheduleTimer(() => {
-        if (!abortRef.current) setSnapPop(false);
-      }, 300);
-
-      if (authBarRef.current) {
-        authBarRef.current.style.transition = 'none';
-        authBarRef.current.style.width = '0%';
-      }
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = requestAnimationFrame(() => {
-          if (!abortRef.current) setAuthRunning(true);
-        });
-      });
-
-      scheduleTimer(() => {
-        if (!abortRef.current) setAuthVerified(true);
-      }, AUTH_CHECK_AT_MS);
-
-      scheduleTimer(() => {
-        if (!abortRef.current) finishEnter();
-      }, AUTH_SPINNER_MS);
-    };
-
-    if (isReducedMotionPreferred()) {
-      startSpinner();
-    } else {
-      scheduleTimer(startSpinner, MORPH_DURATION_MS);
+    if (shellRef.current) {
+      shellRef.current.style.setProperty('--tx', '0px');
+      shellRef.current.style.setProperty('--ty', '0px');
+      shellRef.current.style.setProperty('--rx', '0deg');
+      shellRef.current.style.setProperty('--ry', '0deg');
     }
-  }, [clearAutoTimer, clearAllTimers, handleGlitchComplete, scheduleTimer]);
+
+    const reduced = isReducedMotionPreferred();
+    if (reduced) {
+      setAuthVerified(true);
+      navigatedRef.current = true;
+      setLoginTransitioning(false);
+      navigate(safeReturnTo, { replace: true });
+      return;
+    }
+
+    if (authBarRef.current) {
+      authBarRef.current.style.transition = 'none';
+      authBarRef.current.style.width = '0%';
+    }
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = requestAnimationFrame(() => {
+        if (!abortRef.current) setAuthRunning(true);
+      });
+    });
+
+    scheduleTimer(() => {
+      if (!abortRef.current) setAuthVerified(true);
+    }, AUTH_SPINNER_MS);
+
+    scheduleTimer(() => {
+      if (abortRef.current) return;
+      setExiting(true);
+    }, AUTH_SPINNER_MS + AUTH_DONE_MS);
+
+    scheduleTimer(() => {
+      if (abortRef.current || navigatedRef.current) return;
+      navigatedRef.current = true;
+      setLoginTransitioning(false);
+      navigate(safeReturnTo, { replace: true });
+    }, AUTH_SPINNER_MS + AUTH_DONE_MS + EXIT_FADE_MS);
+  }, [clearAutoTimer, clearAllTimers, navigate, safeReturnTo, scheduleTimer]);
 
   const triggerLogin = useCallback(
     async (overrideUsername?: string, overridePassword?: string) => {
       if (inFlightRef.current || phase !== 'open') return;
       clearAutoTimer();
 
-      // Read live DOM values too so password-manager paste/autofill always works cleanly
       const rawUser =
         overrideUsername !== undefined
           ? overrideUsername
@@ -306,7 +309,7 @@ export default function Login() {
         setError('Введите пароль');
         setShakePass(true);
         setPassUnlocked(true);
-        scheduleTimer(() => setShakePass(false), 360);
+        scheduleTimer(() => setShakePass(false), 300);
         passwordInputRef.current?.focus();
         return;
       }
@@ -326,9 +329,9 @@ export default function Login() {
         setLoginTransitioning(false);
         setIsSubmitting(false);
         lastErrorRef.current = true;
-        setError(err instanceof Error && err.message ? err.message : 'Неверный логин или пароль');
+        setError(formatLoginError(err));
         setShakePass(true);
-        scheduleTimer(() => setShakePass(false), 360);
+        scheduleTimer(() => setShakePass(false), 300);
         setPassUnlocked(true);
         passwordInputRef.current?.focus();
         passwordInputRef.current?.select();
@@ -356,8 +359,7 @@ export default function Login() {
     }
     clearAutoTimer();
 
-    // Auto-login runs ONLY on genuine manual typing — never from browser/password-manager autofill
-    const withinGraceWindow = Date.now() - openedAtRef.current < 250;
+    const withinGraceWindow = Date.now() - openedAtRef.current < 200;
     const uOk = nextUser.trim().length >= 2;
     const pOk = nextPass.length >= 4;
     if (manual && !withinGraceWindow && uOk && pOk && !isSubmitting && !inFlightRef.current) {
@@ -414,7 +416,7 @@ export default function Login() {
     return () => window.removeEventListener('keydown', onKey);
   }, [phase, closeCapsule, openCapsule]);
 
-  // Subtle magnetic cursor tilt on idle capsule (desktop pointer only, no perspective artifact)
+  // Subtle magnetic cursor tilt on idle capsule (desktop pointer only)
   const handleShellPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (
       phase !== 'idle' ||
@@ -430,10 +432,10 @@ export default function Login() {
     if (!r.width || !r.height) return;
     const nx = (e.clientX - r.left) / r.width - 0.5;
     const ny = (e.clientY - r.top) / r.height - 0.5;
-    shell.style.setProperty('--tx', `${(nx * 5).toFixed(2)}px`);
+    shell.style.setProperty('--tx', `${(nx * 4).toFixed(2)}px`);
     shell.style.setProperty('--ty', `${(ny * 3).toFixed(2)}px`);
-    shell.style.setProperty('--rx', `${(-ny * 4).toFixed(2)}deg`);
-    shell.style.setProperty('--ry', `${(nx * 6).toFixed(2)}deg`);
+    shell.style.setProperty('--rx', `${(-ny * 3).toFixed(2)}deg`);
+    shell.style.setProperty('--ry', `${(nx * 5).toFixed(2)}deg`);
     shell.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
     shell.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
   };
@@ -451,10 +453,15 @@ export default function Login() {
   const pValid = password.length >= 4;
 
   return (
-    <div className="cap-login-root">
+    <div
+      className="cap-login-root"
+      style={
+        exiting
+          ? { opacity: 0, transform: 'scale(0.985)', transition: 'opacity 170ms ease-out, transform 170ms ease-out', pointerEvents: 'none' }
+          : undefined
+      }
+    >
       <div className="cap-ambient-bg" aria-hidden="true" />
-
-      <GlitchTransition active={glitchActive} onComplete={handleGlitchComplete} duration={550} />
 
       {phase === 'open' && (
         <div
@@ -468,7 +475,7 @@ export default function Login() {
         {/* Brand Header */}
         <div className="cap-brand">
           <div className="cap-brand-logo">
-            <NexusBrandMark size={88} />
+            <NexusBrandMark size={86} />
           </div>
           <h1 className="cap-brand-title">NEXUS</h1>
           <div className="cap-brand-line" />
@@ -480,7 +487,7 @@ export default function Login() {
         </div>
 
         {/* Session revoked notice */}
-        {notice && !error && phase !== 'auth' && phase !== 'sucking' && (
+        {notice && !error && phase !== 'auth' && (
           <div className="cap-notice" role="status">
             {notice}
           </div>
@@ -492,7 +499,7 @@ export default function Login() {
 
           <div
             ref={shellRef}
-            className={`cap-shell ${shakePass ? 'cap-shake' : ''} ${snapPop ? 'snap-pop' : ''} ${authVerified ? 'auth-verified' : ''} ${authRunning ? 'spinner-running' : ''}`}
+            className={`cap-shell ${shakePass ? 'cap-shake' : ''} ${authVerified ? 'auth-verified' : ''} ${authRunning ? 'spinner-running' : ''}`}
             data-state={phase}
             data-qr={showQR ? 'true' : 'false'}
             role={phase === 'idle' ? 'button' : undefined}
@@ -511,7 +518,6 @@ export default function Login() {
             onPointerLeave={handleShellPointerLeave}
           >
             <div className="cap-sheen" aria-hidden="true" />
-            <div className="cap-success-flash" aria-hidden="true" />
             <div
               ref={hairlineRef}
               className="cap-auto-hairline"
@@ -539,8 +545,8 @@ export default function Login() {
 
             {/* 2. EXPANDED LOGIN WINDOW */}
             {phase === 'open' && (
-              <div className={`cap-form-view ${bloomIn ? 'bloom-in' : ''}`}>
-                <div className="cap-form-top cap-bloom cb-head">
+              <div className="cap-form-view">
+                <div className="cap-form-top">
                   <h2 className="cap-form-heading">Авторизация</h2>
                   <button
                     type="button"
@@ -565,7 +571,7 @@ export default function Login() {
 
                 {!showQR ? (
                   <form
-                    className="cap-login-form cap-bloom cb-fields"
+                    className="cap-login-form"
                     autoComplete="off"
                     noValidate
                     onSubmit={(e: FormEvent) => {
@@ -702,7 +708,7 @@ export default function Login() {
                       </div>
                     </div>
 
-                    <div className="cap-form-bottom cap-bloom cb-bottom">
+                    <div className="cap-form-bottom">
                       <div className="cap-form-meta-row">
                         <label className={`cap-remember-row ${!rememberMe ? 'unchecked' : ''}`}>
                           <input
@@ -726,7 +732,9 @@ export default function Login() {
                         className={`cap-submit-btn ${autoPending ? 'auto-ready' : ''}`}
                         disabled={isSubmitting}
                       >
-                        <span>{autoPending ? 'АВТОВХОД…' : isSubmitting ? 'ВХОД...' : 'ВОЙТИ'}</span>
+                        <span>
+                          {isSubmitting ? 'ВХОД...' : autoPending ? 'АВТОВХОД…' : 'ВОЙТИ'}
+                        </span>
                         <ArrowRight className="w-4 h-4" />
                         <span
                           ref={autoPending ? (el) => {
@@ -755,7 +763,7 @@ export default function Login() {
                     </div>
                   </form>
                 ) : (
-                  <div className="cap-qr-panel cap-bloom cb-fields">
+                  <div className="cap-qr-panel">
                     <QRLogin onLogin={handleQRLogin} />
                     <button
                       type="button"
@@ -772,8 +780,8 @@ export default function Login() {
               </div>
             )}
 
-            {/* 3. AUTHENTICATING CAPSULE (1.5s NEXUS Hex Spinner → ✓ Вход выполнен) */}
-            {(phase === 'sucking' || phase === 'auth') && (
+            {/* 3. AUTHENTICATING / VERIFIED CAPSULE */}
+            {phase === 'auth' && (
               <div className="cap-auth-view" role="status" aria-live="polite">
                 <span className="cap-auth-spin" aria-hidden="true">
                   <span className="cap-hex-spinner">
