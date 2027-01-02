@@ -1,81 +1,19 @@
-import { useState, FormEvent, useCallback, useEffect, useRef } from 'react';
+import { useState, FormEvent, useCallback, useEffect, useId, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Lock, User, Eye, EyeOff, ArrowRight, Smartphone } from 'lucide-react';
-import { NexusLogo } from '../components/ui/NexusLogo';
+import { Lock, User, Eye, EyeOff, ArrowRight, Smartphone, X } from 'lucide-react';
 import { GlitchTransition } from '../components/ui/GlitchTransition';
 import QRLogin from '../components/auth/QRLogin';
 import { setLoginTransitioning } from '../utils/loginTransition';
 import '../components/auth/capsuleLogin.css';
 
-type CapsulePhase = 'idle' | 'expanding' | 'open' | 'closing' | 'sucking' | 'auth';
+type CapsulePhase = 'idle' | 'open' | 'sucking' | 'auth';
 
-interface GenieGeometry {
-  d: string;
-  xTL: number;
-  xTR: number;
-  xBL: number;
-  xBR: number;
-  topY: number;
-  botY: number;
-  cL: number;
-  cR: number;
-}
-
-const AUTO_LOGIN_DELAY_MS = 480;
+const AUTO_LOGIN_DELAY_MS = 600;
+const AUTO_LOGIN_ERROR_DELAY_MS = 950;
 const AUTH_SPINNER_MS = 1500;
 const AUTH_CHECK_AT_MS = 1280;
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -9 * t));
-
-/** Smooth vector Bézier Genie silhouette in normalized [0..1] coordinates (pure DOM, zero canvas artifacts) */
-function buildSvgGenieD(p: number, isExpand: boolean): GenieGeometry {
-  const t = clamp(p, 0, 1);
-  const bell = Math.sin(Math.PI * t);
-  const capMid = 0.5;
-  const capHalfH = 0.068;
-  const topY = lerp(capMid - capHalfH, 0, easeOutCubic(t));
-  const botY = lerp(capMid + capHalfH, 1, easeOutCubic(t));
-
-  const flareTop = isExpand ? clamp(t + 0.22 * bell, 0, 1) : clamp(t - 0.16 * bell * t, 0, 1);
-  const flareBot = isExpand ? clamp(t - 0.16 * bell * t, 0, 1) : clamp(t + 0.22 * bell, 0, 1);
-
-  const capHalfW = 0.33;
-  const halfWTop = lerp(capHalfW, 0.5, easeOutCubic(flareTop));
-  const halfWBot = lerp(capHalfW, 0.5, easeOutCubic(flareBot));
-  const waistHalfW = lerp(capHalfW, 0.5, t) * (1 - 0.34 * bell);
-
-  const xTL = 0.5 - halfWTop;
-  const xTR = 0.5 + halfWTop;
-  const xBL = 0.5 - halfWBot;
-  const xBR = 0.5 + halfWBot;
-
-  const sway = (isExpand ? 1 : -1) * 0.065 * bell;
-  const cL = 0.5 - waistHalfW + sway;
-  const cR = 0.5 + waistHalfW + sway;
-
-  const rx = lerp(0.28, 0.048, easeOutCubic(t));
-  const ry = lerp(0.28, 0.046, easeOutCubic(t));
-
-  const d = [
-    `M ${(xTL + rx).toFixed(4)} ${topY.toFixed(4)}`,
-    `L ${(xTR - rx).toFixed(4)} ${topY.toFixed(4)}`,
-    `Q ${xTR.toFixed(4)} ${topY.toFixed(4)} ${xTR.toFixed(4)} ${(topY + ry).toFixed(4)}`,
-    `C ${cR.toFixed(4)} ${lerp(topY, botY, 0.3).toFixed(4)} ${cR.toFixed(4)} ${lerp(topY, botY, 0.7).toFixed(4)} ${xBR.toFixed(4)} ${(botY - ry).toFixed(4)}`,
-    `Q ${xBR.toFixed(4)} ${botY.toFixed(4)} ${(xBR - rx).toFixed(4)} ${botY.toFixed(4)}`,
-    `L ${(xBL + rx).toFixed(4)} ${botY.toFixed(4)}`,
-    `Q ${xBL.toFixed(4)} ${botY.toFixed(4)} ${xBL.toFixed(4)} ${(botY - ry).toFixed(4)}`,
-    `C ${cL.toFixed(4)} ${lerp(topY, botY, 0.7).toFixed(4)} ${cL.toFixed(4)} ${lerp(topY, botY, 0.3).toFixed(4)} ${xTL.toFixed(4)} ${(topY + ry).toFixed(4)}`,
-    `Q ${xTL.toFixed(4)} ${topY.toFixed(4)} ${(xTL + rx).toFixed(4)} ${topY.toFixed(4)}`,
-    'Z',
-  ].join(' ');
-
-  return { d, xTL, xTR, xBL, xBR, topY, botY, cL, cR };
-}
+const MORPH_DURATION_MS = 280;
 
 function sanitizeReturnTo(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\')) {
@@ -84,9 +22,66 @@ function sanitizeReturnTo(raw: string | null): string {
   return '/';
 }
 
+function isReducedMotionPreferred(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function NexusBrandMark({ size = 84 }: { size?: number }) {
+  const uid = useId().replace(/:/g, '');
+  const gradId = `nx-brand-grad-${uid}`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="var(--cap-primary)" />
+          <stop offset="100%" stopColor="var(--cap-accent)" />
+        </linearGradient>
+      </defs>
+      <circle cx="60" cy="60" r="54" fill={`url(#${gradId})`} opacity="0.12" />
+      <polygon
+        points="60,8 105,34 105,86 60,112 15,86 15,34"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1.2"
+        opacity="0.42"
+      />
+      <polygon
+        points="60,15 99,37.5 99,82.5 60,105 21,82.5 21,37.5"
+        stroke={`url(#${gradId})`}
+        strokeWidth="2.8"
+      />
+      <polygon
+        points="60,23 92,41.5 92,78.5 60,97 28,78.5 28,41.5"
+        fill={`url(#${gradId})`}
+        fillOpacity="0.14"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1"
+        opacity="0.7"
+      />
+      <path
+        d="M40 82V40L72 82V40"
+        stroke={`url(#${gradId})`}
+        strokeWidth="5"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [userUnlocked, setUserUnlocked] = useState(false);
+  const [passUnlocked, setPassUnlocked] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
@@ -111,22 +106,37 @@ export default function Login() {
 
   const shellRef = useRef<HTMLDivElement>(null);
   const auraWrapRef = useRef<HTMLDivElement>(null);
-  const clipPathRef = useRef<SVGPathElement>(null);
-  const outlineSvgRef = useRef<SVGSVGElement>(null);
-  const outlinePathRef = useRef<SVGPathElement>(null);
   const hairlineRef = useRef<HTMLDivElement>(null);
   const authBarRef = useRef<HTMLDivElement>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const rafRef = useRef<number | null>(null);
   const abortRef = useRef<boolean>(false);
   const inFlightRef = useRef<boolean>(false);
   const lastErrorRef = useRef<boolean>(false);
   const navigatedRef = useRef<boolean>(false);
+  const manualKeyPressedRef = useRef<boolean>(false);
+  const openedAtRef = useRef<number>(0);
 
-  // Read revoked-session notice once on mount
+  const clearAllTimers = useCallback(() => {
+    for (const id of timersRef.current) clearTimeout(id);
+    timersRef.current = [];
+  }, []);
+
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
   useEffect(() => {
+    abortRef.current = false;
+    navigatedRef.current = false;
     try {
       const reason = sessionStorage.getItem('nexus_logout_reason');
       if (reason) {
@@ -139,10 +149,11 @@ export default function Login() {
     return () => {
       abortRef.current = true;
       if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
+      clearAllTimers();
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       setLoginTransitioning(false);
     };
-  }, []);
+  }, [clearAllTimers]);
 
   const clearAutoTimer = useCallback(() => {
     if (autoTimerRef.current) {
@@ -164,135 +175,54 @@ export default function Login() {
     navigate(safeReturnTo, { replace: true });
   }, [navigate, safeReturnTo]);
 
-  const runGenieAnimation = useCallback(
-    (isExpand: boolean, onMidpoint?: () => void, onComplete?: () => void) => {
-      if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        onMidpoint?.();
-        onComplete?.();
-        return;
-      }
-      const shell = shellRef.current;
-      const clipPathEl = clipPathRef.current;
-      const outlineSvg = outlineSvgRef.current;
-      const outlinePath = outlinePathRef.current;
-      const duration = isExpand ? 520 : 450;
-      let start: number | null = null;
-      let midFired = false;
-
-      if (shell && clipPathEl && outlineSvg) {
-        shell.style.clipPath = 'url(#nxCapGenieClip)';
-      }
-
-      const tick = (now: number) => {
-        if (abortRef.current) return;
-        if (start === null) start = now;
-        const raw = clamp((now - start) / duration, 0, 1);
-        const eased = isExpand ? easeOutExpo(raw) : easeInOutCubic(raw);
-        const bell = Math.sin(Math.PI * raw);
-
-        if (isExpand && !midFired && raw >= 0.42) {
-          midFired = true;
-          onMidpoint?.();
-        }
-
-        if (shell && clipPathEl && outlineSvg && outlinePath) {
-          const p = isExpand ? eased : 1 - eased;
-          const geo = buildSvgGenieD(p, isExpand);
-          clipPathEl.setAttribute('d', geo.d);
-
-          const w = shell.offsetWidth;
-          const h = shell.offsetHeight;
-          if (w > 0 && h > 0) {
-            outlineSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-            const pw = (nx: number) => nx * w;
-            const py = (ny: number) => ny * h;
-            const rxPx = lerp(30, 24, easeOutCubic(p));
-            const ryPx = lerp(22, 24, easeOutCubic(p));
-            const f1 = (n: number) => n.toFixed(1);
-            const glowD = [
-              `M ${f1(pw(geo.xTL) + rxPx)} ${f1(py(geo.topY))}`,
-              `L ${f1(pw(geo.xTR) - rxPx)} ${f1(py(geo.topY))}`,
-              `Q ${f1(pw(geo.xTR))} ${f1(py(geo.topY))} ${f1(pw(geo.xTR))} ${f1(py(geo.topY) + ryPx)}`,
-              `C ${f1(pw(geo.cR))} ${f1(py(lerp(geo.topY, geo.botY, 0.3)))} ${f1(pw(geo.cR))} ${f1(py(lerp(geo.topY, geo.botY, 0.7)))} ${f1(pw(geo.xBR))} ${f1(py(geo.botY) - ryPx)}`,
-              `Q ${f1(pw(geo.xBR))} ${f1(py(geo.botY))} ${f1(pw(geo.xBR) - rxPx)} ${f1(py(geo.botY))}`,
-              `L ${f1(pw(geo.xBL) + rxPx)} ${f1(py(geo.botY))}`,
-              `Q ${f1(pw(geo.xBL))} ${f1(py(geo.botY))} ${f1(pw(geo.xBL))} ${f1(py(geo.botY) - ryPx)}`,
-              `C ${f1(pw(geo.cL))} ${f1(py(lerp(geo.topY, geo.botY, 0.7)))} ${f1(pw(geo.cL))} ${f1(py(lerp(geo.topY, geo.botY, 0.3)))} ${f1(pw(geo.xTL))} ${f1(py(geo.topY) + ryPx)}`,
-              `Q ${f1(pw(geo.xTL))} ${f1(py(geo.topY))} ${f1(pw(geo.xTL) + rxPx)} ${f1(py(geo.topY))}`,
-              'Z',
-            ].join(' ');
-            outlinePath.setAttribute('d', glowD);
-            outlineSvg.style.opacity = String(bell * 0.82);
-          }
-        }
-
-        if (raw < 1) {
-          rafRef.current = requestAnimationFrame(tick);
-        } else {
-          if (shell) shell.style.clipPath = '';
-          if (outlineSvg) outlineSvg.style.opacity = '0';
-          clipPathEl?.setAttribute('d', 'M 0.04 0 L 0.96 0 Q 1 0 1 0.04 L 1 0.96 Q 1 1 0.96 1 L 0.04 1 Q 0 1 0 0.96 L 0 0.04 Q 0 0 0.04 0 Z');
-          onComplete?.();
-        }
-      };
-
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [],
-  );
-
   const openCapsule = useCallback(() => {
     if (phase !== 'idle') return;
     navigatedRef.current = false;
     clearAutoTimer();
+    clearAllTimers();
     setError('');
     setShakePass(false);
+    setShowQR(false);
+    setUserUnlocked(false);
+    setPassUnlocked(false);
+    manualKeyPressedRef.current = false;
+    openedAtRef.current = Date.now();
     auraWrapRef.current?.classList.add('is-wide');
-    setPhase('expanding');
-    setBloomIn(false);
+    setPhase('open');
 
-    runGenieAnimation(
-      true,
-      () => setBloomIn(true),
-      () => {
-        setPhase('open');
-        setBloomIn(true);
-        if (typeof window !== 'undefined' && window.innerWidth > 480) {
-          setTimeout(() => {
-            usernameInputRef.current?.focus();
-          }, 100);
-        }
-      },
-    );
-  }, [phase, clearAutoTimer, runGenieAnimation]);
+    if (isReducedMotionPreferred()) {
+      setBloomIn(true);
+    } else {
+      setBloomIn(false);
+      rafRef.current = requestAnimationFrame(() => {
+        if (!abortRef.current) setBloomIn(true);
+      });
+    }
+  }, [phase, clearAutoTimer, clearAllTimers]);
 
   const closeCapsule = useCallback(() => {
     if (phase !== 'open') return;
     clearAutoTimer();
+    clearAllTimers();
     setError('');
     setShakePass(false);
     setCapsLockOn(false);
     setShowQR(false);
     setBloomIn(false);
-    setPhase('closing');
+    setPhase('idle');
+    auraWrapRef.current?.classList.remove('is-wide');
+    setSnapPop(true);
+    scheduleTimer(() => {
+      if (!abortRef.current) setSnapPop(false);
+    }, 300);
+  }, [phase, clearAutoTimer, clearAllTimers, scheduleTimer]);
 
-    runGenieAnimation(
-      false,
-      undefined,
-      () => {
-        auraWrapRef.current?.classList.remove('is-wide');
-        setPhase('idle');
-        setSnapPop(true);
-        setTimeout(() => setSnapPop(false), 320);
-      },
-    );
-  }, [phase, clearAutoTimer, runGenieAnimation]);
-
-  /** Runs 1.5s auth capsule spinner → green check → glitch transition → navigate */
+  /** Collapses window into 1.5s auth capsule spinner → green check → glitch transition → navigate */
   const playAuthCapsuleAndEnter = useCallback(() => {
     inFlightRef.current = true;
     setLoginTransitioning(true);
     clearAutoTimer();
+    clearAllTimers();
     setError('');
     setIsSubmitting(false);
     setShowQR(false);
@@ -303,8 +233,7 @@ export default function Login() {
 
     const finishEnter = () => {
       setGlitchActive(true);
-      // Fallback if GlitchTransition is mocked or reduced motion skips it
-      setTimeout(() => {
+      scheduleTimer(() => {
         if (!abortRef.current) {
           handleGlitchComplete();
         }
@@ -312,47 +241,72 @@ export default function Login() {
     };
 
     const startSpinner = () => {
+      if (abortRef.current) return;
       setPhase('auth');
       setSnapPop(true);
-      setTimeout(() => setSnapPop(false), 320);
+      scheduleTimer(() => {
+        if (!abortRef.current) setSnapPop(false);
+      }, 300);
+
       if (authBarRef.current) {
         authBarRef.current.style.transition = 'none';
         authBarRef.current.style.width = '0%';
       }
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => setAuthRunning(true));
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = requestAnimationFrame(() => {
+          if (!abortRef.current) setAuthRunning(true);
+        });
       });
 
-      setTimeout(() => {
+      scheduleTimer(() => {
         if (!abortRef.current) setAuthVerified(true);
       }, AUTH_CHECK_AT_MS);
 
-      setTimeout(() => {
+      scheduleTimer(() => {
         if (!abortRef.current) finishEnter();
       }, AUTH_SPINNER_MS);
     };
 
-    runGenieAnimation(false, undefined, startSpinner);
-  }, [clearAutoTimer, handleGlitchComplete, runGenieAnimation, safeReturnTo]);
+    if (isReducedMotionPreferred()) {
+      startSpinner();
+    } else {
+      scheduleTimer(startSpinner, MORPH_DURATION_MS);
+    }
+  }, [clearAutoTimer, clearAllTimers, handleGlitchComplete, scheduleTimer]);
 
   const triggerLogin = useCallback(
     async (overrideUsername?: string, overridePassword?: string) => {
-      if (inFlightRef.current || (phase !== 'open' && phase !== 'expanding')) return;
+      if (inFlightRef.current || phase !== 'open') return;
       clearAutoTimer();
 
-      const u = (overrideUsername !== undefined ? overrideUsername : username).trim();
-      const p = overridePassword !== undefined ? overridePassword : password;
+      // Read live DOM values too so password-manager paste/autofill always works cleanly
+      const rawUser =
+        overrideUsername !== undefined
+          ? overrideUsername
+          : (usernameInputRef.current?.value ?? username);
+      const rawPass =
+        overridePassword !== undefined
+          ? overridePassword
+          : (passwordInputRef.current?.value ?? password);
+
+      const u = rawUser.trim();
+      const p = rawPass;
+
+      if (u !== username) setUsername(rawUser);
+      if (p !== password) setPassword(rawPass);
 
       if (!u) {
         setError('Введите логин');
         setShakePass(false);
+        setUserUnlocked(true);
         usernameInputRef.current?.focus();
         return;
       }
       if (!p) {
         setError('Введите пароль');
         setShakePass(true);
-        setTimeout(() => setShakePass(false), 380);
+        setPassUnlocked(true);
+        scheduleTimer(() => setShakePass(false), 360);
         passwordInputRef.current?.focus();
         return;
       }
@@ -374,12 +328,13 @@ export default function Login() {
         lastErrorRef.current = true;
         setError(err instanceof Error && err.message ? err.message : 'Неверный логин или пароль');
         setShakePass(true);
-        setTimeout(() => setShakePass(false), 380);
+        scheduleTimer(() => setShakePass(false), 360);
+        setPassUnlocked(true);
         passwordInputRef.current?.focus();
         passwordInputRef.current?.select();
       }
     },
-    [phase, username, password, rememberMe, login, clearAutoTimer, playAuthCapsuleAndEnter],
+    [phase, username, password, rememberMe, login, clearAutoTimer, playAuthCapsuleAndEnter, scheduleTimer],
   );
 
   const handleQRLogin = useCallback(
@@ -392,7 +347,7 @@ export default function Login() {
     [loginWithToken, playAuthCapsuleAndEnter],
   );
 
-  const handleInputChange = (nextUser: string, nextPass: string) => {
+  const handleInputChange = (nextUser: string, nextPass: string, manual: boolean) => {
     setUsername(nextUser);
     setPassword(nextPass);
     if (error) {
@@ -401,18 +356,20 @@ export default function Login() {
     }
     clearAutoTimer();
 
+    // Auto-login runs ONLY on genuine manual typing — never from browser/password-manager autofill
+    const withinGraceWindow = Date.now() - openedAtRef.current < 250;
     const uOk = nextUser.trim().length >= 2;
     const pOk = nextPass.length >= 4;
-    if (uOk && pOk && !isSubmitting && !inFlightRef.current) {
-      const delay = lastErrorRef.current ? 900 : AUTO_LOGIN_DELAY_MS;
+    if (manual && !withinGraceWindow && uOk && pOk && !isSubmitting && !inFlightRef.current) {
+      const delay = lastErrorRef.current ? AUTO_LOGIN_ERROR_DELAY_MS : AUTO_LOGIN_DELAY_MS;
       setAutoDuration(delay);
       setAutoPending(true);
       if (hairlineRef.current) {
         hairlineRef.current.style.transition = 'none';
         hairlineRef.current.style.opacity = '1';
         hairlineRef.current.style.transform = 'scaleX(0)';
-        requestAnimationFrame(() => {
-          if (hairlineRef.current) {
+        rafRef.current = requestAnimationFrame(() => {
+          if (hairlineRef.current && !abortRef.current) {
             hairlineRef.current.style.transition = `transform ${delay}ms linear`;
             hairlineRef.current.style.transform = 'scaleX(1)';
           }
@@ -421,6 +378,26 @@ export default function Login() {
       autoTimerRef.current = setTimeout(() => {
         triggerLogin(nextUser, nextPass);
       }, delay);
+    }
+  };
+
+  const handleFieldChange = (field: 'user' | 'pass', value: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const native = e.nativeEvent as InputEvent;
+    const isManualInputType =
+      typeof InputEvent !== 'undefined' &&
+      native instanceof InputEvent &&
+      (native.inputType === 'insertText' ||
+        native.inputType === 'deleteContentBackward' ||
+        native.inputType === 'deleteContentForward' ||
+        native.inputType === 'deleteByCut' ||
+        native.inputType === 'insertFromPaste');
+    const isManual = manualKeyPressedRef.current || isManualInputType;
+    manualKeyPressedRef.current = false;
+
+    if (field === 'user') {
+      handleInputChange(value, password, isManual);
+    } else {
+      handleInputChange(username, value, isManual);
     }
   };
 
@@ -437,18 +414,26 @@ export default function Login() {
     return () => window.removeEventListener('keydown', onKey);
   }, [phase, closeCapsule, openCapsule]);
 
-  // Subtle magnetic cursor tilt on idle capsule (desktop pointer only)
+  // Subtle magnetic cursor tilt on idle capsule (desktop pointer only, no perspective artifact)
   const handleShellPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (phase !== 'idle' || typeof window === 'undefined' || !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (
+      phase !== 'idle' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      !window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    ) {
+      return;
+    }
     const shell = shellRef.current;
     if (!shell) return;
     const r = shell.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     const nx = (e.clientX - r.left) / r.width - 0.5;
     const ny = (e.clientY - r.top) / r.height - 0.5;
-    shell.style.setProperty('--tx', `${(nx * 6).toFixed(2)}px`);
-    shell.style.setProperty('--ty', `${(ny * 4).toFixed(2)}px`);
-    shell.style.setProperty('--rx', `${(-ny * 6).toFixed(2)}deg`);
-    shell.style.setProperty('--ry', `${(nx * 8).toFixed(2)}deg`);
+    shell.style.setProperty('--tx', `${(nx * 5).toFixed(2)}px`);
+    shell.style.setProperty('--ty', `${(ny * 3).toFixed(2)}px`);
+    shell.style.setProperty('--rx', `${(-ny * 4).toFixed(2)}deg`);
+    shell.style.setProperty('--ry', `${(nx * 6).toFixed(2)}deg`);
     shell.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
     shell.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
   };
@@ -465,38 +450,9 @@ export default function Login() {
   const uValid = username.trim().length >= 2;
   const pValid = password.length >= 4;
 
-  const feedbackText = error
-    ? error
-    : autoPending
-      ? 'Данные введены — автоматический вход…'
-      : showQR
-        ? 'Отсканируйте QR-код камерой телефона'
-        : 'Можно не нажимать «Войти» — вход сработает сам';
-
-  const captionText =
-    phase === 'idle'
-      ? 'Нажмите на капсулу (или Enter), чтобы открыть окно входа'
-      : phase === 'auth' || phase === 'sucking'
-        ? 'Выполняется вход в NEXUS CRM…'
-        : showQR
-          ? 'Подтвердите вход в мобильном приложении'
-          : 'Введите логин и пароль — вход сработает сам (Esc — свернуть)';
-
   return (
     <div className="cap-login-root">
       <div className="cap-ambient-bg" aria-hidden="true" />
-
-      {/* Hidden SVG clipPath for smooth vector Genie curve */}
-      <svg width="0" height="0" style={{ position: 'absolute', overflow: 'hidden' }} aria-hidden="true">
-        <defs>
-          <clipPath id="nxCapGenieClip" clipPathUnits="objectBoundingBox">
-            <path
-              ref={clipPathRef}
-              d="M 0.04 0 L 0.96 0 Q 1 0 1 0.04 L 1 0.96 Q 1 1 0.96 1 L 0.04 1 Q 0 1 0 0.96 L 0 0.04 Q 0 0 0.04 0 Z"
-            />
-          </clipPath>
-        </defs>
-      </svg>
 
       <GlitchTransition active={glitchActive} onComplete={handleGlitchComplete} duration={550} />
 
@@ -508,18 +464,18 @@ export default function Login() {
         />
       )}
 
-      <section className={`cap-stage ${phase === 'open' || phase === 'expanding' ? 'is-open' : ''}`}>
+      <section className={`cap-stage ${phase === 'open' ? 'is-open' : ''}`}>
         {/* Brand Header */}
         <div className="cap-brand">
           <div className="cap-brand-logo">
-            <NexusLogo size={92} showText={false} variant="full" />
+            <NexusBrandMark size={88} />
           </div>
           <h1 className="cap-brand-title">NEXUS</h1>
           <div className="cap-brand-line" />
           <p className="cap-brand-sub">CRM SYSTEM v2.0</p>
           <div className="cap-brand-status">
             <span className="cap-brand-status-dot" />
-            <span>СИСТЕМА ГОТОВА · ЗАЩИЩЁННЫЙ КАНАЛ</span>
+            <span>СИСТЕМА ГОТОВА</span>
           </div>
         </div>
 
@@ -530,7 +486,7 @@ export default function Login() {
           </div>
         )}
 
-        {/* Morphing Capsule <-> Login Window <-> 1.5s Auth Spinner */}
+        {/* Morphing Capsule <-> Login Window <-> Auth Spinner */}
         <div className="cap-morph-wrap" ref={auraWrapRef}>
           <div className="cap-back-glow" aria-hidden="true" />
 
@@ -572,7 +528,7 @@ export default function Login() {
                   </span>
                   <span className="cap-idle-text">
                     <span className="cap-idle-title">ВОЙТИ В СИСТЕМУ</span>
-                    <span className="cap-idle-sub">Нажмите, чтобы открыть вход</span>
+                    <span className="cap-idle-sub">Нажмите для входа</span>
                   </span>
                 </div>
                 <span className="cap-idle-arrow" aria-hidden="true">
@@ -582,214 +538,224 @@ export default function Login() {
             )}
 
             {/* 2. EXPANDED LOGIN WINDOW */}
-            {(phase === 'expanding' || phase === 'open' || phase === 'closing') && (
-              <div
-                className={`cap-form-view ${bloomIn ? 'bloom-in' : ''}`}
-                aria-hidden={phase !== 'open'}
-                ref={(el) => {
-                  if (el) {
-                    (el as HTMLDivElement & { inert?: boolean }).inert = phase !== 'open';
-                  }
-                }}
-              >
-              <div className="cap-form-top cap-bloom cb-head">
-                <div>
-                  <div className="cap-eyebrow">
-                    <span className="cap-eyebrow-dot" />
-                    SECURE CONNECTION
-                  </div>
+            {phase === 'open' && (
+              <div className={`cap-form-view ${bloomIn ? 'bloom-in' : ''}`}>
+                <div className="cap-form-top cap-bloom cb-head">
                   <h2 className="cap-form-heading">Авторизация</h2>
+                  <button
+                    type="button"
+                    className="cap-collapse-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeCapsule();
+                    }}
+                    title="Свернуть в капсулу (Esc)"
+                    aria-label="Свернуть окно входа"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Свернуть</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="cap-collapse-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeCapsule();
-                  }}
-                  title="Свернуть в капсулу (Esc)"
-                  aria-label="Свернуть окно входа"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                    <path d="M5 12h14" />
-                  </svg>
-                </button>
-              </div>
 
-              {error && (
-                <div className="cap-form-error" role="alert">
-                  {error}
-                </div>
-              )}
+                {error && (
+                  <div className="cap-form-error" role="alert">
+                    {error}
+                  </div>
+                )}
 
-              {!showQR ? (
-                <form
-                  className="cap-login-form"
-                  noValidate
-                  onSubmit={(e: FormEvent) => {
-                    e.preventDefault();
-                    triggerLogin();
-                  }}
-                >
-                  <div className="cap-fields-stack cap-bloom cb-fields">
-                    <div className="cap-field-group">
-                      <div className="cap-field-label-row">
-                        <label className="cap-field-label" htmlFor="login-username">
-                          ЛОГИН
-                        </label>
-                        <span className={`cap-field-tag ${uValid ? 'show' : ''}`}>готов</span>
+                {!showQR ? (
+                  <form
+                    className="cap-login-form cap-bloom cb-fields"
+                    autoComplete="off"
+                    noValidate
+                    onSubmit={(e: FormEvent) => {
+                      e.preventDefault();
+                      triggerLogin();
+                    }}
+                  >
+                    <div className="cap-fields-stack">
+                      <div className="cap-field-group">
+                        <div className="cap-field-label-row">
+                          <label className="cap-field-label" htmlFor="login-username">
+                            ЛОГИН
+                          </label>
+                        </div>
+                        <div className={`cap-field-box ${uValid ? 'valid' : ''}`}>
+                          <User className="cap-field-icon" />
+                          <input
+                            ref={usernameInputRef}
+                            id="login-username"
+                            name="nexus_user_login"
+                            type="text"
+                            value={username}
+                            readOnly={!userUnlocked}
+                            onPointerDown={(e) => {
+                              if (!userUnlocked) {
+                                setUserUnlocked(true);
+                                e.currentTarget.focus();
+                              }
+                            }}
+                            onMouseDown={(e) => {
+                              if (!userUnlocked) {
+                                setUserUnlocked(true);
+                                e.currentTarget.focus();
+                              }
+                            }}
+                            onFocus={() => setUserUnlocked(true)}
+                            onChange={(e) => handleFieldChange('user', e.target.value, e)}
+                            onKeyDown={(e) => {
+                              if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                                manualKeyPressedRef.current = true;
+                                if (!userUnlocked) setUserUnlocked(true);
+                              }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if ((usernameInputRef.current?.value ?? username).trim().length >= 2) {
+                                  setPassUnlocked(true);
+                                  passwordInputRef.current?.focus();
+                                } else {
+                                  triggerLogin();
+                                }
+                              }
+                            }}
+                            className="cap-field-input"
+                            placeholder="Введите логин"
+                            autoComplete="off"
+                            disabled={isSubmitting}
+                          />
+                          <span className="cap-field-check" aria-hidden="true">
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                              <path d="M2 6L5 9L10 3" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                        </div>
                       </div>
-                      <div className={`cap-field-box ${uValid ? 'valid' : ''}`}>
-                        <User className="cap-field-icon" />
-                        <input
-                          ref={usernameInputRef}
-                          id="login-username"
-                          name="username"
-                          type="text"
-                          value={username}
-                          onChange={(e) => handleInputChange(e.target.value, password)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              if (username.trim().length >= 2) {
-                                passwordInputRef.current?.focus();
-                              } else {
+
+                      <div className="cap-field-group">
+                        <div className="cap-field-label-row">
+                          <label className="cap-field-label" htmlFor="login-password">
+                            ПАРОЛЬ
+                          </label>
+                          <span className={`cap-caps-warn ${capsLockOn ? 'show' : ''}`}>CAPS LOCK</span>
+                        </div>
+                        <div className={`cap-field-box ${pValid ? 'valid' : ''} ${error ? 'error' : ''}`}>
+                          <Lock className="cap-field-icon" />
+                          <input
+                            ref={passwordInputRef}
+                            id="login-password"
+                            name="nexus_user_pass"
+                            type={showPassword ? 'text' : 'password'}
+                            value={password}
+                            readOnly={!passUnlocked}
+                            onPointerDown={(e) => {
+                              if (!passUnlocked) {
+                                setPassUnlocked(true);
+                                e.currentTarget.focus();
+                              }
+                            }}
+                            onMouseDown={(e) => {
+                              if (!passUnlocked) {
+                                setPassUnlocked(true);
+                                e.currentTarget.focus();
+                              }
+                            }}
+                            onFocus={() => setPassUnlocked(true)}
+                            onChange={(e) => handleFieldChange('pass', e.target.value, e)}
+                            onKeyDown={(e) => {
+                              if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                                manualKeyPressedRef.current = true;
+                                if (!passUnlocked) setPassUnlocked(true);
+                              }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
                                 triggerLogin();
                               }
-                            }
-                          }}
-                          className="cap-field-input"
-                          placeholder="Liberty"
-                          autoComplete="username"
-                          disabled={isSubmitting}
-                        />
-                        <span className="cap-field-check" aria-hidden="true">
-                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                            <path d="M2 6L5 9L10 3" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </span>
+                              if (typeof e.getModifierState === 'function') {
+                                setCapsLockOn(e.getModifierState('CapsLock'));
+                              }
+                            }}
+                            onKeyUp={(e) => {
+                              if (typeof e.getModifierState === 'function') {
+                                setCapsLockOn(e.getModifierState('CapsLock'));
+                              }
+                            }}
+                            onBlur={() => setCapsLockOn(false)}
+                            className="cap-field-input"
+                            placeholder="Введите пароль"
+                            autoComplete="off"
+                            disabled={isSubmitting}
+                          />
+                          <button
+                            type="button"
+                            className="cap-eye-btn"
+                            onClick={() => setShowPassword((v) => !v)}
+                            aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+                          >
+                            {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
+                          </button>
+                          <span className="cap-field-check" aria-hidden="true">
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                              <path d="M2 6L5 9L10 3" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="cap-field-group">
-                      <div className="cap-field-label-row">
-                        <label className="cap-field-label" htmlFor="login-password">
-                          ПАРОЛЬ
+                    <div className="cap-form-bottom cap-bloom cb-bottom">
+                      <div className="cap-form-meta-row">
+                        <label className={`cap-remember-row ${!rememberMe ? 'unchecked' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={rememberMe}
+                            onChange={(e) => setRememberMe(e.target.checked)}
+                            className="sr-only"
+                          />
+                          <span className="cap-check-box" aria-hidden="true">
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                              <path d="M2 6L5 9L10 3" stroke="var(--cap-primary)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                          <span className="cap-remember-text">ЗАПОМНИТЬ МЕНЯ</span>
                         </label>
-                        <span className="cap-field-status-wrap">
-                          <span className={`cap-caps-warn ${capsLockOn ? 'show' : ''}`}>CAPS LOCK</span>
-                          <span className={`cap-field-tag ${pValid ? 'show' : ''}`}>готов</span>
-                        </span>
+                        {autoPending && <span className="cap-auto-note">Автовход…</span>}
                       </div>
-                      <div className={`cap-field-box ${pValid ? 'valid' : ''} ${error ? 'error' : ''}`}>
-                        <Lock className="cap-field-icon" />
-                        <input
-                          ref={passwordInputRef}
-                          id="login-password"
-                          name="password"
-                          type={showPassword ? 'text' : 'password'}
-                          value={password}
-                          onChange={(e) => handleInputChange(username, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              triggerLogin();
-                            }
-                            if (typeof e.getModifierState === 'function') {
-                              setCapsLockOn(e.getModifierState('CapsLock'));
-                            }
-                          }}
-                          onKeyUp={(e) => {
-                            if (typeof e.getModifierState === 'function') {
-                              setCapsLockOn(e.getModifierState('CapsLock'));
-                            }
-                          }}
-                          onBlur={() => setCapsLockOn(false)}
-                          className="cap-field-input"
-                          placeholder="Введите пароль (от 4 симв.)"
-                          autoComplete="current-password"
-                          disabled={isSubmitting}
-                        />
-                        <button
-                          type="button"
-                          className="cap-eye-btn"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                        >
-                          {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
-                        </button>
-                        <span className="cap-field-check" aria-hidden="true">
-                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                            <path d="M2 6L5 9L10 3" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </span>
-                      </div>
-                    </div>
 
-                    <div className="cap-form-feedback" style={{ ['--auto-ms' as any]: `${autoDuration}ms` }}>
-                      <span
-                        className={`cap-feedback-msg ${error ? 'is-error' : autoPending ? 'is-auto' : ''}`}
+                      <button
+                        type="submit"
+                        className={`cap-submit-btn ${autoPending ? 'auto-ready' : ''}`}
+                        disabled={isSubmitting}
                       >
-                        {feedbackText}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="cap-form-bottom cap-bloom cb-bottom">
-                    <div className="cap-form-meta-row">
-                      <label className={`cap-remember-row ${!rememberMe ? 'unchecked' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={rememberMe}
-                          onChange={(e) => setRememberMe(e.target.checked)}
-                          className="sr-only"
+                        <span>{autoPending ? 'АВТОВХОД…' : isSubmitting ? 'ВХОД...' : 'ВОЙТИ'}</span>
+                        <ArrowRight className="w-4 h-4" />
+                        <span
+                          ref={autoPending ? (el) => {
+                            if (el) {
+                              el.style.transition = `width ${autoDuration}ms linear`;
+                              el.style.width = '100%';
+                            }
+                          } : undefined}
+                          className="cap-submit-bar"
+                          style={!autoPending ? { width: 0 } : undefined}
+                          aria-hidden="true"
                         />
-                        <span className="cap-check-box" aria-hidden="true">
-                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                            <path d="M2 6L5 9L10 3" stroke="var(--cap-primary)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </span>
-                        <span className="cap-remember-text">ЗАПОМНИТЬ МЕНЯ</span>
-                      </label>
-                      <span className="cap-enter-hint">Enter ↵</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="cap-qr-toggle"
+                        onClick={() => {
+                          clearAutoTimer();
+                          setError('');
+                          setShowQR(true);
+                        }}
+                      >
+                        <Smartphone className="w-4 h-4" /> Войти через QR-код
+                      </button>
                     </div>
-
-                    <button
-                      type="submit"
-                      className={`cap-submit-btn ${autoPending ? 'auto-ready' : ''}`}
-                      disabled={isSubmitting}
-                    >
-                      <span>{autoPending ? 'АВТОВХОД…' : isSubmitting ? 'ВХОД...' : 'ВОЙТИ'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                      <span
-                        ref={autoPending ? (el) => {
-                          if (el) {
-                            el.style.transition = `width ${autoDuration}ms linear`;
-                            el.style.width = '100%';
-                          }
-                        } : undefined}
-                        className="cap-submit-bar"
-                        style={!autoPending ? { width: 0 } : undefined}
-                        aria-hidden="true"
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="cap-qr-toggle"
-                      onClick={() => {
-                        clearAutoTimer();
-                        setError('');
-                        setShowQR(true);
-                      }}
-                    >
-                      <Smartphone className="w-4 h-4" /> Войти через QR-код
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="cap-qr-panel cap-bloom cb-fields">
-                  <div className="w-full flex flex-col items-center gap-3">
+                  </form>
+                ) : (
+                  <div className="cap-qr-panel cap-bloom cb-fields">
                     <QRLogin onLogin={handleQRLogin} />
                     <button
                       type="button"
@@ -802,8 +768,7 @@ export default function Login() {
                       <Lock className="w-4 h-4" /> Войти с паролем
                     </button>
                   </div>
-                </div>
-              )}
+                )}
               </div>
             )}
 
@@ -838,14 +803,24 @@ export default function Login() {
               </div>
             )}
           </div>
-
-          {/* Glowing Vector Genie Contour */}
-          <svg ref={outlineSvgRef} className="genie-outline-svg" preserveAspectRatio="none" aria-hidden="true">
-            <path ref={outlinePathRef} className="genie-outline-path" d="" />
-          </svg>
         </div>
 
-        <p className="cap-caption">{captionText}</p>
+        {/* Single clean contextual action below capsule/window */}
+        <div className="cap-footer-hint">
+          {phase === 'idle' && (
+            <button type="button" className="cap-hint-btn" onClick={openCapsule}>
+              <span>Открыть окно входа</span>
+              <span className="cap-hint-key">Enter ↵</span>
+            </button>
+          )}
+          {phase === 'open' && (
+            <button type="button" className="cap-hint-btn" onClick={closeCapsule}>
+              <span>Свернуть в капсулу</span>
+              <span className="cap-hint-key">Esc</span>
+            </button>
+          )}
+        </div>
+
         <p className="cap-copy">NEXUS CRM &copy; {new Date().getFullYear()}</p>
       </section>
     </div>
